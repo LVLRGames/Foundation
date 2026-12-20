@@ -68,6 +68,56 @@ static func export_area(result: Gen.AreaResult, export_rect: Rect2, scene_path: 
 	return WorldState.save_json(state, state_path)
 
 
+## Temporary non-colliding placement volume and outlines, outside of the export area.
+static func build_pin_ghost(building: FoundationBuildingRecord, ramp: Dictionary, valid: bool) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "BuildingPinPreview"
+	holder.set_meta("valid", valid)
+	holder.set_meta("centroid", building.centroid)
+	var color := Color(0.08, 0.95, 0.88) if valid else Color(1.0, 0.24, 0.20)
+	var wire := ImmediateMesh.new()
+	var line_material := StandardMaterial3D.new()
+	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_material.albedo_color = color
+	line_material.no_depth_test = true
+	wire.surface_begin(Mesh.PRIMITIVE_LINES, line_material)
+	for i in range(building.footprint.size()):
+		var a := building.footprint[i]
+		var b := building.footprint[(i + 1) % building.footprint.size()]
+		var low := building.base_elevation
+		var high := low + building.height
+		for point: Vector3 in [Vector3(a.x, low, a.y), Vector3(b.x, low, b.y), Vector3(a.x, high, a.y), Vector3(b.x, high, b.y), Vector3(a.x, low, a.y), Vector3(a.x, high, a.y)]:
+			wire.surface_add_vertex(point)
+	wire.surface_end()
+	var outline := MeshInstance3D.new()
+	outline.mesh = wire
+	outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(outline)
+	var shade := StandardMaterial3D.new()
+	shade.albedo_color = Color(color, 0.34)
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var shell := MeshInstance3D.new()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	_append_prism(vertices, normals, building.footprint, building.base_elevation, building.base_elevation + building.height)
+	shell.mesh = _triangle_mesh(vertices, normals, Color.WHITE)
+	shell.material_override = shade
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(shell)
+	if not ramp.is_empty():
+		var mesh := BoxMesh.new()
+		mesh.size = ramp_size(ramp)
+		var ramp_ghost := MeshInstance3D.new()
+		ramp_ghost.mesh = mesh
+		ramp_ghost.material_override = shade
+		ramp_ghost.transform = ramp_transform(ramp)
+		ramp_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(ramp_ghost)
+	return holder
+
+
+
 ## Presentation bounds for every outliner kind, independent of instancing or hidden geometry.
 static func element_bounds(result: Gen.AreaResult, element: Dictionary) -> AABB:
 	var id := StringName(element["id"])

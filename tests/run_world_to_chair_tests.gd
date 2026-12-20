@@ -80,8 +80,22 @@ func _test_pin_workflow() -> void:
 	if button == null or x == null:
 		demo.free()
 		return
-	x.get_line_edit().text = "0.50"
+	demo.call("_focus_selected")
+	var fly: Camera3D = demo.get_node("FlyCamera")
+	var walker: CharacterBody3D = demo.get_node("Player")
+	var flight := fly.global_transform
+	var stationary := walker.global_transform
+	await _test_live_edit_controls(demo, x, baseline)
 	button.pressed.emit()
+	_check(fly.current and fly.global_transform.is_equal_approx(flight) and walker.global_transform.is_equal_approx(stationary), "Move & Pin preserves the active fly pose, mode and parked player")
+	_check(get_root().gui_get_focus_owner() == null, "Move & Pin releases numeric editor focus")
+	var forward := -fly.global_basis.z
+	var from := fly.global_position
+	_set_walk_key(true)
+	for tick in range(6):
+		await process_frame
+	_set_walk_key(false)
+	_check((fly.global_position - from).dot(forward) > 0.1, "real W input moves the fly camera after pinning")
 	var edited: Gen.AreaResult = demo.get("result")
 	var moved := Gen.get_selected_building(edited)
 	var new_chair: Vector3 = Gen.furniture_world_transform(edited, edited.furniture[0]).origin
@@ -104,8 +118,13 @@ func _test_pin_workflow() -> void:
 	_check(Vector2(new_chair.x - original_chair.x, new_chair.z - original_chair.z).is_equal_approx(shift) and Vector2(new_ramp.x - original_ramp.x, new_ramp.z - original_ramp.z).is_equal_approx(shift), "interior chair and ramp threshold move with the building")
 	_check(entrance_current and Gen.validate_chair_path(edited).is_empty() and Gen.validate_road_clearance(edited).is_empty(), "facade and portal, moved chair, and road clearance all reconcile")
 	var expected := Gen.serialize(edited)
+	flight = fly.global_transform
 	(demo.find_child("RegenerateSameAreaButton", true, false) as Button).pressed.emit()
+	_check(fly.current and fly.global_transform.is_equal_approx(flight) and walker.global_transform.is_equal_approx(stationary), "same-area regeneration also preserves fly mode and pose")
 	var regenerated: Gen.AreaResult = demo.get("result")
+	var current_fly_point := fly.global_position
+	demo.call("_set_flying", false)
+	_check(not fly.current and walker.position.distance_to(current_fly_point) < 0.01, "leaving fly mode drops at the current camera, not the stale preview or spawn")
 	_check(Gen.serialize(regenerated) == expected, "Regenerate Same Area replays the exact authored move")
 	(demo.find_child("WalkFromStreetButton", true, false) as Button).pressed.emit()
 	var player: CharacterBody3D = demo.get_node("Player")
@@ -126,6 +145,54 @@ func _test_pin_workflow() -> void:
 		_check(exported_chair != null and absf(exported_chair.position.x - new_chair.x) < 0.001 and shape != null and shape.shape is BoxShape3D, "reopened scene retains moved chair placement and ramp collision")
 		exported.free()
 	demo.free()
+
+
+func _test_live_edit_controls(demo: Node3D, x: SpinBox, result: Gen.AreaResult) -> void:
+	var z := demo.find_child("PinOffsetZ", true, false) as SpinBox
+	var original := Gen.get_selected_building(result)
+	var model := demo.get_node("WorldToChairArea")
+	var baseline := Gen.serialize(result)
+	var typed := x.get_line_edit()
+	var typed_z := z.get_line_edit()
+	typed.grab_focus()
+	typed.text = "0.50"
+	typed.text_changed.emit(typed.text)
+	await process_frame
+	await process_frame
+	var ghost := demo.get_node_or_null("BuildingPinPreview") as Node3D
+	_check(ghost != null and ghost.get_meta("valid", false) and (ghost.get_meta("centroid") as Vector2).is_equal_approx(original.centroid + Vector2(0.5, 0.0)), "typing an offset renders the proposed position before pinning")
+	_check(demo.get_node("WorldToChairArea") == model and Gen.serialize(result) == baseline, "typing does not rebuild the world or change its saved data")
+	_check(get_root().gui_get_focus_owner() == typed, "typing retains focus until deliberate handoff")
+	typed.text = "256"
+	typed.text_changed.emit(typed.text)
+	typed_z.text = "256"
+	typed_z.text_changed.emit(typed_z.text)
+	await process_frame
+	await process_frame
+	ghost = demo.get_node_or_null("BuildingPinPreview") as Node3D
+	_check(ghost != null and not ghost.get_meta("valid"), "out-of-bounds draft has invalid preview without committing")
+	x.value = 1.0
+	await process_frame
+	await process_frame
+	_check(get_root().gui_get_focus_owner() == null, "using a stepper or range value change hands back flight controls")
+	typed.grab_focus()
+	typed.text_submitted.emit("1.0")
+	await process_frame
+	await process_frame
+	_check(get_root().gui_get_focus_owner() == null, "Enter releases focus from a number field")
+	typed.grab_focus()
+	var click := InputEventMouseButton.new()
+	click.position = Vector2(1000.0, 400.0)
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	demo.call("_input", click)
+	_check(get_root().gui_get_focus_owner() == null, "clicking the viewport releases number-field focus")
+	z.value = 0.0
+	typed_z.text = "0.00"
+	typed.grab_focus()
+	typed.text = "0.50"
+	typed.text_changed.emit(typed.text)
+
 
 
 func _walk_pinned_route(player: CharacterBody3D, result: Gen.AreaResult, chair: Vector3) -> void:

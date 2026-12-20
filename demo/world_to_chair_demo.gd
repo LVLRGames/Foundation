@@ -30,6 +30,10 @@ var _selection: MeshInstance3D
 var _pin_button: Button
 var _pin_x: SpinBox
 var _pin_z: SpinBox
+var _panel: VBoxContainer
+var _pin_preview: Node3D
+var _preview_status: Label
+var _pin_preview_queued := false
 
 
 func _ready() -> void:
@@ -45,7 +49,8 @@ func _ready() -> void:
 	_show(Gen.generate(Gen.default_inputs(area_seed, area_rect)), "Generated seed %d." % area_seed)
 
 
-func _show(new_result: Gen.AreaResult, message: String, selected_id := &"") -> void:
+func _show(new_result: Gen.AreaResult, message: String, selected_id := &"", preserve_view := false) -> void:
+	_clear_pin_preview()
 	if _selection != null:
 		_selection.free()
 		_selection = null
@@ -54,10 +59,16 @@ func _show(new_result: Gen.AreaResult, message: String, selected_id := &"") -> v
 		_area.free()
 	_area = SceneBuilder.build(result)
 	add_child(_area)
-	_set_flying(false)
-	_player.global_position = SceneBuilder.spawn_point(result)
-	_player.velocity = Vector3.ZERO
+	if not preserve_view:
+		_set_flying(false)
+		_player.global_position = SceneBuilder.spawn_point(result)
+		_player.velocity = Vector3.ZERO
+	elif not _flying and not _walker_pose_safe(_player.global_position):
+		_player.global_position = SceneBuilder.spawn_point(result)
+		_player.velocity = Vector3.ZERO
+		message += " Walking position moved to the ramp; the old spot was obstructed."
 	_fill_outliner(selected_id)
+	_queue_pin_preview()
 	var errors := Gen.validate_chair_path(result)
 	var problems := PackedStringArray(result.diagnostics)
 	problems.append_array(errors)
@@ -76,7 +87,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_G:
 			_focus_selected()
 		KEY_F2:
-			area_seed += 1
+			_pin_x.value = 0
+			_pin_z.value = 0
+			area_seed = int(result.inputs.get("seed", area_seed)) + 1
 			_show(Gen.generate(Gen.default_inputs(area_seed, area_rect)), "Generated seed %d." % area_seed)
 		KEY_F5:
 			var error := SceneBuilder.export_area(result, export_rect, export_scene_path, export_state_path)
@@ -89,7 +102,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var before := Gen.serialize(result)
 			var reloaded := WorldState.regenerate(state)
 			if reloaded != null:
-				_show(reloaded, "Reloaded exported state: data %s." % ("IDENTICAL" if Gen.serialize(reloaded) == before else "DIFFERENT"), reloaded.selected_building_id)
+				_show(reloaded, "Reloaded exported state: data %s." % ("IDENTICAL" if Gen.serialize(reloaded) == before else "DIFFERENT"), reloaded.selected_building_id, reloaded.rect == result.rect and reloaded.inputs.get("seed") == result.inputs.get("seed"))
 
 
 ## Leaving fly mode is "Play From Here": the walker is dropped at the fly camera position.
@@ -101,7 +114,9 @@ func _set_flying(flying: bool) -> void:
 		var spot := _fly.global_position
 		var ground := Gen.terrain_height(result, Vector2(spot.x, spot.z)) + 1.2
 		_player.global_position = Vector3(spot.x, maxf(spot.y, ground), spot.z)
-		_player.rotation.y = _fly.rotation.y
+		_player.align_view(_fly.rotation.y, _fly.rotation.x)
+		if not _walker_pose_safe(_player.global_position):
+			_player.global_position = SceneBuilder.spawn_point(result)
 		_player.velocity = Vector3.ZERO
 	_flying = flying
 	if not flying and _fly.is_look_active():
@@ -132,11 +147,12 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var panel := VBoxContainer.new()
+	_panel = panel
 	panel.position = Vector2(8.0, 8.0)
 	panel.custom_minimum_size = Vector2(380.0, 560.0)
 	layer.add_child(panel)
 	var help := Label.new()
-	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export\nClick: highlight | Double-click or G: focus"
+	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export\nClick: highlight | Double-click or G: focus | Enter/Esc: leave offsets"
 	panel.add_child(help)
 	_tree = Tree.new()
 	_tree.custom_minimum_size = Vector2(380.0, 380.0)
@@ -177,6 +193,9 @@ func _build_pin_controls(panel: VBoxContainer) -> void:
 	street.focus_mode = Control.FOCUS_NONE
 	street.pressed.connect(_walk_from_street)
 	actions.add_child(street)
+	_preview_status = Label.new()
+	_preview_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_preview_status)
 
 
 func _pin_offset(parent: HBoxContainer, axis: String) -> SpinBox:
@@ -191,6 +210,9 @@ func _pin_offset(parent: HBoxContainer, axis: String) -> SpinBox:
 	offset.suffix = " m"
 	offset.custom_minimum_size.x = 99.0
 	parent.add_child(offset)
+	offset.get_line_edit().text_changed.connect(_offset_text_changed)
+	offset.get_line_edit().text_submitted.connect(_offset_text_submitted)
+	offset.value_changed.connect(_offset_value_changed)
 	return offset
 
 
@@ -202,23 +224,26 @@ func _move_selected_and_pin() -> void:
 	var id := StringName(element["id"])
 	_pin_x.apply()
 	_pin_z.apply()
+	_release_offset_focus()
 	var pin := ChairPin.move_and_pin(result, id, Vector2(_pin_x.value, _pin_z.value))
 	if not pin.success:
 		_status.text = pin.message
 		return
 	_pin_x.value = 0
 	_pin_z.value = 0
-	_show(result, "Building moved and pinned. Regenerate Same Area or export to keep it.", id)
+	_show(result, "Building moved and pinned. Regenerate Same Area or export to keep it.", id, true)
 
 
 func _regenerate_same_area() -> void:
+	_release_offset_focus()
 	var rebuilt := WorldState.regenerate(WorldState.capture(result))
 	if rebuilt != null:
 		var pinned := rebuilt.world.get_override_for_target(rebuilt.selected_building_id) != null
-		_show(rebuilt, "Regenerated the same seed with the pin." if pinned else "Regenerated the same seed.", rebuilt.selected_building_id)
+		_show(rebuilt, "Regenerated the same seed with the pin." if pinned else "Regenerated the same seed.", rebuilt.selected_building_id, true)
 
 
 func _walk_from_street() -> void:
+	_release_offset_focus()
 	var point := ChairPin.street_point(result, Gen.get_selected_building(result), result.ramp)
 	if point == Vector2.INF:
 		_status.text = "No clear street start was found for this entrance."
@@ -229,6 +254,99 @@ func _walk_from_street() -> void:
 	_player.face_point(bottom)
 	_player.velocity = Vector3.ZERO
 	_status.text = "Street start. Walk toward the entrance ramp and follow the room outline to the chair."
+
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and _panel != null and not _panel.get_global_rect().has_point(event.position):
+		_release_offset_focus()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_release_offset_focus()
+
+
+func _release_offset_focus() -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus != null and (_pin_x != null and focus == _pin_x.get_line_edit() or _pin_z != null and focus == _pin_z.get_line_edit()):
+		focus.release_focus()
+
+
+func _offset_text_submitted(_text: String) -> void:
+	_release_offset_focus.call_deferred()
+	_queue_pin_preview()
+
+
+func _offset_value_changed(_value: float) -> void:
+	# Spin buttons apply a value immediately; don't leave the inner LineEdit focused.
+	_release_offset_focus.call_deferred()
+	_queue_pin_preview()
+
+
+func _offset_text_changed(_text: String) -> void:
+	_queue_pin_preview()
+
+
+func _queue_pin_preview() -> void:
+	if not _pin_preview_queued:
+		_pin_preview_queued = true
+		_update_pin_preview.call_deferred()
+
+
+func _clear_pin_preview() -> void:
+	if _pin_preview != null:
+		_pin_preview.free()
+		_pin_preview = null
+
+
+func _offset_value(offset: SpinBox) -> float:
+	var text := offset.get_line_edit().text.strip_edges().trim_suffix("m").strip_edges()
+	if not text.is_valid_float():
+		return NAN
+	return clampf(snappedf(text.to_float(), offset.step), offset.min_value, offset.max_value)
+
+
+func _update_pin_preview() -> void:
+	_pin_preview_queued = false
+	_clear_pin_preview()
+	var row := _tree.get_selected()
+	if result == null or row == null or _pin_button.disabled:
+		_preview_status.text = "Select the chair building to preview an X/Z move."
+		return
+	var delta := Vector2(_offset_value(_pin_x), _offset_value(_pin_z))
+	if not delta.is_finite():
+		_preview_status.text = "Enter numeric X and Z offsets."
+		return
+	if delta.is_zero_approx():
+		_preview_status.text = "Yellow = current building. Change X/Z for a placement preview."
+		return
+	var draft := ChairPin.proposal(result, result.selected_building_id, delta)
+	var error := String(draft["error"])
+	_preview_status.text = "Cyan = proposed placement; Move & Pin applies it." if error.is_empty() else "Red = blocked: " + error
+	if draft.has("building"):
+		_pin_preview = SceneBuilder.build_pin_ghost(draft["building"], draft["ramp"], error.is_empty())
+		add_child(_pin_preview)
+
+
+func _walker_pose_safe(pose: Vector3) -> bool:
+	var xz := Vector2(pose.x, pose.z)
+	if not result.rect.has_point(xz) or pose.y - Player.CAPSULE_HEIGHT * 0.5 < Gen.terrain_height(result, xz) - 0.15:
+		return false
+	for building in result.world.get_buildings():
+		if not building.world_bounds.grow(Player.CAPSULE_RADIUS).has_point(xz):
+			continue
+		if pose.y - Player.CAPSULE_HEIGHT * 0.5 > building.base_elevation + building.height:
+			continue
+		if building.stable_id != result.selected_building_id:
+			if Geometry2D.is_point_in_polygon(xz, building.footprint):
+				return false
+			continue
+		if pose.y - Player.CAPSULE_HEIGHT * 0.5 < building.base_elevation - 0.10 and Geometry2D.is_point_in_polygon(xz, building.footprint):
+			return false
+		for i in range(building.footprint.size()):
+			var a := building.footprint[i]
+			var b := building.footprint[(i + 1) % building.footprint.size()]
+			if xz.distance_to(Geometry2D.get_closest_point_to_segment(xz, a, b)) < Player.CAPSULE_RADIUS + SceneBuilder.WALL_THICKNESS * 0.5:
+				return false
+	return true
 
 
 
@@ -259,6 +377,8 @@ func _fill_outliner(selected_id := &"") -> void:
 
 
 func _on_item_selected() -> void:
+	_release_offset_focus()
+	_queue_pin_preview()
 	var item := _tree.get_selected()
 	if item == null:
 		return

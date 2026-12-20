@@ -86,11 +86,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func set_control_enabled(enabled: bool) -> void:
 	_control_enabled = enabled
+	set_physics_process(enabled)
 	_jump_was_down = false
 	_camera.current = enabled
 	if not enabled:
 		velocity = Vector3.ZERO
 		_set_mouse_captured(false)
+
+
+func align_view(yaw: float, pitch: float) -> void:
+	rotation.y = yaw
+	_head.rotation.x = clampf(pitch, -PITCH_LIMIT, PITCH_LIMIT)
 
 
 func face_point(point: Vector3) -> void:

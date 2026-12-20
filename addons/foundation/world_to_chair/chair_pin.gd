@@ -8,29 +8,10 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 static func move_and_pin(result: Gen.AreaResult, building_id: StringName, delta: Vector2) -> FoundationAuthoringResult:
 	var rejected := FoundationAuthoringResult.new()
 	rejected.target_record_id = building_id
-	if building_id == &"" or building_id != result.selected_building_id:
-		return rejected.fail("Select the building that contains the chair.")
-	if not delta.is_finite() or delta.length_squared() < 0.000001:
-		return rejected.fail("Enter a nonzero X or Z move.")
-	var original := Gen.get_selected_building(result)
-	var source := result.world.get_interior_for_building(building_id)
-	if original == null or source == null:
-		return rejected.fail("The selected building has no editable interior.")
-	var data := FoundationSpatialRecordCodec.translate_record_data(original.to_dict(), delta)
-	var proposed := FoundationBuildingRecord.from_dict(data)
-	var error := _site_error(result, proposed)
-	if not error.is_empty():
-		return rejected.fail(error)
-	proposed.base_elevation = Gen.ground_elevation_for_building(result, proposed)
-	var moved := _moved_interior(source, proposed)
-	var floor := moved.get_floor(result.selected_floor_index)
-	if floor == null or floor.get_room(result.selected_room_id) == null:
-		return rejected.fail("The selected room could not be relocated.")
-	var ramp := Gen.entry_ramp_for(result, proposed, floor)
-	if not Gen.entry_safe_for(result, proposed, ramp):
-		return rejected.fail("The moved entrance would have an unsafe or obstructed ramp.")
-	if street_point(result, proposed, ramp) == Vector2.INF:
-		return rejected.fail("The moved entrance would lose its clear approach from the street.")
+	var preview := proposal(result, building_id, delta)
+	if not String(preview["error"]).is_empty():
+		return rejected.fail(String(preview["error"]))
+	var proposed: FoundationBuildingRecord = preview["building"]
 	# Godot's JSON loader normalizes custom numeric metadata. Use the same
 	# normalization for the live override so the derived fingerprint matches a reload.
 	var durable: Dictionary = JSON.parse_string(FoundationSpatialRecordCodec.canonical_json(proposed.to_dict()))
@@ -40,6 +21,37 @@ static func move_and_pin(result: Gen.AreaResult, building_id: StringName, delta:
 		if not issue.is_empty():
 			return applied.fail(issue)
 	return applied
+
+
+## Build a transient placement, using exactly the same rules as pinning it.
+static func proposal(result: Gen.AreaResult, building_id: StringName, delta: Vector2) -> Dictionary:
+	if building_id == &"" or building_id != result.selected_building_id:
+		return {"error": "Select the building that contains the chair."}
+	if not delta.is_finite() or delta.length_squared() < 0.000001:
+		return {"error": "Enter a nonzero X or Z move."}
+	var original := Gen.get_selected_building(result)
+	var source := result.world.get_interior_for_building(building_id)
+	if original == null or source == null:
+		return {"error": "The selected building has no editable interior."}
+	var data := FoundationSpatialRecordCodec.translate_record_data(original.to_dict(), delta)
+	var proposed := FoundationBuildingRecord.from_dict(data)
+	proposed.base_elevation = Gen.ground_elevation_for_building(result, proposed)
+	var preview := {"error": _site_error(result, proposed), "building": proposed, "ramp": {}}
+	if not String(preview["error"]).is_empty():
+		return preview
+	var moved := _moved_interior(source, proposed)
+	var floor := moved.get_floor(result.selected_floor_index)
+	if floor == null or floor.get_room(result.selected_room_id) == null:
+		preview["error"] = "The selected room could not be relocated."
+		return preview
+	var ramp := Gen.entry_ramp_for(result, proposed, floor)
+	preview["ramp"] = ramp
+	if not Gen.entry_safe_for(result, proposed, ramp):
+		preview["error"] = "The moved entrance would have an unsafe or obstructed ramp."
+	elif street_point(result, proposed, ramp) == Vector2.INF:
+		preview["error"] = "The moved entrance would lose its clear approach from the street."
+	return preview
+
 
 
 ## Keep the chosen building, room and furniture identities and local chair transform.
