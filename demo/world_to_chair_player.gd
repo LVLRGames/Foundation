@@ -93,6 +93,13 @@ func set_control_enabled(enabled: bool) -> void:
 		_set_mouse_captured(false)
 
 
+func face_point(point: Vector3) -> void:
+	var delta := point - global_position
+	if Vector2(delta.x, delta.z).length_squared() > 0.000001:
+		rotation.y = atan2(-delta.x, -delta.z)
+	_head.rotation.x = 0.0
+
+
 func get_view_camera() -> Camera3D:
 	return _camera
 

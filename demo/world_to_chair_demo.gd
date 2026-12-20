@@ -5,6 +5,7 @@ extends Node3D
 ## WASD move, Space jump, Shift sprint/boost, RMB look (walk: capture, Esc release; fly: hold),
 ## Q/E fly down/up, F2 regenerate with next seed, F5 export, F6 reload exported state.
 
+const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
 const SceneBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
@@ -26,6 +27,9 @@ var _tree: Tree
 var _status: Label
 var _flying := false
 var _selection: MeshInstance3D
+var _pin_button: Button
+var _pin_x: SpinBox
+var _pin_z: SpinBox
 
 
 func _ready() -> void:
@@ -41,7 +45,7 @@ func _ready() -> void:
 	_show(Gen.generate(Gen.default_inputs(area_seed, area_rect)), "Generated seed %d." % area_seed)
 
 
-func _show(new_result: Gen.AreaResult, message: String) -> void:
+func _show(new_result: Gen.AreaResult, message: String, selected_id := &"") -> void:
 	if _selection != null:
 		_selection.free()
 		_selection = null
@@ -50,10 +54,10 @@ func _show(new_result: Gen.AreaResult, message: String) -> void:
 		_area.free()
 	_area = SceneBuilder.build(result)
 	add_child(_area)
+	_set_flying(false)
 	_player.global_position = SceneBuilder.spawn_point(result)
 	_player.velocity = Vector3.ZERO
-	_set_flying(false)
-	_fill_outliner()
+	_fill_outliner(selected_id)
 	var errors := Gen.validate_chair_path(result)
 	var problems := PackedStringArray(result.diagnostics)
 	problems.append_array(errors)
@@ -85,7 +89,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var before := Gen.serialize(result)
 			var reloaded := WorldState.regenerate(state)
 			if reloaded != null:
-				_show(reloaded, "Reloaded exported state: data %s." % ("IDENTICAL" if Gen.serialize(reloaded) == before else "DIFFERENT"))
+				_show(reloaded, "Reloaded exported state: data %s." % ("IDENTICAL" if Gen.serialize(reloaded) == before else "DIFFERENT"), reloaded.selected_building_id)
 
 
 ## Leaving fly mode is "Play From Here": the walker is dropped at the fly camera position.
@@ -140,14 +144,97 @@ func _build_ui() -> void:
 	_tree.item_selected.connect(_on_item_selected)
 	_tree.item_activated.connect(_focus_selected)
 	panel.add_child(_tree)
+	_build_pin_controls(panel)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size = Vector2(380.0, 120.0)
 	panel.add_child(_status)
 
 
-func _fill_outliner() -> void:
+func _build_pin_controls(panel: VBoxContainer) -> void:
+	var offsets := HBoxContainer.new()
+	panel.add_child(offsets)
+	_pin_x = _pin_offset(offsets, "X")
+	_pin_z = _pin_offset(offsets, "Z")
+	_pin_button = Button.new()
+	_pin_button.name = "MoveAndPinButton"
+	_pin_button.text = "Move & Pin"
+	_pin_button.focus_mode = Control.FOCUS_NONE
+	_pin_button.disabled = true
+	_pin_button.pressed.connect(_move_selected_and_pin)
+	offsets.add_child(_pin_button)
+	var actions := HBoxContainer.new()
+	panel.add_child(actions)
+	var regenerate := Button.new()
+	regenerate.name = "RegenerateSameAreaButton"
+	regenerate.text = "Regenerate Same Area"
+	regenerate.focus_mode = Control.FOCUS_NONE
+	regenerate.pressed.connect(_regenerate_same_area)
+	actions.add_child(regenerate)
+	var street := Button.new()
+	street.name = "WalkFromStreetButton"
+	street.text = "Walk from Street"
+	street.focus_mode = Control.FOCUS_NONE
+	street.pressed.connect(_walk_from_street)
+	actions.add_child(street)
+
+
+func _pin_offset(parent: HBoxContainer, axis: String) -> SpinBox:
+	var label := Label.new()
+	label.text = axis
+	parent.add_child(label)
+	var offset := SpinBox.new()
+	offset.name = "PinOffset" + axis
+	offset.min_value = -256.0
+	offset.max_value = 256.0
+	offset.step = 0.25
+	offset.suffix = " m"
+	offset.custom_minimum_size.x = 99.0
+	parent.add_child(offset)
+	return offset
+
+
+func _move_selected_and_pin() -> void:
+	var item := _tree.get_selected()
+	if item == null:
+		return
+	var element: Dictionary = item.get_metadata(0)
+	var id := StringName(element["id"])
+	_pin_x.apply()
+	_pin_z.apply()
+	var pin := ChairPin.move_and_pin(result, id, Vector2(_pin_x.value, _pin_z.value))
+	if not pin.success:
+		_status.text = pin.message
+		return
+	_pin_x.value = 0
+	_pin_z.value = 0
+	_show(result, "Building moved and pinned. Regenerate Same Area or export to keep it.", id)
+
+
+func _regenerate_same_area() -> void:
+	var rebuilt := WorldState.regenerate(WorldState.capture(result))
+	if rebuilt != null:
+		var pinned := rebuilt.world.get_override_for_target(rebuilt.selected_building_id) != null
+		_show(rebuilt, "Regenerated the same seed with the pin." if pinned else "Regenerated the same seed.", rebuilt.selected_building_id)
+
+
+func _walk_from_street() -> void:
+	var point := ChairPin.street_point(result, Gen.get_selected_building(result), result.ramp)
+	if point == Vector2.INF:
+		_status.text = "No clear street start was found for this entrance."
+		return
+	var bottom: Vector3 = result.ramp["bottom"]
+	_set_flying(false)
+	_player.global_position = Vector3(point.x, Gen.terrain_height(result, point) + 1.2, point.y)
+	_player.face_point(bottom)
+	_player.velocity = Vector3.ZERO
+	_status.text = "Street start. Walk toward the entrance ramp and follow the room outline to the chair."
+
+
+
+func _fill_outliner(selected_id := &"") -> void:
 	_tree.clear()
+	_pin_button.disabled = true
 	var root := _tree.create_item()
 	_tree.hide_root = true
 	var items: Dictionary = {}
@@ -156,6 +243,8 @@ func _fill_outliner() -> void:
 		var item := _tree.create_item(parent)
 		item.set_text(0, "%s  %s  [%s]" % [element["kind"], element["label"], String(element["id"]).right(8)])
 		item.set_metadata(0, element)
+		if element["kind"] == "building" and StringName(element["id"]) == result.selected_building_id and result.world.get_override_for_target(result.selected_building_id) != null:
+			item.set_text(0, item.get_text(0) + "  (pinned)")
 		item.collapsed = not (element["kind"] in ["area", "floor", "room"]) and element["id"] != String(result.selected_building_id)
 		items[element["id"]] = item
 	# Expand the ancestry of the selected building so the chair path is visible on open.
@@ -163,6 +252,10 @@ func _fill_outliner() -> void:
 	while cursor != null:
 		cursor.collapsed = false
 		cursor = cursor.get_parent()
+	var keep_selected: TreeItem = items.get(String(selected_id))
+	if keep_selected != null:
+		keep_selected.select(0)
+		_on_item_selected()
 
 
 func _on_item_selected() -> void:
@@ -170,6 +263,7 @@ func _on_item_selected() -> void:
 	if item == null:
 		return
 	var element: Dictionary = item.get_metadata(0)
+	_pin_button.disabled = element["kind"] != "building" or StringName(element["id"]) != result.selected_building_id
 	_highlight_bounds(SceneBuilder.element_bounds(result, element))
 	_status.text = "%s %s\nparent %s\nchunks %s\ncustom data %s" % [element["kind"], element["id"], element["parent"], element["chunks"], element["custom_data"]]
 

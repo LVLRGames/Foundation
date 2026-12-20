@@ -6,6 +6,8 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 
+const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
+
 const FORMAT := "foundation.world_to_chair.state"
 const FORMAT_VERSION := 1
 
@@ -65,5 +67,8 @@ static func regenerate(state: Dictionary) -> Gen.AreaResult:
 	var reconciled: FoundationAuthoringResult = result.authoring.reapply_all(result.world)
 	if not reconciled.success:
 		result.diagnostics.append("Override reconciliation: %s" % reconciled.message)
+	var derived_issue := ChairPin.reconcile(result)
+	if not derived_issue.is_empty():
+		result.diagnostics.append(derived_issue)
 	Gen.rebuild_elements(result)
 	return result

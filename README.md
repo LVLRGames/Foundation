@@ -16,6 +16,13 @@ Version 2 reserves the pavement and a 1 m verge before building placement, and v
 
 Code: `addons/foundation/world_to_chair/` (`area_generator.gd`, `furniture_record.gd`, `world_state.gd`, `area_scene_builder.gd`). These scripts intentionally have no `class_name`; preload them. Cliff/ledge bevels do not exist in Foundation, so the ramp is a single planar slab.
 
+### Move, pin, and test the chair-building route
+
+1. Select the chair building's **building** row in the outliner (not its floor, room or chair). For seed 1337, set **X** to **0.50 m** and **Z** to **0 m**, then select **Move & Pin**. The row is marked pinned. Moves into a road, out of the original parcel, or without a clear entrance ramp and street approach are rejected.
+2. Select **Regenerate Same Area** to regenerate the current seed and replay the pin. **F2** makes a different seed and deliberately starts it without that pin.
+3. Select **Walk from Street**, then use WASD to approach the entrance ramp and walk into the chair room. The building, outline, ramp, and chair move together.
+4. Press **F5** to save the edited scene and its world state; **F6** reopens the saved state. The demo can replay the pin; editing is currently limited to translating the furnished building.
+
 ## Run the Phase 13 advanced-road metadata demo
 
 1. Open `demo/spatial_model_demo.tscn` in Godot 4.7 and run the scene.

@@ -3,6 +3,7 @@ extends SceneTree
 ## World-to-chair first playable assertions. Scripts are preloaded (no class_name) so this runs
 ## headless without a refreshed global class cache.
 
+const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
 const SceneBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
@@ -30,6 +31,7 @@ func _run() -> void:
 	_test_world_state_round_trip(inputs)
 	_test_export_round_trip(first)
 	_test_pavement_and_outliner(first)
+	await _test_pin_workflow()
 	if _failures.is_empty():
 		print("Foundation World-to-Chair assertions: PASS")
 		quit(0)
@@ -38,6 +40,143 @@ func _run() -> void:
 			push_error("FAIL: " + failure)
 		print("Foundation World-to-Chair assertions: %d failure(s)" % _failures.size())
 		quit(1)
+
+
+func _test_pin_workflow() -> void:
+	var demo := load("res://demo/world_to_chair_demo.tscn").instantiate() as Node3D
+	demo.set("export_scene_path", TEST_DIR + "/pinned_area.tscn")
+	demo.set("export_state_path", TEST_DIR + "/pinned_area.json")
+	get_root().add_child(demo)
+	var baseline: Gen.AreaResult = demo.get("result")
+	var first := Gen.get_selected_building(baseline)
+	var id := first.stable_id
+	var lot_id := first.parent_id
+	var chair_id: StringName = baseline.furniture[0].stable_id
+	var room_id := baseline.selected_room_id
+	var original_chair: Vector3 = Gen.furniture_world_transform(baseline, baseline.furniture[0]).origin
+	var original_ramp: Vector3 = baseline.ramp["top"]
+	var old_center := first.centroid
+
+	var far := ChairPin.move_and_pin(baseline, id, Vector2(700.0, 700.0))
+	var street := ChairPin.street_point(baseline, first, baseline.ramp)
+	var to_road := ChairPin.move_and_pin(baseline, id, street - old_center)
+	_check(not far.success and far.message.contains("parcel"), "pin rejects movement outside the original parcel")
+	_check(not to_road.success and to_road.message.contains("road"), "pin rejects movement onto street pavement")
+	_check(Gen.get_selected_building(baseline).centroid == old_center and baseline.world.get_overrides().is_empty(), "rejected moves leave geometry and authoring history unchanged")
+
+	var tree: Tree = demo.get("_tree")
+	var row := tree.get_root().get_first_child()
+	while row != null and StringName((row.get_metadata(0) as Dictionary)["id"]) != id:
+		row = row.get_next_in_tree()
+	_check(row != null, "the furnished building has a selectable outliner row")
+	if row == null:
+		demo.free()
+		return
+	row.select(0)
+	tree.item_selected.emit()
+	var button := demo.find_child("MoveAndPinButton", true, false) as Button
+	var x := demo.find_child("PinOffsetX", true, false) as SpinBox
+	_check(button != null and not button.disabled and x != null, "selecting that row enables the move-and-pin controls")
+	if button == null or x == null:
+		demo.free()
+		return
+	x.get_line_edit().text = "0.50"
+	button.pressed.emit()
+	var edited: Gen.AreaResult = demo.get("result")
+	var moved := Gen.get_selected_building(edited)
+	var new_chair: Vector3 = Gen.furniture_world_transform(edited, edited.furniture[0]).origin
+	var new_ramp: Vector3 = edited.ramp["top"]
+	var shift := Vector2(0.5, 0.0)
+	var edited_ok := moved.centroid.is_equal_approx(old_center + shift) and edited.world.get_override_for_target(id) != null
+	_check(edited_ok, "Move & Pin button authoritatively moves the selected building (%s)" % String(demo.get("_status").text).split("\n")[0])
+	if not edited_ok:
+		demo.free()
+		return
+	var new_floor := Gen.get_selected_floor(edited)
+	var entrance_current := false
+	for portal in new_floor.portals:
+		if portal.portal_kind != FoundationInteriorPortal.KIND_EXTERIOR:
+			continue
+		var facade := edited.world.get_record(portal.source_facade_id) as FoundationFacadeRecord
+		entrance_current = facade != null and Geometry2D.get_closest_point_to_segment(portal.start, facade.start, facade.end).distance_to(portal.start) < 0.001
+		break
+	_check(moved.stable_id == id and moved.parent_id == lot_id and edited.selected_room_id == room_id and edited.furniture[0].stable_id == chair_id, "building, parcel, room and chair IDs survive the move")
+	_check(Vector2(new_chair.x - original_chair.x, new_chair.z - original_chair.z).is_equal_approx(shift) and Vector2(new_ramp.x - original_ramp.x, new_ramp.z - original_ramp.z).is_equal_approx(shift), "interior chair and ramp threshold move with the building")
+	_check(entrance_current and Gen.validate_chair_path(edited).is_empty() and Gen.validate_road_clearance(edited).is_empty(), "facade and portal, moved chair, and road clearance all reconcile")
+	var expected := Gen.serialize(edited)
+	(demo.find_child("RegenerateSameAreaButton", true, false) as Button).pressed.emit()
+	var regenerated: Gen.AreaResult = demo.get("result")
+	_check(Gen.serialize(regenerated) == expected, "Regenerate Same Area replays the exact authored move")
+	(demo.find_child("WalkFromStreetButton", true, false) as Button).pressed.emit()
+	var player: CharacterBody3D = demo.get_node("Player")
+	await _walk_pinned_route(player, regenerated, new_chair)
+	_press_demo_key(demo, KEY_F5)
+	var saved := WorldState.load_json(String(demo.get("export_state_path")))
+	_check(not saved.is_empty(), "F5 writes the pinned world state")
+	_press_demo_key(demo, KEY_F6)
+	var reopened: Gen.AreaResult = demo.get("result")
+	_check(not saved.is_empty() and Gen.serialize(reopened) == expected, "F6 reopens the exact pinned building and dependencies")
+	var scene := load(String(demo.get("export_scene_path"))) as PackedScene
+	_check(scene != null, "F5 writes a reopenable pinned scene")
+	if scene != null:
+		var exported := scene.instantiate()
+		var exported_chair := exported.get_node_or_null("Interior/Furniture_%s" % chair_id) as Node3D
+		var exported_ramp := exported.get_node_or_null("Ramp") as StaticBody3D
+		var shape: CollisionShape3D = exported_ramp.get_node_or_null("Shape") if exported_ramp != null else null
+		_check(exported_chair != null and absf(exported_chair.position.x - new_chair.x) < 0.001 and shape != null and shape.shape is BoxShape3D, "reopened scene retains moved chair placement and ramp collision")
+		exported.free()
+	demo.free()
+
+
+func _walk_pinned_route(player: CharacterBody3D, result: Gen.AreaResult, chair: Vector3) -> void:
+	var street := ChairPin.street_point(result, Gen.get_selected_building(result), result.ramp)
+	var start := Vector2(player.position.x, player.position.z)
+	_check(street.is_finite() and street.distance_to(start) < 0.01, "Walk from Street button starts the capsule on pavement")
+	if not street.is_finite() or street.distance_to(start) >= 0.01:
+		return
+	for tick in range(24):
+		await physics_frame
+	var bottom: Vector3 = result.ramp["bottom"]
+	var top: Vector3 = result.ramp["top"]
+	var inbound := Vector3(top.x - bottom.x, 0.0, top.z - bottom.z).normalized()
+	var points: Array[Vector3] = [bottom - inbound * 1.2, bottom, top + inbound * 1.0, chair]
+	var reached := true
+	var failed_mark := -1
+	_set_walk_key(true)
+	for i in range(points.size()):
+		var target := points[i]
+		var stop_distance := 0.9 if i == points.size() - 1 else 0.30
+		var arrived := false
+		for tick in range(240):
+			var remaining := Vector2(target.x - player.position.x, target.z - player.position.z)
+			if remaining.length() <= stop_distance:
+				arrived = true
+				break
+			player.call("face_point", target)
+			await physics_frame
+		if not arrived:
+			reached = false
+			failed_mark = i
+			break
+	_set_walk_key(false)
+	_check(reached and absf(player.position.y - player.get_node("Collision").shape.height * 0.5 - chair.y) < 0.20, "physics capsule walks street → ramp → room → chair; failed waypoint %d; final %s" % [failed_mark, player.position])
+
+
+func _set_walk_key(pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_W
+	event.physical_keycode = KEY_W
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _press_demo_key(demo: Node3D, key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	demo.call("_unhandled_input", event)
+
 
 
 func _test_grid_resolution(result: Gen.AreaResult) -> void:

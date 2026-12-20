@@ -414,10 +414,14 @@ static func ramp_footprint(ramp: Dictionary, apron := 0.0) -> PackedVector2Array
 
 static func _settle_buildings(result: AreaResult) -> void:
 	for building in result.world.get_buildings():
-		var top := terrain_height(result, building.centroid)
-		for point in building.footprint:
-			top = maxf(top, terrain_height(result, point))
-		building.base_elevation = top + 0.2
+		building.base_elevation = ground_elevation_for_building(result, building)
+
+
+static func ground_elevation_for_building(result: AreaResult, building: FoundationBuildingRecord) -> float:
+	var top := terrain_height(result, building.centroid)
+	for point in building.footprint:
+		top = maxf(top, terrain_height(result, point))
+	return top + 0.2
 
 
 # --- Interior + chair for exactly one selected building.
@@ -583,10 +587,12 @@ static func furniture_world_transform(result: AreaResult, chair) -> Transform3D:
 # --- Ramp from the exterior entrance down/up to the outside terrain. Plain planar slab; no bevels exist.
 
 static func _compute_ramp(result: AreaResult) -> void:
-	var building := get_selected_building(result)
-	var floor := get_selected_floor(result)
+	result.ramp = entry_ramp_for(result, get_selected_building(result), get_selected_floor(result))
+
+
+static func entry_ramp_for(result: AreaResult, building: FoundationBuildingRecord, floor: FoundationInteriorFloor) -> Dictionary:
 	if building == null or floor == null:
-		return
+		return {}
 	var start := building.footprint[0]
 	var finish := building.footprint[1 % building.footprint.size()]
 	var width := 1.6
@@ -608,7 +614,7 @@ static func _compute_ramp(result: AreaResult) -> void:
 		length = maxf(minimum, absf(floor.elevation - ground) / tan(deg_to_rad(RAMP_TARGET_SLOPE_DEGREES)))
 		ground = terrain_height(result, middle + outward * length)
 	var bottom := middle + outward * length
-	result.ramp = {
+	return {
 		"top": Vector3(middle.x, floor.elevation, middle.y),
 		"bottom": Vector3(bottom.x, ground, bottom.y),
 		"door_start": start,
@@ -621,9 +627,13 @@ static func _compute_ramp(result: AreaResult) -> void:
 
 
 static func terrain_safe_entry(result: AreaResult, building: FoundationBuildingRecord) -> bool:
-	if result.ramp.is_empty() or float(result.ramp["slope_degrees"]) > 28.0:
+	return entry_safe_for(result, building, result.ramp)
+
+
+static func entry_safe_for(result: AreaResult, building: FoundationBuildingRecord, ramp: Dictionary) -> bool:
+	if building == null or ramp.is_empty() or float(ramp["slope_degrees"]) > 28.0:
 		return false
-	var route := ramp_footprint(result.ramp, 1.5)
+	var route := ramp_footprint(ramp, 1.5)
 	for point in route:
 		if not result.rect.has_point(point):
 			return false
