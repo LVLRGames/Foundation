@@ -278,6 +278,13 @@ static func _paint_roads(result: AreaResult) -> void:
 
 static func road_polygons(result: AreaResult, half_width := ROAD_HALF_WIDTH) -> Array[PackedVector2Array]:
 	var polygons: Array[PackedVector2Array] = []
+	for strip in road_strips(result, half_width):
+		polygons.append(strip["polygon"])
+	return polygons
+
+
+static func road_strips(result: AreaResult, half_width := ROAD_HALF_WIDTH) -> Array[Dictionary]:
+	var strips: Array[Dictionary] = []
 	for edge in result.world.get_road_edges():
 		for index in range(edge.route_points.size() - 1):
 			var start := edge.route_points[index]
@@ -290,8 +297,8 @@ static func road_polygons(result: AreaResult, half_width := ROAD_HALF_WIDTH) -> 
 			var side := Vector2(-along.y, along.x) * half_width
 			a -= along * half_width
 			b += along * half_width
-			polygons.append(PackedVector2Array([a - side, b - side, b + side, a + side]))
-	return polygons
+			strips.append({"id": edge.stable_id, "polygon": PackedVector2Array([a - side, b - side, b + side, a + side])})
+	return strips
 
 
 static func overlaps_road(polygon: PackedVector2Array, corridors: Array[PackedVector2Array]) -> bool:

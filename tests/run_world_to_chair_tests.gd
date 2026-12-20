@@ -3,6 +3,7 @@ extends SceneTree
 ## World-to-chair first playable assertions. Scripts are preloaded (no class_name) so this runs
 ## headless without a refreshed global class cache.
 
+const ViewportPick = preload("res://addons/foundation/world_to_chair/viewport_pick.gd")
 const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
@@ -32,6 +33,7 @@ func _run() -> void:
 	_test_export_round_trip(first)
 	_test_pavement_and_outliner(first)
 	await _test_pin_workflow()
+	await _test_viewport_pick()
 	if _failures.is_empty():
 		print("Foundation World-to-Chair assertions: PASS")
 		quit(0)
@@ -40,6 +42,123 @@ func _run() -> void:
 			push_error("FAIL: " + failure)
 		print("Foundation World-to-Chair assertions: %d failure(s)" % _failures.size())
 		quit(1)
+
+
+func _test_viewport_pick() -> void:
+	var demo := load("res://demo/world_to_chair_demo.tscn").instantiate() as Node3D
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1280, 720)
+	viewport.own_world_3d = true
+	get_root().add_child(viewport)
+	viewport.add_child(demo)
+	await physics_frame
+	await physics_frame
+	var result: Gen.AreaResult = demo.get("result")
+	var area := demo.get_node("WorldToChairArea") as Node3D
+	var player: CharacterBody3D = demo.get_node("Player")
+	var excluded := player.get_rid()
+	var chair_world := Gen.furniture_world_transform(result, result.furniture[0]).origin
+	var chair_id: StringName = result.furniture[0].stable_id
+	var from := chair_world + Vector3.UP * 40.0
+	_check(ViewportPick.pick(result, area, from, Vector3.DOWN, excluded, 100.0) == chair_id, "nearest chair mesh takes priority over room floor and terrain")
+	var floor := Gen.get_selected_floor(result)
+	var room_hit := false
+	for room in floor.rooms:
+		if room.room_id != result.selected_room_id:
+			var point := Vector3(room.label_point.x, floor.elevation + 40.0, room.label_point.y)
+			if ViewportPick.pick(result, area, point, Vector3.DOWN, excluded, 100.0) == room.room_id:
+				room_hit = true
+				break
+	_check(room_hit, "furnished floor click maps to its room when not obscured")
+	var mass := false
+	for building in result.world.get_buildings():
+		if building.stable_id == result.selected_building_id:
+			continue
+		var point := Vector3(building.label_point.x, building.base_elevation + building.height + 25.0, building.label_point.y)
+		mass = ViewportPick.pick(result, area, point, Vector3.DOWN, excluded, 60.0) == building.stable_id
+		break
+	_check(mass, "batched building roof picks its stable building ID")
+	var road := result.world.get_road_edges()[0]
+	var road_point := road.route_points[0].lerp(road.route_points[1], 0.4)
+	_check(ViewportPick.pick(result, area, road_point + Vector3.UP * 40.0, Vector3.DOWN, excluded, 100.0) == road.stable_id, "visible draped pavement triangles win over the terrain behind them")
+	var lot_hit := false
+	for parcel in result.world.get_parcels():
+		for corner in parcel.boundary:
+			var point := parcel.label_point.lerp(corner, 0.85)
+			var above := Vector3(point.x, 50.0, point.y)
+			if ViewportPick.pick(result, area, above, Vector3.DOWN, excluded, 100.0) == parcel.stable_id:
+				lot_hit = true
+				break
+		if lot_hit:
+			break
+	_check(lot_hit, "an unobstructed parcel can be selected through its ground overlay")
+	_check(ViewportPick.pick(result, area, from, Vector3.UP, excluded, 100.0) == &"", "rays pointing into empty sky return no record")
+
+	var building_selected := Gen.get_selected_building(result)
+	var ghost := SceneBuilder.build_pin_ghost(building_selected, result.ramp, true)
+	demo.add_child(ghost)
+	ghost.position.y = 8.0
+	demo.call("_set_flying", true)
+	var fly: Camera3D = demo.get_node("FlyCamera")
+	var tree: Tree = demo.get("_tree")
+	var rows: Dictionary = demo.get("_outliner_rows")
+	var selected_before: TreeItem = rows["area"]
+	selected_before.select(0)
+	var chair_row: TreeItem = rows[String(chair_id)]
+	var parent := chair_row.get_parent()
+	while parent != null and parent != selected_before:
+		parent.collapsed = true
+		parent = parent.get_parent()
+	var pixel := viewport.get_visible_rect().size * Vector2(0.83, 0.5)
+	_aim_pick_pixel(fly, pixel, chair_world + Vector3.UP * 0.5)
+	var pose := fly.global_transform
+	var old_walker := player.global_transform
+
+	_deliver_map_click(demo, pixel, false)
+	_deliver_map_click(demo, Vector2(12.0, 12.0), true)
+	for tick in range(3):
+		await physics_frame
+	_check(tree.get_selected() == selected_before, "single clicks and input within the controls panel do not map-pick")
+	_deliver_map_click(demo, pixel, true)
+	for tick in range(4):
+		await physics_frame
+	var expanded := true
+	parent = chair_row.get_parent()
+	while parent != null:
+		expanded = expanded and not parent.collapsed
+		parent = parent.get_parent()
+	_check(tree.get_selected() == chair_row and expanded, "viewport double-click selects the chair, expands all parents, and ignores the raised preview ghost")
+	_check(fly.current and fly.global_transform.is_equal_approx(pose) and player.global_transform.is_equal_approx(old_walker), "map selection keeps camera pose, current mode, and parked player")
+	_aim_pick_pixel(fly, pixel, road_point)
+	_deliver_map_click(demo, pixel, true)
+	for tick in range(4):
+		await physics_frame
+	_check(tree.get_selected() == rows[String(road.stable_id)], "the picked road has its own navigable outliner row")
+	fly.look_at(fly.position + Vector3(0.0, 1.0, -0.03))
+	_deliver_map_click(demo, pixel, true)
+	for tick in range(4):
+		await physics_frame
+	_check(tree.get_selected() == rows[String(road.stable_id)], "missed viewport double-click leaves selection unchanged")
+	viewport.free()
+
+
+func _aim_pick_pixel(camera: Camera3D, pixel: Vector2, target: Vector3) -> void:
+	camera.global_position = target + Vector3.UP * 25.0
+	camera.look_at(target, Vector3.FORWARD)
+	var origin := camera.project_ray_origin(pixel)
+	var heading := camera.project_ray_normal(pixel)
+	var sample := origin + heading * ((target.y - origin.y) / heading.y)
+	camera.global_position += target - sample
+
+
+func _deliver_map_click(demo: Node3D, position: Vector2, double_click: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = position
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.double_click = double_click
+	demo.call("_unhandled_input", event)
+
 
 
 func _test_pin_workflow() -> void:

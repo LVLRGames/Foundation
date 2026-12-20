@@ -6,6 +6,7 @@ extends Node3D
 ## Q/E fly down/up, F2 regenerate with next seed, F5 export, F6 reload exported state.
 
 const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
+const ViewportPick = preload("res://addons/foundation/world_to_chair/viewport_pick.gd")
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
 const SceneBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
@@ -34,6 +35,8 @@ var _panel: VBoxContainer
 var _pin_preview: Node3D
 var _preview_status: Label
 var _pin_preview_queued := false
+var _outliner_rows: Dictionary = {}
+var _pending_pick := Vector2.INF
 
 
 func _ready() -> void:
@@ -50,6 +53,7 @@ func _ready() -> void:
 
 
 func _show(new_result: Gen.AreaResult, message: String, selected_id := &"", preserve_view := false) -> void:
+	_pending_pick = Vector2.INF
 	_clear_pin_preview()
 	if _selection != null:
 		_selection.free()
@@ -79,6 +83,11 @@ func _show(new_result: Gen.AreaResult, message: String, selected_id := &"", pres
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.pressed and event.double_click and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _panel.get_global_rect().has_point(event.position):
+			_pending_pick = event.position
+			get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
 		return
 	match (event as InputEventKey).keycode:
@@ -103,6 +112,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			var reloaded := WorldState.regenerate(state)
 			if reloaded != null:
 				_show(reloaded, "Reloaded exported state: data %s." % ("IDENTICAL" if Gen.serialize(reloaded) == before else "DIFFERENT"), reloaded.selected_building_id, reloaded.rect == result.rect and reloaded.inputs.get("seed") == result.inputs.get("seed"))
+
+
+func _physics_process(_delta: float) -> void:
+	if not _pending_pick.is_finite():
+		return
+	var position := _pending_pick
+	_pending_pick = Vector2.INF
+	_pick_viewport(position)
+
+
+func _pick_viewport(position: Vector2) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or result == null or _area == null:
+		return
+	var id := ViewportPick.pick(result, _area, camera.project_ray_origin(position), camera.project_ray_normal(position), _player.get_rid(), camera.far)
+	var item: TreeItem = _outliner_rows.get(String(id))
+	if item == null:
+		return
+	var parent := item.get_parent()
+	while parent != null:
+		parent.collapsed = false
+		parent = parent.get_parent()
+	item.select(0)
+	_on_item_selected()
+	_tree.scroll_to_item.call_deferred(item, true)
+
 
 
 ## Leaving fly mode is "Play From Here": the walker is dropped at the fly camera position.
@@ -152,7 +187,7 @@ func _build_ui() -> void:
 	panel.custom_minimum_size = Vector2(380.0, 560.0)
 	layer.add_child(panel)
 	var help := Label.new()
-	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export\nClick: highlight | Double-click or G: focus | Enter/Esc: leave offsets"
+	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export\nOutliner double-click/G: focus | Viewport double-click: select\nEnter/Esc: leave offsets or release the pointer"
 	panel.add_child(help)
 	_tree = Tree.new()
 	_tree.custom_minimum_size = Vector2(380.0, 380.0)
@@ -218,7 +253,7 @@ func _pin_offset(parent: HBoxContainer, axis: String) -> SpinBox:
 
 func _move_selected_and_pin() -> void:
 	var item := _tree.get_selected()
-	if item == null:
+	if item == null or not item.get_metadata(0) is Dictionary:
 		return
 	var element: Dictionary = item.get_metadata(0)
 	var id := StringName(element["id"])
@@ -355,7 +390,8 @@ func _fill_outliner(selected_id := &"") -> void:
 	_pin_button.disabled = true
 	var root := _tree.create_item()
 	_tree.hide_root = true
-	var items: Dictionary = {}
+	_outliner_rows.clear()
+	var items := _outliner_rows
 	for element in result.elements:
 		var parent: TreeItem = items.get(element["parent"], root)
 		var item := _tree.create_item(parent)
@@ -365,6 +401,17 @@ func _fill_outliner(selected_id := &"") -> void:
 			item.set_text(0, item.get_text(0) + "  (pinned)")
 		item.collapsed = not (element["kind"] in ["area", "floor", "room"]) and element["id"] != String(result.selected_building_id)
 		items[element["id"]] = item
+	# Road edges are outliner-only entries; the generated/save format is unchanged.
+	var area_row: TreeItem = items.get("area", root)
+	for road in result.world.get_road_edges():
+		var row := _tree.create_item(area_row)
+		var id := String(road.stable_id)
+		row.set_text(0, "road  %s  [%s]" % [road.road_class, id.right(8)])
+		var chunks: Array = []
+		for chunk in road.owning_chunks:
+			chunks.append({"x": chunk.x, "y": chunk.y})
+		row.set_metadata(0, {"id": id, "kind": "road", "parent": "area", "chunks": chunks, "custom_data": result.custom_data.get(id, {})})
+		items[id] = row
 	# Expand the ancestry of the selected building so the chair path is visible on open.
 	var cursor: TreeItem = items.get(String(result.selected_building_id))
 	while cursor != null:
@@ -380,7 +427,7 @@ func _on_item_selected() -> void:
 	_release_offset_focus()
 	_queue_pin_preview()
 	var item := _tree.get_selected()
-	if item == null:
+	if item == null or not item.get_metadata(0) is Dictionary:
 		return
 	var element: Dictionary = item.get_metadata(0)
 	_pin_button.disabled = element["kind"] != "building" or StringName(element["id"]) != result.selected_building_id
@@ -416,7 +463,7 @@ func _highlight_bounds(bounds: AABB) -> void:
 ## Look down from free space; never teleport the active walking body into geometry.
 func _focus_selected() -> void:
 	var item := _tree.get_selected()
-	if item == null:
+	if item == null or not item.get_metadata(0) is Dictionary:
 		return
 	var element: Dictionary = item.get_metadata(0)
 	var bounds := SceneBuilder.element_bounds(result, element)

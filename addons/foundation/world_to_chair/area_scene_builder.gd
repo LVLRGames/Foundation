@@ -161,7 +161,7 @@ static func element_bounds(result: Gen.AreaResult, element: Dictionary) -> AABB:
 			var record := result.world.get_record(id)
 			if record == null:
 				return AABB()
-			rect = record.world_bounds
+			rect = record.world_bounds.grow(Gen.ROAD_HALF_WIDTH) if kind == "road" else record.world_bounds
 		for y in range(5):
 			for x in range(5):
 				var point := rect.position + rect.size * Vector2(float(x), float(y)) / 4.0
@@ -214,7 +214,8 @@ static func _build_terrain(result: Gen.AreaResult, root: Node3D, limit: Rect2) -
 		var shape := ConcavePolygonShape3D.new()
 		shape.set_faces(mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 		shape.backface_collision = true
-		_add_static_body(mesh_instance, "Collision", Transform3D.IDENTITY, shape)
+		var body := _add_static_body(mesh_instance, "Collision", Transform3D.IDENTITY, shape)
+		body.set_meta("w2c_pick_surface", "terrain")
 
 
 # --- Roads: exact overlay. Clip the pavement to each LOD-0 terrain triangle so no road
@@ -228,9 +229,11 @@ static func _build_roads(result: Gen.AreaResult, root: Node3D, limit: Rect2) -> 
 	var data := result.terrain
 	var cell_size := data.cell_size
 	var origin := result.terrain_origin
-	var corridors := Gen.road_polygons(result)
+	var spans: Array[Dictionary] = []
 	var export_polygon := PackedVector2Array([limit.position, Vector2(limit.end.x, limit.position.y), limit.end, Vector2(limit.position.x, limit.end.y)])
-	for road in corridors:
+	for strip in Gen.road_strips(result):
+		var road: PackedVector2Array = strip["polygon"]
+		var pick_start := vertices.size()
 		for clipped in Geometry2D.intersect_polygons(road, export_polygon):
 			var bounds := FoundationBlockRecord._bounds_for_boundary(clipped)
 			var first := Vector2i(((bounds.position - origin) / cell_size).floor()).clamp(Vector2i.ZERO, data.grid_cells - Vector2i.ONE)
@@ -266,8 +269,11 @@ static func _build_roads(result: Gen.AreaResult, root: Node3D, limit: Rect2) -> 
 					else:
 						_add_draped_triangles(result, clipped, PackedVector2Array([a, b, d]), vertices)
 						_add_draped_triangles(result, clipped, PackedVector2Array([b, c, d]), vertices)
+		if vertices.size() > pick_start:
+			spans.append({"id": strip["id"], "polygon": road, "first": pick_start, "count": vertices.size() - pick_start})
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "Roads"
+	mesh_instance.set_meta("w2c_pick_spans", spans)
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh_instance.mesh = _triangle_mesh(vertices, PackedVector3Array(), Color(0.18, 0.18, 0.2))
 	mesh_instance.material_override = _material(Color.WHITE)
@@ -304,11 +310,14 @@ static func _build_buildings(result: Gen.AreaResult, root: Node3D, limit: Rect2)
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var face_ids := PackedStringArray()
 	for building in result.world.get_buildings():
 		if building.stable_id == result.selected_building_id or not limit.has_point(building.centroid):
 			continue
 		var start := vertices.size()
 		_append_prism(vertices, normals, building.footprint, _ground_min(result, building.footprint) - PLINTH_DEPTH, building.base_elevation + building.height)
+		for _face in range(start, vertices.size(), 3):
+			face_ids.append(String(building.stable_id))
 		var color := Color.from_hsv(float(absi(hash(String(building.stable_id))) % 360) / 360.0, 0.22, 0.86)
 		for _index in range(vertices.size() - start):
 			colors.append(color)
@@ -325,7 +334,8 @@ static func _build_buildings(result: Gen.AreaResult, root: Node3D, limit: Rect2)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(vertices)
 	shape.backface_collision = true
-	_add_static_body(holder, "Collision", Transform3D.IDENTITY, shape)
+	var body := _add_static_body(holder, "Collision", Transform3D.IDENTITY, shape)
+	body.set_meta("w2c_pick_face_ids", face_ids)
 
 
 # --- Overlay lines from the exact data, via the existing debug geometry builder.
@@ -380,7 +390,8 @@ static func _build_interior(result: Gen.AreaResult, root: Node3D, building: Foun
 	var plinth_shape := ConcavePolygonShape3D.new()
 	plinth_shape.set_faces(vertices)
 	plinth_shape.backface_collision = true
-	_add_static_body(plinth, "Collision", Transform3D.IDENTITY, plinth_shape)
+	var floor_body := _add_static_body(plinth, "Collision", Transform3D.IDENTITY, plinth_shape)
+	floor_body.set_meta("w2c_pick_surface", "furnished_floor")
 
 	var door_start: Vector2 = result.ramp.get("door_start", Vector2.INF)
 	var door_end: Vector2 = result.ramp.get("door_end", Vector2.INF)
@@ -443,7 +454,8 @@ static func _build_interior(result: Gen.AreaResult, root: Node3D, building: Foun
 		body.set_meta("w2c_parent_room_id", String(chair.parent_room_id))
 
 	if not result.ramp.is_empty():
-		_add_box(root, "Ramp", ramp_transform(result.ramp), ramp_size(result.ramp), _material(Color(0.5, 0.5, 0.55)))
+		var ramp_body := _add_box(root, "Ramp", ramp_transform(result.ramp), ramp_size(result.ramp), _material(Color(0.5, 0.5, 0.55)))
+		ramp_body.set_meta("w2c_id", String(building.stable_id))
 
 
 ## A single planar slab whose top face runs from the door threshold to the outside ground.

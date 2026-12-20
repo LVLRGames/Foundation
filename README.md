@@ -16,6 +16,8 @@ Version 2 reserves the pavement and a 1 m verge before building placement, and v
 
 Code: `addons/foundation/world_to_chair/` (`area_generator.gd`, `furniture_record.gd`, `world_state.gd`, `area_scene_builder.gd`). These scripts intentionally have no `class_name`; preload them. Cliff/ledge bevels do not exist in Foundation, so the ramp is a single planar slab.
 
+Double-click the 3D viewport to select what you hit in the outliner, expanding and scrolling to its row without moving the camera. Pavement, parcels, building shells, the furnished room/floor, and the chair can be picked. Uncovered land falls back to block, district, or area. The translucent placement ghost and highlight outlines are not targets. Click sky to leave the selection unchanged. If the mouse is captured for looking around, press Esc (walk) or release right-click (fly) first; outliner double-click still focuses the camera.
+
 ### Move, pin, and test the chair-building route
 
 1. Select the chair building's **building** row in the outliner (not its floor, room or chair). For seed 1337, set **X** to **0.50 m** and **Z** to **0 m**, then select **Move & Pin**. As you type or use the stepper arrows, cyan shows a valid proposal and red shows a blocked one; yellow marks the current placement. The ghost is not saved or solid. Only **Move & Pin** commits it. Click the view or press Enter/Esc to return from deliberate number entry to WASD. Moves into a road, out of the original parcel, or without a clear entrance ramp and street approach are rejected.
