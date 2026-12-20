@@ -7,7 +7,8 @@ extends RefCounted
 
 const FurnitureRecord = preload("res://addons/foundation/world_to_chair/furniture_record.gd")
 
-const GENERATOR_VERSION := 2
+const GENERATOR_VERSION := 3
+const METER_GRID_VERSION := 3
 const CONTENT_PACK: StringName = &"world-to-chair-1"
 const BIOME_ID := "temperate_hills"
 const ROCK_ELEVATION := 11.0
@@ -62,6 +63,15 @@ static func rect_from_inputs(inputs: Dictionary) -> Rect2:
 	return Rect2(float(data.get("x", 0.0)), float(data.get("y", 0.0)), float(data.get("w", 256.0)), float(data.get("h", 256.0)))
 
 
+## Keep old saved seeds on their own sample lattice and elevation step.
+static func coordinates_for_version(version: int) -> FoundationCoordinateSystem:
+	if version < METER_GRID_VERSION:
+		return FoundationCoordinateSystem.new(4.0, 1.0, Vector2i(32, 32))
+	# Keep the same 128 m chunk footprint. A finer elevation step avoids turning
+	# the same broad hills into repeated 45-degree ridges at the denser resolution.
+	return FoundationCoordinateSystem.new(1.0, 0.25, Vector2i(128, 128))
+
+
 static func aligned_rect(rect: Rect2, coordinates: FoundationCoordinateSystem) -> Rect2:
 	var size := coordinates.get_chunk_world_size()
 	var start := Vector2(floorf(rect.position.x / size.x) * size.x, floorf(rect.position.y / size.y) * size.y)
@@ -77,7 +87,7 @@ static func generate(inputs: Dictionary, custom_data: Dictionary = {}) -> AreaRe
 	result.inputs = inputs.duplicate(true)
 	var seed := int(inputs.get("seed", 1337))
 	var version := int(inputs.get("generator_version", GENERATOR_VERSION))
-	var coordinates := FoundationCoordinateSystem.new()
+	var coordinates := coordinates_for_version(version)
 	result.rect = aligned_rect(rect_from_inputs(inputs), coordinates)
 	result.terrain_origin = result.rect.position
 

@@ -20,6 +20,8 @@ func _run() -> void:
 	var inputs := Gen.default_inputs(1337)
 	var first := Gen.generate(inputs)
 	_test_area_contents(first)
+	_test_grid_resolution(first)
+	_test_legacy_grid_restore(first)
 	_test_determinism(first, inputs)
 	_test_chunk_order_independence(inputs)
 	_test_chair_path(first)
@@ -36,6 +38,54 @@ func _run() -> void:
 			push_error("FAIL: " + failure)
 		print("Foundation World-to-Chair assertions: %d failure(s)" % _failures.size())
 		quit(1)
+
+
+func _test_grid_resolution(result: Gen.AreaResult) -> void:
+	var coords := result.world.coordinate_system
+	var terrain := result.terrain
+	_check(terrain.cell_size == 1.0 and coords.cell_size == 1.0, "actual terrain and world coordinate cells are 1 m")
+	_check(result.rect.size == Vector2(256, 256) and terrain.grid_cells == Vector2i(256, 256), "the same 256 m area contains 256×256 terrain cells")
+	_check(coords.get_chunk_world_size() == Vector2(128, 128) and terrain.chunk_cells == Vector2i(128, 128) and terrain.get_chunk_count() == Vector2i(2, 2), "the four 128 m chunks remain unchanged, with 128×128 cells each")
+	var cell_x: Array[float] = []
+	var cell_z: Array[float] = []
+	var faces := FoundationTerrainMesher.build_collision_faces(terrain, Vector2i.ZERO)
+	for index in range(6):
+		cell_x.append(faces[index].x)
+		cell_z.append(faces[index].z)
+	var mesh := FoundationTerrainMesher.build_mesh(terrain, Vector2i.ZERO, false)
+	var mesh_vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_check(mesh_vertices == faces and is_equal_approx(cell_x.max() - cell_x.min(), 1.0) and is_equal_approx(cell_z.max() - cell_z.min(), 1.0), "actual render and collision triangles agree and span 1 m × 1 m")
+	var max_rise := 0.0
+	for y in range(terrain.grid_cells.y):
+		for x in range(terrain.grid_cells.x):
+			var index := Vector2i(x, y)
+			var base := terrain.get_vertex_height(index)
+			max_rise = maxf(max_rise, absf(base - terrain.get_vertex_height(index + Vector2i.RIGHT)))
+			max_rise = maxf(max_rise, absf(base - terrain.get_vertex_height(index + Vector2i.DOWN)))
+	_check(terrain.height_step == 0.25 and max_rise <= 0.5, "finer elevation preserves traversable broad slopes (maximum default rise %.2f m per meter)" % max_rise)
+
+
+func _test_legacy_grid_restore(current: Gen.AreaResult) -> void:
+	# Pre-change Godot 4.7 data fingerprints of the default seed using 5033ed2.
+	var fingerprints := {
+		1: "65b01143c75256581c49b1194d1868af2e2f25d46362b7ebfeb2034612f09ff8",
+		2: "21679605b1e88631a00070a7360322f4c96756ed40b65189b3a2cc3a223acca6",
+	}
+	for version: int in fingerprints:
+		var old_inputs := Gen.default_inputs(1337)
+		old_inputs["generator_version"] = version
+		var old := Gen.generate(old_inputs)
+		var snapshot: Dictionary = JSON.parse_string(JSON.stringify(WorldState.capture(old), "", true, true))
+		var restored := WorldState.regenerate(snapshot)
+		_check(restored != null and restored.terrain.cell_size == 4.0 and Gen.serialize(restored).sha256_text() == fingerprints[version], "v%d saved data still regenerates the exact pre-change 4 m world" % version)
+		if version == 2 and restored != null:
+			var shared_peak_delta := 0.0
+			for y in range(restored.terrain.grid_cells.y + 1):
+				for x in range(restored.terrain.grid_cells.x + 1):
+					var index := Vector2i(x, y)
+					shared_peak_delta = maxf(shared_peak_delta, absf(restored.terrain.get_vertex_height(index) - current.terrain.get_vertex_height(index * 4)))
+			_check(shared_peak_delta <= 0.50, "the same hills remain at matching old sample positions (max %.2f m elevation difference)" % shared_peak_delta)
+
 
 
 func _test_pavement_and_outliner(result: Gen.AreaResult) -> void:
@@ -135,7 +185,7 @@ func _test_determinism(first: Gen.AreaResult, inputs: Dictionary) -> void:
 
 
 func _test_chunk_order_independence(inputs: Dictionary) -> void:
-	var coordinates := FoundationCoordinateSystem.new()
+	var coordinates := Gen.coordinates_for_version(int(inputs["generator_version"]))
 	var rect := Gen.aligned_rect(Gen.rect_from_inputs(inputs), coordinates)
 	var noise := Gen.make_noise(int(inputs["seed"]))
 	var amplitude := float(inputs["terrain_amplitude"])

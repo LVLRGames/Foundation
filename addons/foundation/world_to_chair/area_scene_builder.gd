@@ -162,7 +162,7 @@ static func _build_terrain(result: Gen.AreaResult, root: Node3D, limit: Rect2) -
 		mesh_instance.set_meta("w2c_chunk", world_chunk)
 		terrain_root.add_child(mesh_instance)
 		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(FoundationTerrainMesher.build_collision_faces(result.terrain, chunk))
+		shape.set_faces(mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 		shape.backface_collision = true
 		_add_static_body(mesh_instance, "Collision", Transform3D.IDENTITY, shape)
 
@@ -185,16 +185,29 @@ static func _build_roads(result: Gen.AreaResult, root: Node3D, limit: Rect2) -> 
 			var bounds := FoundationBlockRecord._bounds_for_boundary(clipped)
 			var first := Vector2i(((bounds.position - origin) / cell_size).floor()).clamp(Vector2i.ZERO, data.grid_cells - Vector2i.ONE)
 			var last := Vector2i(((bounds.end - origin) / cell_size).floor()).clamp(first, data.grid_cells - Vector2i.ONE)
+			var along := (road[1] - road[0]).normalized()
+			var side := Vector2(-along.y, along.x)
 			for y in range(first.y, last.y + 1):
-				for x in range(first.x, last.x + 1):
+				# Only scan cells in this row near the strip. The wide road AABB would
+				# otherwise visit most cells on the denser grid for every diagonal.
+				var row_first := first.x
+				var row_last := last.x
+				var center_z := origin.y + (float(y) + 0.5) * cell_size
+				var across := side.y * (center_z - road[0].y)
+				if absf(side.x) > 0.0001:
+					var x0 := (road[0].x + (-cell_size - across) / side.x - origin.x) / cell_size - 0.5
+					var x1 := (road[0].x + (2.0 * Gen.ROAD_HALF_WIDTH + cell_size - across) / side.x - origin.x) / cell_size - 0.5
+					row_first = maxi(row_first, floori(minf(x0, x1)))
+					row_last = mini(row_last, ceili(maxf(x0, x1)))
+				elif across < -cell_size or across > 2.0 * Gen.ROAD_HALF_WIDTH + cell_size:
+					continue
+				for x in range(row_first, row_last + 1):
 					var a := origin + Vector2(x, y) * cell_size
 					var b := a + Vector2(cell_size, 0.0)
 					var c := a + Vector2(cell_size, cell_size)
 					var d := a + Vector2(0.0, cell_size)
 					# A separating-axis quick reject avoids asking polygon clipping about distant cells.
 					var center := (a + c) * 0.5
-					var along := (road[1] - road[0]).normalized()
-					var side := Vector2(-along.y, along.x)
 					if absf(side.dot(center - road[0]) - Gen.ROAD_HALF_WIDTH) > Gen.ROAD_HALF_WIDTH + cell_size:
 						continue
 					if data.get_cell_diagonal(Vector2i(x, y)) == FoundationTerrainData.TriangleDiagonal.NORTHWEST_SOUTHEAST:
