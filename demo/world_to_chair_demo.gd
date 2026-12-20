@@ -20,6 +20,7 @@ const Player = preload("res://demo/world_to_chair_player.gd")
 @export var export_scene_path := "user://world_to_chair_export/area.tscn"
 @export var export_state_path := "user://world_to_chair_export/area_state.json"
 
+var authored_state: Dictionary = {}
 var result: Gen.AreaResult
 var _area: Node3D
 var _player: Player
@@ -49,7 +50,8 @@ func _ready() -> void:
 	_fly.name = "FlyCamera"
 	_fly.far = 2000.0
 	add_child(_fly)
-	_show(Gen.generate(Gen.default_inputs(area_seed, area_rect)), "Generated seed %d." % area_seed)
+	var startup := Gen.generate(Gen.default_inputs(area_seed, area_rect)) if authored_state.is_empty() else WorldState.regenerate(authored_state)
+	_show(startup, "Generated seed %d." % area_seed)
 
 
 func _show(new_result: Gen.AreaResult, message: String, selected_id := &"", preserve_view := false) -> void:
