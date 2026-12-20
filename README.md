@@ -6,6 +6,14 @@ The current Phase 13 baseline combines chunked terrain, the renderer-independent
 
 Addresses, prefabs, production interior/building/road/bridge/parking/public-space meshes, furniture, materials and collision, retaining-wall/foundation geometry, structural bridge supports, traffic navigation/simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented.
 
+## Run the World-to-Chair first playable
+
+1. Open `demo/world_to_chair_demo.tscn` and run it (F6 in the editor). It generates a 256 m x 256 m (2x2 chunk) hilly area from seed 1337 and spawns a walker at the bottom of the selected building's entrance ramp.
+2. The left panel is the world outliner (area > district > block > parcel > building > floor > room > furniture). Selecting an item shows its stable ID, parent, owning chunks and custom data. The status line reports whether the chair path validates.
+3. Controls: WASD move, Space jump, Shift sprint, RMB capture/look, Esc release mouse. F toggles fly mode (hold RMB to look, Q/E down/up); leaving fly mode drops the walker where the camera is (Play From Here). F2 generates the next seed. F5 exports `export_rect` to `user://world_to_chair_export/area.tscn` plus `area_state.json`. F6 reloads that state, regenerates, and reports whether the data is identical.
+
+Code: `addons/foundation/world_to_chair/` (`area_generator.gd`, `furniture_record.gd`, `world_state.gd`, `area_scene_builder.gd`). These scripts intentionally have no `class_name`; preload them. Cliff/ledge bevels do not exist in Foundation, so the ramp is a single planar slab.
+
 ## Run the Phase 13 advanced-road metadata demo
 
 1. Open `demo/spatial_model_demo.tscn` in Godot 4.7 and run the scene.
@@ -283,6 +291,7 @@ The Phase 11 authoring workflow can author supported spatial records through Pha
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_11_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_12_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_13_tests.gd
+& 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_world_to_chair_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --quit-after 5 --verbose
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --editor --path . --quit-after 5 --verbose
 ```

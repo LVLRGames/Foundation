@@ -1,0 +1,249 @@
+extends SceneTree
+
+## World-to-chair first playable assertions. Scripts are preloaded (no class_name) so this runs
+## headless without a refreshed global class cache.
+
+const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
+const SceneBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
+
+const TEST_DIR := "user://world_to_chair_tests"
+
+var _failures := PackedStringArray()
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var inputs := Gen.default_inputs(1337)
+	var first := Gen.generate(inputs)
+	_test_area_contents(first)
+	_test_determinism(first, inputs)
+	_test_chunk_order_independence(inputs)
+	_test_chair_path(first)
+	_test_terrain_seams(first)
+	_test_ramp_not_beveled(first)
+	_test_world_state_round_trip(inputs)
+	_test_export_round_trip(first)
+	if _failures.is_empty():
+		print("Foundation World-to-Chair assertions: PASS")
+		quit(0)
+	else:
+		for failure in _failures:
+			push_error("FAIL: " + failure)
+		print("Foundation World-to-Chair assertions: %d failure(s)" % _failures.size())
+		quit(1)
+
+
+func _test_area_contents(result: Gen.AreaResult) -> void:
+	_check(result.diagnostics.is_empty(), "generation reports no diagnostics: %s" % ", ".join(result.diagnostics))
+	var world := result.world
+	_check(world.get_road_edges().size() >= 8, "rotated grid plus ring roads are registered")
+	_check(world.get_blocks().size() > 0, "blocks are extracted from the street network")
+	_check(world.get_parcels().size() > 0, "parcels are subdivided from blocks")
+	_check(world.get_buildings().size() > 0, "buildings with polygon footprints are generated")
+	_check(world.get_districts().size() > 0, "districts are generated")
+	_check(world.get_interiors().size() == 1, "interior detail exists for exactly the selected building")
+	var heights := result.terrain.vertex_heights
+	var low := INF
+	var high := -INF
+	for height in heights:
+		low = minf(low, height)
+		high = maxf(high, height)
+	_check(high - low >= 4.0, "terrain is hilly (relief %.1f m)" % (high - low))
+	var surfaces: Dictionary = {}
+	for surface in result.terrain.cell_surfaces:
+		surfaces[surface] = true
+	_check(surfaces.has(FoundationTerrainSurface.Type.GRASS) and surfaces.size() >= 2, "biome surfaces are distinguishable (%d surface types)" % surfaces.size())
+	var kinds: Dictionary = {}
+	var ids: Dictionary = {}
+	var all_owned := true
+	for element in result.elements:
+		kinds[element["kind"]] = true
+		ids[element["id"]] = true
+		all_owned = all_owned and not String(element["id"]).is_empty() and not (element["chunks"] as Array).is_empty()
+	for kind in ["area", "district", "block", "parcel", "building", "floor", "room", "furniture"]:
+		_check(kinds.has(kind), "element index lists %s" % kind)
+	_check(ids.size() == result.elements.size(), "element stable IDs are unique")
+	_check(all_owned, "every element has a stable ID and owning chunk(s)")
+	var spans_chunks := result.world.coordinate_system.world_bounds_to_chunks(result.rect).size()
+	_check(spans_chunks >= 4, "area spans multiple chunks so a chunk boundary can be crossed")
+
+
+func _test_determinism(first: Gen.AreaResult, inputs: Dictionary) -> void:
+	var second := Gen.generate(inputs)
+	_check(Gen.serialize(first) == Gen.serialize(second), "same seed/version/inputs/rect produce identical serialized data")
+	var other_inputs := inputs.duplicate(true)
+	other_inputs["seed"] = 4242
+	_check(Gen.serialize(Gen.generate(other_inputs)) != Gen.serialize(first), "a different seed changes the serialized data")
+
+
+func _test_chunk_order_independence(inputs: Dictionary) -> void:
+	var coordinates := FoundationCoordinateSystem.new()
+	var rect := Gen.aligned_rect(Gen.rect_from_inputs(inputs), coordinates)
+	var noise := Gen.make_noise(int(inputs["seed"]))
+	var amplitude := float(inputs["terrain_amplitude"])
+	var forward := Gen.create_terrain_data(int(inputs["seed"]), Gen.GENERATOR_VERSION, rect, coordinates)
+	var reverse := Gen.create_terrain_data(int(inputs["seed"]), Gen.GENERATOR_VERSION, rect, coordinates)
+	var chunk_a := Vector2i(0, 0)
+	var chunk_b := Vector2i(1, 0)
+	Gen.generate_terrain_chunk(forward, chunk_a, rect.position, noise, amplitude)
+	Gen.generate_terrain_chunk(forward, chunk_b, rect.position, noise, amplitude)
+	Gen.generate_terrain_chunk(reverse, chunk_b, rect.position, noise, amplitude)
+	Gen.generate_terrain_chunk(reverse, chunk_a, rect.position, noise, amplitude)
+	_check(forward.vertex_heights == reverse.vertex_heights, "chunk A then B equals B then A for vertex heights")
+	_check(forward.cell_surfaces == reverse.cell_surfaces, "chunk A then B equals B then A for surfaces")
+	_check(forward.cell_diagonals == reverse.cell_diagonals, "chunk A then B equals B then A for stored diagonals")
+
+
+func _test_chair_path(result: Gen.AreaResult) -> void:
+	var errors := Gen.validate_chair_path(result)
+	_check(errors.is_empty(), "chair path validates (transform, containment, dimensions): %s" % "; ".join(errors))
+	var building := Gen.get_selected_building(result)
+	_check(building != null and fmod(absf(building.orientation_degrees), 90.0) > 1.0 and fmod(absf(building.orientation_degrees), 90.0) < 89.0,
+		"selected building has a genuinely rotated parent frame (%.2f deg)" % (building.orientation_degrees if building != null else 0.0))
+	# Synthetic rotated parent through the same composition used by the generator.
+	var parent := Gen.room_transform(Vector2(10.0, 5.0), 3.0, 37.0)
+	var local := Transform3D(Basis(Vector3.UP, deg_to_rad(30.0)), Vector3(1.2, 0.0, -0.7))
+	var expected := Gen.expected_world_position(Vector2(10.0, 5.0), 3.0, 37.0, local.origin)
+	_check((parent * local).origin.distance_to(expected) < 0.0001, "composed transform through a 37 deg parent matches the closed form")
+	_check(not (parent * local).origin.is_equal_approx(Vector3(11.2, 3.0, 4.3)), "rotation is not silently dropped from the composition")
+	if not result.furniture.is_empty():
+		var chair = result.furniture[0]
+		_check(not String(chair.stable_id).is_empty() and not chair.asset_ref.is_empty(), "furniture has a stable ID and asset reference")
+		_check(chair.size.x > 0.0 and chair.size.y > 0.0 and chair.size.z > 0.0, "furniture size is positive")
+
+
+func _test_terrain_seams(result: Gen.AreaResult) -> void:
+	var size := result.world.coordinate_system.get_chunk_world_size()
+	_check(_seam_matches(result.terrain, Vector2i(0, 0), Vector2i(1, 0), 0, size.x), "terrain heights are identical across the vertical chunk edge (0,0)|(1,0)")
+	_check(_seam_matches(result.terrain, Vector2i(0, 0), Vector2i(0, 1), 2, size.y), "terrain heights are identical across the horizontal chunk edge (0,0)|(0,1)")
+
+
+func _seam_matches(data: FoundationTerrainData, chunk_a: Vector2i, chunk_b: Vector2i, axis: int, edge: float) -> bool:
+	var a_heights := _edge_heights(FoundationTerrainMesher.build_collision_faces(data, chunk_a), axis, edge)
+	var b_heights := _edge_heights(FoundationTerrainMesher.build_collision_faces(data, chunk_b), axis, 0.0)
+	if a_heights.is_empty() or a_heights.size() != b_heights.size():
+		return false
+	for key in a_heights:
+		if not b_heights.has(key) or not is_equal_approx(float(a_heights[key]), float(b_heights[key])):
+			return false
+	return true
+
+
+func _edge_heights(faces: PackedVector3Array, axis: int, edge: float) -> Dictionary:
+	var heights: Dictionary = {}
+	var other := 2 if axis == 0 else 0
+	for vertex in faces:
+		if absf(vertex[axis] - edge) < 0.001:
+			heights[snappedf(vertex[other], 0.001)] = vertex.y
+	return heights
+
+
+func _test_ramp_not_beveled(result: Gen.AreaResult) -> void:
+	print("NOTE: this repository has no cliff/ledge bevel code; the ramp is asserted to be a single planar slab.")
+	var ramp := result.ramp
+	_check(not ramp.is_empty(), "a ramp is generated at the selected building entrance")
+	if ramp.is_empty():
+		return
+	_check(ramp["beveled"] == false, "ramp is flagged as not beveled")
+	_check(float(ramp["slope_degrees"]) < 45.0, "ramp slope %.1f deg is walkable" % float(ramp["slope_degrees"]))
+	var root := SceneBuilder.build(result)
+	var ramp_node := root.get_node_or_null("Ramp")
+	var shapes := 0
+	var box_shapes := 0
+	if ramp_node != null:
+		for child in ramp_node.get_children():
+			if child is CollisionShape3D:
+				shapes += 1
+				if (child as CollisionShape3D).shape is BoxShape3D:
+					box_shapes += 1
+	_check(shapes == 1 and box_shapes == 1, "ramp collision is exactly one box (no bevel geometry)")
+	var frame := SceneBuilder.ramp_transform(ramp)
+	var size := SceneBuilder.ramp_size(ramp)
+	var top_end := frame * Vector3(-size.x * 0.5, size.y * 0.5, 0.0)
+	var bottom_end := frame * Vector3(size.x * 0.5, size.y * 0.5, 0.0)
+	_check(top_end.distance_to(ramp["top"]) < 0.01 and bottom_end.distance_to(ramp["bottom"]) < 0.01, "ramp top face is one plane from door threshold to outside ground")
+	root.free()
+
+
+func _test_world_state_round_trip(inputs: Dictionary) -> void:
+	var result := Gen.generate(inputs)
+	var pinned_id: StringName
+	for building in result.world.get_buildings():
+		if building.stable_id != result.selected_building_id:
+			pinned_id = building.stable_id
+			break
+	var delta := Vector2(1.5, -0.75)
+	var original := result.world.get_record(pinned_id) as FoundationBuildingRecord
+	var original_centroid := original.centroid if original != null else Vector2.ZERO
+	var pin := result.authoring.translate_record(result.world, pinned_id, delta, "test pin")
+	_check(pin.success, "one authored pin is applied through FoundationAuthoringSession: %s" % pin.message)
+	Gen.set_custom_data(result.custom_data, "chunk_0_0", "test_ns:visits", 3, 7)
+	Gen.rebuild_elements(result)
+	var before := Gen.serialize(result)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	var path := TEST_DIR + "/state.json"
+	_check(WorldState.save_json(WorldState.capture(result), path) == OK, "world state saves as JSON")
+	var loaded := WorldState.load_json(path)
+	_check(not loaded.is_empty(), "world state JSON loads")
+	var restored := WorldState.regenerate(loaded)
+	_check(restored != null, "world state regenerates an area")
+	if restored == null:
+		return
+	_check(restored.diagnostics.is_empty(), "regeneration reconciles overrides cleanly: %s" % ", ".join(restored.diagnostics))
+	var pinned := restored.world.get_record(pinned_id) as FoundationBuildingRecord
+	_check(pinned != null and pinned.centroid.is_equal_approx(original_centroid + delta), "authored pin survives save -> load -> regenerate")
+	_check(restored.world.get_override_for_target(pinned_id) != null, "override record is restored")
+	var entry: Dictionary = restored.custom_data.get("chunk_0_0", {}).get("test_ns:visits", {})
+	_check(typeof(entry.get("value")) == TYPE_INT and int(entry.get("value")) == 7, "custom data value keeps int type through JSON")
+	_check(int(entry.get("version", 0)) == 3, "custom data version survives")
+	var chunk := restored.world.get_chunk(Vector2i(0, 0))
+	var mirrored: Dictionary = chunk.metadata.get("custom_data", {}) if chunk != null else {}
+	_check(mirrored.has("test_ns:visits") and typeof(mirrored["test_ns:visits"]["value"]) == TYPE_INT, "custom data is mirrored onto the owning chunk")
+	_check(Gen.serialize(restored) == before, "reload regenerates identical data (including the pin and custom data)")
+
+
+func _test_export_round_trip(result: Gen.AreaResult) -> void:
+	var built := SceneBuilder.build(result)
+	var expected_count := SceneBuilder.count_nodes(built)
+	var chair_name := ""
+	var chair_transform := Transform3D.IDENTITY
+	if not result.furniture.is_empty():
+		chair_name = "Interior/Furniture_%s" % result.furniture[0].stable_id
+		var chair_node := built.get_node_or_null(chair_name) as Node3D
+		_check(chair_node != null, "built scene contains the chair placeholder")
+		if chair_node != null:
+			chair_transform = chair_node.transform
+	var terrain_children := built.get_node("Terrain").get_child_count()
+	built.free()
+	_check(terrain_children == 4, "full build has one terrain node per chunk")
+
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	var scene_path := TEST_DIR + "/area.tscn"
+	var state_path := TEST_DIR + "/area_state.json"
+	_check(SceneBuilder.export_area(result, result.rect, scene_path, state_path) == OK, "export writes .tscn and world-state JSON")
+	var packed := ResourceLoader.load(scene_path, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	_check(packed != null, "exported scene re-opens")
+	if packed != null:
+		var instance := packed.instantiate()
+		_check(SceneBuilder.count_nodes(instance) == expected_count, "re-opened scene has the same node count (%d)" % expected_count)
+		var reopened_chair := instance.get_node_or_null(chair_name) as Node3D
+		_check(reopened_chair != null and reopened_chair.transform.is_equal_approx(chair_transform), "re-opened chair keeps its placement")
+		instance.free()
+	var state := WorldState.load_json(state_path)
+	var regenerated := WorldState.regenerate(state)
+	_check(regenerated != null and Gen.serialize(regenerated) == Gen.serialize(result), "exported world state regenerates identical data")
+
+	var partial := SceneBuilder.build(result, Rect2(result.rect.position, Vector2(64.0, 64.0)))
+	_check(partial.get_node("Terrain").get_child_count() == 1, "export of an explicit sub-rect only includes intersecting chunks")
+	partial.free()
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		print("PASS: " + message)
+	else:
+		_failures.append(message)
