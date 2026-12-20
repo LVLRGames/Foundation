@@ -10,7 +10,6 @@ const WorldState = preload("res://addons/foundation/world_to_chair/world_state.g
 
 const WALL_THICKNESS := 0.25
 const PLINTH_DEPTH := 1.0
-const ROAD_HALF_WIDTH := 3.5
 const OVERLAY_LIFT := 0.35
 const OVERLAY_COLORS := {
 	&"district": Color(1.0, 0.85, 0.2),
@@ -46,7 +45,7 @@ static func spawn_point(result: Gen.AreaResult) -> Vector3:
 	var top: Vector3 = result.ramp["top"]
 	var bottom: Vector3 = result.ramp["bottom"]
 	var outward := Vector3(bottom.x - top.x, 0.0, bottom.z - top.z).normalized()
-	var spot := bottom + outward * 2.5
+	var spot := bottom + outward * 1.2
 	return Vector3(spot.x, Gen.terrain_height(result, Vector2(spot.x, spot.z)) + 1.5, spot.z)
 
 
@@ -67,6 +66,60 @@ static func export_area(result: Gen.AreaResult, export_rect: Rect2, scene_path: 
 	state["export_rect"] = {"x": export_rect.position.x, "y": export_rect.position.y, "w": export_rect.size.x, "h": export_rect.size.y}
 	state["export_scene_path"] = scene_path
 	return WorldState.save_json(state, state_path)
+
+
+## Presentation bounds for every outliner kind, independent of instancing or hidden geometry.
+static func element_bounds(result: Gen.AreaResult, element: Dictionary) -> AABB:
+	var id := StringName(element["id"])
+	var kind := String(element["kind"])
+	var rect := result.rect
+	var minimum_y := INF
+	var maximum_y := -INF
+	if kind == "building":
+		var building := result.world.get_record(id) as FoundationBuildingRecord
+		if building == null:
+			return AABB()
+		rect = building.world_bounds
+		minimum_y = building.base_elevation
+		maximum_y = building.base_elevation + building.height
+	elif kind == "floor" or kind == "room":
+		var building := Gen.get_selected_building(result)
+		var floor := Gen.get_selected_floor(result)
+		if building == null or floor == null:
+			return AABB()
+		rect = building.world_bounds
+		if kind == "room":
+			var room := floor.get_room(id)
+			if room == null:
+				return AABB()
+			rect = FoundationBlockRecord._bounds_for_boundary(room.boundary)
+		minimum_y = floor.elevation
+		maximum_y = minimum_y + floor.clear_height
+	elif kind == "furniture":
+		for chair in result.furniture:
+			if chair.stable_id != id:
+				continue
+			var frame := Gen.furniture_world_transform(result, chair)
+			rect = FoundationBlockRecord._bounds_for_boundary(Gen.box_corners_2d(frame, chair.size))
+			minimum_y = frame.origin.y
+			maximum_y = minimum_y + chair.size.y
+			break
+		if not is_finite(minimum_y):
+			return AABB()
+	else:
+		if kind != "area":
+			var record := result.world.get_record(id)
+			if record == null:
+				return AABB()
+			rect = record.world_bounds
+		for y in range(5):
+			for x in range(5):
+				var point := rect.position + rect.size * Vector2(float(x), float(y)) / 4.0
+				var height := Gen.terrain_height(result, point)
+				minimum_y = minf(minimum_y, height)
+				maximum_y = maxf(maximum_y, height)
+	return AABB(Vector3(rect.position.x, minimum_y, rect.position.y), Vector3(rect.size.x, maxf(maximum_y - minimum_y, 0.45), rect.size.y))
+
 
 
 static func count_nodes(node: Node) -> int:
@@ -91,6 +144,9 @@ static func _build_terrain(result: Gen.AreaResult, root: Node3D, limit: Rect2) -
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.95
+	material.albedo_texture = _debug_terrain_detail()
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	material.uv1_scale = Vector3.ONE * result.terrain.cell_size
 	var chunk_size := result.world.coordinate_system.get_chunk_world_size()
 	var origin_chunk := result.world.coordinate_system.world_to_chunk(Vector3(result.terrain_origin.x, 0.0, result.terrain_origin.y))
 	for chunk in Gen.terrain_chunks(result.terrain):
@@ -100,7 +156,7 @@ static func _build_terrain(result: Gen.AreaResult, root: Node3D, limit: Rect2) -
 		var world_chunk := chunk + origin_chunk
 		var mesh_instance := MeshInstance3D.new()
 		mesh_instance.name = "Chunk_%d_%d" % [world_chunk.x, world_chunk.y]
-		mesh_instance.mesh = FoundationTerrainMesher.build_mesh(result.terrain, chunk)
+		mesh_instance.mesh = FoundationTerrainMesher.build_mesh(result.terrain, chunk, false)
 		mesh_instance.material_override = material
 		mesh_instance.position = Vector3(chunk_origin.x, 0.0, chunk_origin.y)
 		mesh_instance.set_meta("w2c_chunk", world_chunk)
@@ -111,32 +167,72 @@ static func _build_terrain(result: Gen.AreaResult, root: Node3D, limit: Rect2) -
 		_add_static_body(mesh_instance, "Collision", Transform3D.IDENTITY, shape)
 
 
-# --- Roads: flat-shaded strips draped on sampled terrain (visual only; you walk on terrain).
+# --- Roads: exact overlay. Clip the pavement to each LOD-0 terrain triangle so no road
+# --- triangle can bridge a ridge between samples. Walking still uses the terrain collider.
+
+const ROAD_LIFT := 0.06
+
 
 static func _build_roads(result: Gen.AreaResult, root: Node3D, limit: Rect2) -> void:
 	var vertices := PackedVector3Array()
-	for edge in result.world.get_road_edges():
-		if not edge.world_bounds.grow(1.0).intersects(limit):
-			continue
-		var a := Vector2(edge.route_points[0].x, edge.route_points[0].z)
-		var b := Vector2(edge.route_points[edge.route_points.size() - 1].x, edge.route_points[edge.route_points.size() - 1].z)
-		var length := a.distance_to(b)
-		if length < 0.01:
-			continue
-		var side := Vector2(-(b - a).y, (b - a).x) / length * ROAD_HALF_WIDTH
-		var steps := maxi(1, ceili(length / 2.0))
-		for step in range(steps):
-			var p0 := a.lerp(b, float(step) / float(steps))
-			var p1 := a.lerp(b, float(step + 1) / float(steps))
-			var quad: Array[Vector3] = []
-			for p: Vector2 in [p0 - side, p0 + side, p1 + side, p1 - side]:
-				quad.append(Vector3(p.x, Gen.terrain_height(result, p) + 0.12, p.y))
-			vertices.append_array(PackedVector3Array([quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]))
+	var data := result.terrain
+	var cell_size := data.cell_size
+	var origin := result.terrain_origin
+	var corridors := Gen.road_polygons(result)
+	var export_polygon := PackedVector2Array([limit.position, Vector2(limit.end.x, limit.position.y), limit.end, Vector2(limit.position.x, limit.end.y)])
+	for road in corridors:
+		for clipped in Geometry2D.intersect_polygons(road, export_polygon):
+			var bounds := FoundationBlockRecord._bounds_for_boundary(clipped)
+			var first := Vector2i(((bounds.position - origin) / cell_size).floor()).clamp(Vector2i.ZERO, data.grid_cells - Vector2i.ONE)
+			var last := Vector2i(((bounds.end - origin) / cell_size).floor()).clamp(first, data.grid_cells - Vector2i.ONE)
+			for y in range(first.y, last.y + 1):
+				for x in range(first.x, last.x + 1):
+					var a := origin + Vector2(x, y) * cell_size
+					var b := a + Vector2(cell_size, 0.0)
+					var c := a + Vector2(cell_size, cell_size)
+					var d := a + Vector2(0.0, cell_size)
+					# A separating-axis quick reject avoids asking polygon clipping about distant cells.
+					var center := (a + c) * 0.5
+					var along := (road[1] - road[0]).normalized()
+					var side := Vector2(-along.y, along.x)
+					if absf(side.dot(center - road[0]) - Gen.ROAD_HALF_WIDTH) > Gen.ROAD_HALF_WIDTH + cell_size:
+						continue
+					if data.get_cell_diagonal(Vector2i(x, y)) == FoundationTerrainData.TriangleDiagonal.NORTHWEST_SOUTHEAST:
+						_add_draped_triangles(result, clipped, PackedVector2Array([a, b, c]), vertices)
+						_add_draped_triangles(result, clipped, PackedVector2Array([a, c, d]), vertices)
+					else:
+						_add_draped_triangles(result, clipped, PackedVector2Array([a, b, d]), vertices)
+						_add_draped_triangles(result, clipped, PackedVector2Array([b, c, d]), vertices)
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.name = "Roads"
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh_instance.mesh = _triangle_mesh(vertices, PackedVector3Array(), Color(0.18, 0.18, 0.2))
 	mesh_instance.material_override = _material(Color.WHITE)
 	root.add_child(mesh_instance)
+
+
+static func _add_draped_triangles(result: Gen.AreaResult, road: PackedVector2Array, triangle: PackedVector2Array, output: PackedVector3Array) -> void:
+	for clipped in Geometry2D.intersect_polygons(road, triangle):
+		if clipped.size() < 3:
+			continue
+		var anchor := clipped[0]
+		for i in range(1, clipped.size() - 1):
+			for point: Vector2 in [anchor, clipped[i], clipped[i + 1]]:
+				output.append(Vector3(point.x, Gen.terrain_height(result, point) + ROAD_LIFT, point.y))
+
+
+static func _debug_terrain_detail() -> ImageTexture:
+	# One neutral pixel texture shared by every chunk; vertex colors still identify biomes.
+	var image := Image.create_empty(32, 32, false, Image.FORMAT_RGB8)
+	for y in range(32):
+		for x in range(32):
+			var noise := float((x * 43 + y * 71 + x * y * 13) % 19) / 18.0
+			var broad := float((floori(float(x) / 4.0) * 17 + floori(float(y) / 4.0) * 23) % 11) / 10.0
+			var value := 0.80 + noise * 0.12 + broad * 0.08
+			image.set_pixel(x, y, Color(value, value, value))
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
 
 
 # --- Buildings: extruded footprints (plinth to roof) with one batched concave collider.

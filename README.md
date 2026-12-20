@@ -9,8 +9,10 @@ Addresses, prefabs, production interior/building/road/bridge/parking/public-spac
 ## Run the World-to-Chair first playable
 
 1. Open `demo/world_to_chair_demo.tscn` and run it (F6 in the editor). It generates a 256 m x 256 m (2x2 chunk) hilly area from seed 1337 and spawns a walker at the bottom of the selected building's entrance ramp.
-2. The left panel is the world outliner (area > district > block > parcel > building > floor > room > furniture). Selecting an item shows its stable ID, parent, owning chunks and custom data. The status line reports whether the chair path validates.
+2. The left panel is the world outliner (area > district > block > parcel > building > floor > room > furniture). Click an item to show a yellow outline and inspect its stable ID, parent, owning chunks and custom data. Double-click the row or press G to frame it in fly mode without moving the walking player. The status line reports whether the chair path validates.
 3. Controls: WASD move, Space jump, Shift sprint, RMB capture/look, Esc release mouse. F toggles fly mode (hold RMB to look, Q/E down/up); leaving fly mode drops the walker where the camera is (Play From Here). F2 generates the next seed. F5 exports `export_rect` to `user://world_to_chair_export/area.tscn` plus `area_state.json`. F6 reloads that state, regenerates, and reports whether the data is identical.
+
+Version 2 reserves the pavement and a 1 m verge before building placement, and validates that the chair building's ramp and approach do not intersect pavement. Blocks are still centerline topology; parcels now end at the reserved corridor. Pavement follows the same LOD-0 triangle planes as the terrain collider rather than bridging hills. Terrain uses flat facets and a shared 32 px/m neutral pixel texture; this is a debug material, not the production city atlas. Use F2 or restart the demo to generate version 2; an older version-1 JSON save still requests its older layout.
 
 Code: `addons/foundation/world_to_chair/` (`area_generator.gd`, `furniture_record.gd`, `world_state.gd`, `area_scene_builder.gd`). These scripts intentionally have no `class_name`; preload them. Cliff/ledge bevels do not exist in Foundation, so the ramp is a single planar slab.
 

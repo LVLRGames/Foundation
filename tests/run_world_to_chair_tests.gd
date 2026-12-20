@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_ramp_not_beveled(first)
 	_test_world_state_round_trip(inputs)
 	_test_export_round_trip(first)
+	_test_pavement_and_outliner(first)
 	if _failures.is_empty():
 		print("Foundation World-to-Chair assertions: PASS")
 		quit(0)
@@ -35,6 +36,59 @@ func _run() -> void:
 			push_error("FAIL: " + failure)
 		print("Foundation World-to-Chair assertions: %d failure(s)" % _failures.size())
 		quit(1)
+
+
+func _test_pavement_and_outliner(result: Gen.AreaResult) -> void:
+	var roads := Gen.road_polygons(result)
+	var parcel_errors := Gen.validate_road_clearance(result)
+	_check(not roads.is_empty() and Gen.overlaps_road(roads[0], roads), "pavement overlap check rejects a known overlap")
+	_check(parcel_errors.is_empty(), "road footprint is clear of generated parcels and the entry ramp: %s" % "; ".join(parcel_errors))
+	_check(not result.ramp.is_empty() and not Gen.overlaps_road(Gen.ramp_footprint(result.ramp, 1.2), roads), "ramp and walking spawn apron stay outside pavement")
+	var root := SceneBuilder.build(result)
+	var road_mesh: MeshInstance3D = root.get_node("Roads")
+	var vertices: PackedVector3Array = road_mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if road_mesh.mesh.get_surface_count() else PackedVector3Array()
+	var min_lift := INF
+	var max_lift := -INF
+	for index in range(0, vertices.size(), 3):
+		var a := vertices[index]
+		var b := vertices[index + 1]
+		var c := vertices[index + 2]
+		for point: Vector3 in [(a + b + c) / 3.0, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0]:
+			var lift := point.y - Gen.terrain_height(result, Vector2(point.x, point.z))
+			min_lift = minf(min_lift, lift)
+			max_lift = maxf(max_lift, lift)
+	_check(vertices.size() > 30 and min_lift >= 0.04 and max_lift < 0.08, "pavement stays within 4–8 cm of actual terrain along edges and triangle interiors (%.3f–%.3f m)" % [min_lift, max_lift])
+	var has_detail := false
+	for chunk: MeshInstance3D in root.get_node("Terrain").get_children():
+		var material := chunk.material_override as StandardMaterial3D
+		has_detail = material != null and material.albedo_texture != null and material.albedo_texture.get_width() == 32
+		break
+	_check(has_detail, "terrain uses the shared pixel detail texture")
+	root.free()
+	var bad_bounds := 0
+	for element in result.elements:
+		if not SceneBuilder.element_bounds(result, element).has_volume():
+			bad_bounds += 1
+	_check(bad_bounds == 0, "every outliner row resolves to nonempty scene-space selection bounds")
+	var demo := load("res://demo/world_to_chair_demo.tscn").instantiate() as Node3D
+	get_root().add_child(demo)
+	var tree: Tree = demo.get("_tree")
+	var chair_item := tree.get_root().get_first_child()
+	while chair_item != null and (chair_item.get_metadata(0) as Dictionary)["kind"] != "furniture":
+		chair_item = chair_item.get_next_in_tree()
+	_check(chair_item != null, "chair has its own outliner row")
+	if chair_item != null:
+		chair_item.select(0)
+		demo.call("_on_item_selected")
+		var walker_before: Vector3 = demo.get_node("Player").global_position
+		demo.call("_focus_selected")
+		var camera: Camera3D = demo.get_node("FlyCamera")
+		var target := SceneBuilder.element_bounds(demo.get("result"), chair_item.get_metadata(0)).get_center()
+		var direction := camera.global_position.direction_to(target)
+		_check(demo.get_node("OutlinerHighlight").mesh != null and camera.current and (-camera.global_basis.z).dot(direction) > 0.99, "outliner creates a visible marker and frames the chair in free flight")
+		_check(demo.get_node("Player").global_position.is_equal_approx(walker_before), "focus never teleports the walking body")
+	demo.free()
+
 
 
 func _test_area_contents(result: Gen.AreaResult) -> void:

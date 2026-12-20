@@ -7,14 +7,15 @@ extends RefCounted
 
 const FurnitureRecord = preload("res://addons/foundation/world_to_chair/furniture_record.gd")
 
-const GENERATOR_VERSION := 1
+const GENERATOR_VERSION := 2
 const CONTENT_PACK: StringName = &"world-to-chair-1"
 const BIOME_ID := "temperate_hills"
 const ROCK_ELEVATION := 11.0
-const ROAD_PAINT_DISTANCE := 5.0
+const ROAD_HALF_WIDTH := 3.5
+const ROAD_VERGE := 1.0
 const RING_INSET := 16.0
 const STUB_INSET := 8.0
-const MAX_INTERIOR_CANDIDATES := 12
+const MAX_INTERIOR_CANDIDATES := 24
 const CHAIR_SIZE := Vector3(0.5, 0.9, 0.5)
 const CHAIR_YAW_DEGREES := 30.0
 const CHAIR_MARGIN := 0.15
@@ -99,15 +100,21 @@ static func generate(inputs: Dictionary, custom_data: Dictionary = {}) -> AreaRe
 	result.sampler = FoundationTerrainSampler.new(result.terrain)
 
 	_register_roads(result)
-	_paint_roads(result)
+	if version < 2:
+		_paint_roads(result)
 	_check_step(result, "blocks", FoundationBlockExtractor.generate(world).success)
 	_check_step(result, "parcels", FoundationParcelSubdivider.generate(world).success)
+	if version >= 2:
+		_reserve_parcel_right_of_way(result)
 	_check_step(result, "buildings", FoundationBuildingGenerator.generate(world).success)
 	_settle_buildings(result)
 	_check_step(result, "facades", FoundationFacadeGenerator.generate(world).success)
 	_check_step(result, "districts", FoundationDistrictGenerator.generate(world).success)
 	_select_and_furnish(result)
-	_compute_ramp(result)
+	if version < 2:
+		_compute_ramp(result)
+	else:
+		result.diagnostics.append_array(validate_road_clearance(result))
 	result.custom_data = custom_data.duplicate(true)
 	rebuild_elements(result)
 	return result
@@ -171,6 +178,8 @@ static func generate_terrain_chunk(
 				+ data.get_vertex_height(cell + Vector2i.DOWN) + data.get_vertex_height(cell + Vector2i.ONE)
 			) * 0.25
 			var surface := FoundationTerrainSurface.Type.ROCK if average >= ROCK_ELEVATION else FoundationTerrainSurface.Type.GRASS
+			if data.generator_version >= 2 and surface == FoundationTerrainSurface.Type.GRASS and average >= 7.0:
+				surface = FoundationTerrainSurface.Type.DIRT
 			data.set_cell_surface(cell, surface, false)
 			data.set_cell_diagonal(cell, data.calculate_preferred_diagonal(cell), false)
 
@@ -252,9 +261,143 @@ static func _paint_roads(result: AreaResult) -> void:
 			for edge in edges:
 				var a := Vector2(edge.route_points[0].x, edge.route_points[0].z)
 				var b := Vector2(edge.route_points[edge.route_points.size() - 1].x, edge.route_points[edge.route_points.size() - 1].z)
-				if Geometry2D.get_closest_point_to_segment(center, a, b).distance_to(center) <= ROAD_PAINT_DISTANCE:
+				if Geometry2D.get_closest_point_to_segment(center, a, b).distance_to(center) <= 5.0:
 					data.set_cell_surface(cell, FoundationTerrainSurface.Type.ASPHALT, false)
 					break
+
+
+static func road_polygons(result: AreaResult, half_width := ROAD_HALF_WIDTH) -> Array[PackedVector2Array]:
+	var polygons: Array[PackedVector2Array] = []
+	for edge in result.world.get_road_edges():
+		for index in range(edge.route_points.size() - 1):
+			var start := edge.route_points[index]
+			var finish := edge.route_points[index + 1]
+			var a := Vector2(start.x, start.z)
+			var b := Vector2(finish.x, finish.z)
+			if a.distance_squared_to(b) < 0.0001:
+				continue
+			var along := (b - a).normalized()
+			var side := Vector2(-along.y, along.x) * half_width
+			a -= along * half_width
+			b += along * half_width
+			polygons.append(PackedVector2Array([a - side, b - side, b + side, a + side]))
+	return polygons
+
+
+static func overlaps_road(polygon: PackedVector2Array, corridors: Array[PackedVector2Array]) -> bool:
+	if polygon.size() < 3:
+		return false
+	var bounds := FoundationBlockRecord._bounds_for_boundary(polygon)
+	for road in corridors:
+		if not bounds.intersects(FoundationBlockRecord._bounds_for_boundary(road)):
+			continue
+		for overlap in Geometry2D.intersect_polygons(polygon, road):
+			if absf(FoundationBlockRecord._signed_area(overlap)) > 0.005:
+				return true
+	return false
+
+
+## Preserve Phase 3's centerline topology; resolve the actual buildable plot before massing.
+static func _reserve_parcel_right_of_way(result: AreaResult) -> void:
+	var corridors := road_polygons(result, ROAD_HALF_WIDTH + ROAD_VERGE)
+	for parcel in result.world.get_parcels():
+		if not overlaps_road(parcel.boundary, corridors):
+			continue
+		var old_boundary := parcel.boundary
+		var boundary := old_boundary
+		var bounds := parcel.world_bounds
+		for road in corridors:
+			if not bounds.intersects(FoundationBlockRecord._bounds_for_boundary(road)):
+				continue
+			var parts := Geometry2D.clip_polygons(boundary, road)
+			var largest := PackedVector2Array()
+			var largest_area := 0.0
+			for part in parts:
+				var area := FoundationBlockRecord._signed_area(part)
+				if area > largest_area:
+					largest_area = area
+					largest = part
+			boundary = largest
+			if boundary.is_empty():
+				break
+		result.world.unregister_record(parcel.stable_id)
+		if boundary.size() < 3 or overlaps_road(boundary, corridors):
+			continue
+		var mapped: Array[FoundationParcelFrontageReference] = []
+		for source in parcel.frontage_references:
+			var index := _parallel_frontage_segment(old_boundary, boundary, source.parcel_boundary_segment_index)
+			if index < 0:
+				continue
+			var reference := FoundationParcelFrontageReference.from_dict(source.to_dict())
+			reference.parcel_boundary_segment_index = index
+			reference.frontage_length = minf(source.frontage_length, boundary[index].distance_to(boundary[(index + 1) % boundary.size()]))
+			mapped.append(reference)
+		parcel.set_boundary(boundary)
+		parcel.set_frontage_references(mapped)
+		parcel.primary_frontage_index = -1
+		for i in range(mapped.size()):
+			if mapped[i].frontage_classification == FoundationParcelFrontageReference.CLASS_PRIMARY:
+				parcel.primary_frontage_index = i
+				break
+		if parcel.primary_frontage_index < 0:
+			if mapped.is_empty():
+				parcel.buildable = false
+				parcel.access_state = FoundationParcelRecord.ACCESS_REQUIRED
+			else:
+				parcel.primary_frontage_index = 0
+				mapped[0].frontage_classification = FoundationParcelFrontageReference.CLASS_PRIMARY
+		result.world.register_record(parcel)
+
+
+static func _parallel_frontage_segment(old_boundary: PackedVector2Array, boundary: PackedVector2Array, old_index: int) -> int:
+	if old_index < 0 or old_index >= old_boundary.size():
+		return -1
+	var a := old_boundary[old_index]
+	var b := old_boundary[(old_index + 1) % old_boundary.size()]
+	var direction := (b - a).normalized()
+	var length := a.distance_to(b)
+	var best := -1
+	var score := -INF
+	for index in range(boundary.size()):
+		var p := boundary[index]
+		var q := boundary[(index + 1) % boundary.size()]
+		if direction.dot((q - p).normalized()) < 0.999:
+			continue
+		var t0 := (p - a).dot(direction)
+		var t1 := (q - a).dot(direction)
+		var overlap := minf(length, t1) - maxf(0.0, t0)
+		var distance := absf(direction.cross(p - a))
+		if overlap <= 0.1 or distance > ROAD_HALF_WIDTH + ROAD_VERGE + 0.1:
+			continue
+		var value := overlap - distance
+		if value > score:
+			score = value
+			best = index
+	return best
+
+
+static func validate_road_clearance(result: AreaResult) -> PackedStringArray:
+	var errors := PackedStringArray()
+	var pavement := road_polygons(result)
+	for parcel in result.world.get_parcels():
+		if overlaps_road(parcel.boundary, pavement):
+			errors.append("Parcel %s overlaps pavement." % parcel.stable_id)
+	if not result.ramp.is_empty() and overlaps_road(ramp_footprint(result.ramp), pavement):
+		errors.append("Chair building ramp overlaps pavement.")
+	return errors
+
+
+static func ramp_footprint(ramp: Dictionary, apron := 0.0) -> PackedVector2Array:
+	var top: Vector3 = ramp["top"]
+	var bottom: Vector3 = ramp["bottom"]
+	var a := Vector2(top.x, top.z)
+	var b := Vector2(bottom.x, bottom.z)
+	var normal := (b - a).normalized()
+	var half := float(ramp["width"]) * 0.5
+	var side := Vector2(-normal.y, normal.x) * half
+	b += normal * apron
+	return PackedVector2Array([a - side, b - side, b + side, a + side])
+
 
 
 # --- Buildings sit on the highest terrain under their footprint (plinth fills the gap below).
@@ -273,6 +416,11 @@ static func _select_and_furnish(result: AreaResult) -> void:
 	var buildings := result.world.get_buildings()
 	var center := result.rect.get_center()
 	buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool:
+		if result.world.metadata.generator_version >= 2:
+			var a_rotated := absf(angle_difference(deg_to_rad(a.orientation_degrees), snappedf(deg_to_rad(a.orientation_degrees), PI * 0.5))) > 0.02
+			var b_rotated := absf(angle_difference(deg_to_rad(b.orientation_degrees), snappedf(deg_to_rad(b.orientation_degrees), PI * 0.5))) > 0.02
+			if a_rotated != b_rotated:
+				return a_rotated
 		var da := a.centroid.distance_squared_to(center)
 		var db := b.centroid.distance_squared_to(center)
 		if absf(da - db) > 0.0001:
@@ -296,10 +444,18 @@ static func _select_and_furnish(result: AreaResult) -> void:
 		var generated := FoundationInteriorGenerator.generate(result.world, request, profile)
 		var interior := result.world.get_interior_for_building(building.stable_id)
 		if generated.success and interior != null and not interior.floors.is_empty() and _place_chair(result, building, interior):
-			return
+			if result.world.metadata.generator_version < 2:
+				return
+			_compute_ramp(result)
+			if terrain_safe_entry(result, building):
+				return
+			result.ramp.clear()
+			result.furniture.clear()
+			result.selected_building_id = &""
+			result.selected_room_id = &""
 		var ids: Array[StringName] = [building.stable_id]
 		FoundationInteriorGenerator.clear_generated(result.world, ids)
-	result.diagnostics.append("No candidate building produced a furnishable standard room.")
+	result.diagnostics.append("No candidate building produced a furnished room with a clear entrance.")
 
 
 static func room_transform(origin: Vector2, elevation: float, orientation_degrees: float) -> Transform3D:
@@ -435,10 +591,11 @@ static func _compute_ramp(result: AreaResult) -> void:
 	var outward := Vector2(-along.y, along.x)
 	if (middle + outward).distance_to(building.centroid) < (middle - outward).distance_to(building.centroid):
 		outward = -outward
-	var length := RAMP_MIN_LENGTH
+	var minimum := 2.0 if result.world.metadata.generator_version >= 2 else RAMP_MIN_LENGTH
+	var length := minimum
 	var ground := terrain_height(result, middle + outward * length)
 	for _iteration in range(3):
-		length = maxf(RAMP_MIN_LENGTH, absf(floor.elevation - ground) / tan(deg_to_rad(RAMP_TARGET_SLOPE_DEGREES)))
+		length = maxf(minimum, absf(floor.elevation - ground) / tan(deg_to_rad(RAMP_TARGET_SLOPE_DEGREES)))
 		ground = terrain_height(result, middle + outward * length)
 	var bottom := middle + outward * length
 	result.ramp = {
@@ -451,6 +608,25 @@ static func _compute_ramp(result: AreaResult) -> void:
 		"slope_degrees": rad_to_deg(atan2(absf(floor.elevation - ground), length)),
 		"beveled": false,
 	}
+
+
+static func terrain_safe_entry(result: AreaResult, building: FoundationBuildingRecord) -> bool:
+	if result.ramp.is_empty() or float(result.ramp["slope_degrees"]) > 28.0:
+		return false
+	var route := ramp_footprint(result.ramp, 1.5)
+	for point in route:
+		if not result.rect.has_point(point):
+			return false
+	if overlaps_road(route, road_polygons(result, ROAD_HALF_WIDTH + 0.30)):
+		return false
+	var bounds := FoundationBlockRecord._bounds_for_boundary(route)
+	for other in result.world.get_buildings():
+		if other.stable_id == building.stable_id or not bounds.intersects(other.world_bounds):
+			continue
+		for overlap in Geometry2D.intersect_polygons(route, other.footprint):
+			if absf(FoundationBlockRecord._signed_area(overlap)) > 0.005:
+				return false
+	return true
 
 
 # --- Validation of the chair path: composed transform, containment chain, sane dimensions.

@@ -25,6 +25,7 @@ var _fly: FlyCamera
 var _tree: Tree
 var _status: Label
 var _flying := false
+var _selection: MeshInstance3D
 
 
 func _ready() -> void:
@@ -41,6 +42,9 @@ func _ready() -> void:
 
 
 func _show(new_result: Gen.AreaResult, message: String) -> void:
+	if _selection != null:
+		_selection.free()
+		_selection = null
 	result = new_result
 	if _area != null:
 		_area.free()
@@ -65,6 +69,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	match (event as InputEventKey).keycode:
 		KEY_F:
 			_set_flying(not _flying)
+		KEY_G:
+			_focus_selected()
 		KEY_F2:
 			area_seed += 1
 			_show(Gen.generate(Gen.default_inputs(area_seed, area_rect)), "Generated seed %d." % area_seed)
@@ -104,7 +110,7 @@ func _set_flying(flying: bool) -> void:
 
 func _build_environment() -> void:
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+	light.rotation_degrees = Vector3(-36.0, 35.0, 0.0)
 	light.shadow_enabled = true
 	add_child(light)
 	var environment := Environment.new()
@@ -112,7 +118,7 @@ func _build_environment() -> void:
 	environment.background_color = Color(0.58, 0.72, 0.86)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.7, 0.72, 0.75)
-	environment.ambient_light_energy = 0.6
+	environment.ambient_light_energy = 0.38
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	add_child(world_environment)
@@ -126,12 +132,13 @@ func _build_ui() -> void:
 	panel.custom_minimum_size = Vector2(380.0, 560.0)
 	layer.add_child(panel)
 	var help := Label.new()
-	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export"
+	help.text = "F fly/walk (exit fly = play from here) | WASD | Space | Shift | RMB look | Esc\nQ/E fly down/up | F2 new seed | F5 export | F6 reload export\nClick: highlight | Double-click or G: focus"
 	panel.add_child(help)
 	_tree = Tree.new()
 	_tree.custom_minimum_size = Vector2(380.0, 380.0)
 	_tree.focus_mode = Control.FOCUS_NONE  # keep F/F2/F5/F6 reaching _unhandled_input
 	_tree.item_selected.connect(_on_item_selected)
+	_tree.item_activated.connect(_focus_selected)
 	panel.add_child(_tree)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -163,4 +170,53 @@ func _on_item_selected() -> void:
 	if item == null:
 		return
 	var element: Dictionary = item.get_metadata(0)
+	_highlight_bounds(SceneBuilder.element_bounds(result, element))
 	_status.text = "%s %s\nparent %s\nchunks %s\ncustom data %s" % [element["kind"], element["id"], element["parent"], element["chunks"], element["custom_data"]]
+
+
+func _highlight_bounds(bounds: AABB) -> void:
+	if _selection != null:
+		_selection.free()
+	_selection = MeshInstance3D.new()
+	_selection.name = "OutlinerHighlight"
+	_selection.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_selection)
+	if not bounds.has_volume():
+		return
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.no_depth_test = true
+	material.albedo_color = Color(1.0, 0.86, 0.13)
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES, material)
+	var box := bounds.grow(0.08)
+	for i in range(8):
+		for axis in [1, 2, 4]:
+			if (i & int(axis)) == 0:
+				mesh.surface_add_vertex(box.get_endpoint(i))
+				mesh.surface_add_vertex(box.get_endpoint(i | int(axis)))
+	mesh.surface_end()
+	_selection.mesh = mesh
+
+
+## Look down from free space; never teleport the active walking body into geometry.
+func _focus_selected() -> void:
+	var item := _tree.get_selected()
+	if item == null:
+		return
+	var element: Dictionary = item.get_metadata(0)
+	var bounds := SceneBuilder.element_bounds(result, element)
+	if not bounds.has_volume():
+		return
+	_highlight_bounds(bounds)
+	_set_flying(true)
+	var target := bounds.get_center()
+	var span := maxf(bounds.size.x, maxf(bounds.size.z, bounds.size.y))
+	var retreat := clampf(span * 1.3, 2.8, 750.0)
+	var position_xz := Vector2(target.x, target.z) + Vector2(0.56, 0.83) * retreat
+	var altitude := Gen.terrain_height(result, position_xz) + 2.0
+	for building in result.world.get_buildings():
+		if building.world_bounds.grow(1.0).has_point(position_xz):
+			altitude = maxf(altitude, building.base_elevation + building.height + 2.0)
+	_fly.global_position = Vector3(position_xz.x, maxf(target.y + retreat, altitude), position_xz.y)
+	_fly.look_at(target)
