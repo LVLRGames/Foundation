@@ -1,78 +1,347 @@
 extends RefCounted
 
-## Street furniture along the sidewalks: lamps at a steady rhythm, everything else drawn by lot
-## between them. Node-free; the entries have the same form as room furniture.
+## The street scene, planned one stretch at a time: a stretch is one side of a street between two
+## junctions. Utility poles stand at both ends of a stretch and between them, so wires run along the
+## street and never over a plot. Signals and signs belong to junctions, bus stops to avenues.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Site = preload("res://addons/foundation/city/city_site.gd")
 
-const SPACING := 6.0
-const LAMP_EVERY := 3
-## Distance kept from junctions along a street, and from walls. The wall margin also stays off the
-## terrain that the builder lowers around open buildings.
-const CORNER := 8.0
-const WALL_MARGIN := 2.0
 const PATH_WIDTH := 2.4
 const SIDEWALK_RISE := 0.09
-const STEEPEST := 0.25
-const SHOP_REACH := 26.0
-## Relative chances on an ordinary street and near shops, cafés, offices and clinics.
-const CHANCES := {
-	&"": [5.0, 2.0], &"street_bench": [3.0, 3.0], &"street_bin": [3.0, 3.0], &"street_planter": [3.0, 4.0],
-	&"street_hydrant": [1.5, 1.5], &"street_postbox": [1.0, 1.0], &"street_newsbox": [0.5, 2.0],
-	&"street_bikes": [0.7, 2.5], &"street_shelter": [1.0, 1.5], &"street_picnic": [1.2, 0.8],
-}
-## Too deep for the one-metre sidewalk, so they stand on the grass behind it.
-const BEHIND: Array[StringName] = [&"street_bikes", &"street_shelter", &"street_picnic"]
+## From the centre line: middle of the sidewalk, the pole line, parked cars.
+const SIDEWALK := 4.18
+const POLES := 3.95
+const KERB := 2.45
+## From a junction to the first pole or lamp, measured along a street that crosses squarely.
+const CORNER := 5.6
+const POLE_SPAN := 32.0
+const LAMP_SPAN := 28.0
+const POLE_SCALE := Vector3(0.85, 2.1, 0.85)
+## Wire positions on the cross arm and their height, in pole space after scaling.
+const WIRES: Array[float] = [-0.44, -0.2, 0.2, 0.44]
+const WIRE_HEIGHT := 7.62
+const CARS: Array[StringName] = [&"car_sedan", &"car_hatch", &"car_wagon", &"car_van", &"car_pickup"]
+const PAINT := Color(0.93, 0.9, 0.76)
+const SIGN_TEXT := Color("f4f4ee")
 
 
-## `city` is a CityPlan with its buildings filled in.
-static func plan(result: Gen.AreaResult, city: RefCounted) -> Array[Dictionary]:
-	var blocked := paths(city)
-	for item in city.buildings:
-		blocked.append(Geometry2D.offset_polygon(item.building.footprint, WALL_MARGIN, Geometry2D.JOIN_MITER)[0])
-	blocked.append_array(Gen.road_polygons(result, Gen.ROAD_HALF_WIDTH + 0.1))
-	var shops := PackedVector2Array()
-	for item in city.buildings:
-		if not item.kind in [Layout.HOUSE, Layout.APARTMENTS, &""]:
-			shops.append(item.building.centroid)
-	var weights: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
-	for asset: StringName in CHANCES:
-		weights[0].append(CHANCES[asset][0])
-		weights[1].append(CHANCES[asset][1])
-	var placed: Array[Dictionary] = []
+## Centre lines as {"a", "b", "name", "avenue"}. Streets of a tile come with their city-wide names.
+static func lines(result: Gen.AreaResult) -> Array[Dictionary]:
+	if result.has_meta(&"streets"):
+		return result.get_meta(&"streets")
+	var out: Array[Dictionary] = []
 	for edge: FoundationRoadEdge in Gen._sorted(result.world.get_road_edges()):
-		var rng := RandomNumberGenerator.new()
-		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_street:%s" % edge.stable_id))
-		var shelters := 0
-		for index in range(edge.route_points.size() - 1):
-			var a := Vector2(edge.route_points[index].x, edge.route_points[index].z)
-			var b := Vector2(edge.route_points[index + 1].x, edge.route_points[index + 1].z)
-			var along := (b - a).normalized()
+		var names := Region.AVENUES if edge.road_class == FoundationRoadEdge.CLASS_COLLECTOR else Region.STREETS
+		var pick := posmod(hash(String(edge.stable_id)), names.size())
+		while out.any(func(other: Dictionary) -> bool: return String(other["name"]).begins_with(names[pick])):
+			pick = (pick + 1) % names.size()
+		var last := edge.route_points[edge.route_points.size() - 1]
+		out.append({
+			"a": Vector2(edge.route_points[0].x, edge.route_points[0].z), "b": Vector2(last.x, last.z),
+			"name": names[pick] + (" Avenue" if names == Region.AVENUES else " Street"), "avenue": names == Region.AVENUES,
+		})
+	return out
+
+
+## The street at a point: {"name", "distance", "cross"}. `cross` is the other street at a junction,
+## or empty. Returns an empty dictionary more than `reach` metres from any street.
+static func street_at(streets: Array[Dictionary], point: Vector2, reach := 40.0) -> Dictionary:
+	var name := ""
+	var best := reach
+	for street in streets:
+		var distance := Geometry2D.get_closest_point_to_segment(point, street["a"], street["b"]).distance_to(point)
+		if distance < best:
+			best = distance
+			name = street["name"]
+	if name.is_empty():
+		return {}
+	var cross := ""
+	for street in streets:
+		if best < 9.0 and street["name"] != name and Geometry2D.get_closest_point_to_segment(point, street["a"], street["b"]).distance_to(point) < 9.0:
+			cross = street["name"]
+			break
+	return {"name": name, "distance": best, "cross": cross}
+
+
+static func plan(result: Gen.AreaResult, city: RefCounted, site: Site) -> void:
+	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
+	var zone := StringName(result.inputs.get("zone", String(Region.RESIDENTIAL)))
+	var density := float(result.inputs.get("density", 0.5))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_streetscape")
+	var crossings: Array = []
+	for index in city.lines.size():
+		crossings.append(_junctions(city.lines, index))
+	# Poles, signals and signs have fixed places, so they go first and everything else fits around them.
+	for index in city.lines.size():
+		if zone in [Region.RESIDENTIAL, Region.INDUSTRIAL]:
+			_power_line(result, city, site, region, index, crossings[index])
+	for index in city.lines.size():
+		_junction_signs(result, city, site, index, crossings[index])
+	for index in city.lines.size():
+		var line: Dictionary = city.lines[index]
+		var stops := _stretches(line, crossings[index])
+		for sign: int in [-1, 1]:
+			_bus_stop(result, site, line, stops, sign, density)
+		for number in stops.size():
 			for sign: int in [-1, 1]:
-				# Lamps alternate between the two sides.
-				var slot := 0 if sign < 0 else 1
-				var distance := CORNER
-				while distance <= a.distance_to(b) - CORNER:
-					var asset: StringName = &"street_lamp"
-					var at := a + along * distance
-					if slot % LAMP_EVERY != 0:
-						at += along * rng.randf_range(-1.0, 1.0)
-						var near_shop := Array(shops).any(func(shop: Vector2) -> bool: return shop.distance_to(at) < SHOP_REACH)
-						asset = CHANCES.keys()[rng.rand_weighted(weights[int(near_shop)])]
-					if asset == &"street_shelter" and shelters > 0:
-						asset = &"street_bench"
-					if asset != &"":
-						var piece := _place(result, asset, at, along.orthogonal() * float(sign), blocked)
-						if not piece.is_empty():
-							piece["id"] = StringName("%s_%s_%d" % [edge.stable_id, asset, placed.size()])
-							placed.append(piece)
-							shelters += int(asset == &"street_shelter")
-							blocked.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.8))
-					slot += 1
-					distance += SPACING
-	return placed
+				_furnish_stretch(result, site, line, stops[number], sign, number, zone, density, rng)
+	if zone != Region.RESIDENTIAL or region == null:
+		_shop_fronts(city, site, rng)
+
+
+# --- Junctions
+
+## Crossings of one street, sorted along it: {"t", "other", "clear"}. `clear` is the distance from
+## the junction at which the sidewalk corner starts.
+static func _junctions(streets: Array[Dictionary], index: int) -> Array[Dictionary]:
+	var a: Vector2 = streets[index]["a"]
+	var b: Vector2 = streets[index]["b"]
+	var along := (b - a).normalized()
+	var found: Array[Dictionary] = []
+	for other in streets.size():
+		if other == index:
+			continue
+		var c: Vector2 = streets[other]["a"]
+		var d: Vector2 = streets[other]["b"]
+		var across := (d - c).normalized()
+		var turn := absf(along.cross(across))
+		if turn < 0.2:
+			continue
+		var near := Geometry2D.get_closest_points_between_segments(a, b, c, d)
+		if near[0].distance_to(near[1]) < 0.6:
+			found.append({"t": (near[0] - a).dot(along), "other": other, "clear": CORNER + 4.5 * (1.0 / turn - 1.0) + 4.5 * absf(along.dot(across)) / turn})
+	found.sort_custom(func(first: Dictionary, second: Dictionary) -> bool: return first["t"] < second["t"])
+	return found
+
+
+## Usable parts of a street between junctions: {"from", "to"} along it, corners already left out.
+static func _stretches(line: Dictionary, junctions: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for index in range(junctions.size() - 1):
+		var from: float = junctions[index]["t"] + junctions[index]["clear"]
+		var to: float = junctions[index + 1]["t"] - junctions[index + 1]["clear"]
+		if to - from > 10.0:
+			out.append({"from": from, "to": to})
+	return out
+
+
+static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site, index: int, junctions: Array[Dictionary]) -> void:
+	var line: Dictionary = city.lines[index]
+	var a: Vector2 = line["a"]
+	var length := a.distance_to(line["b"])
+	var along: Vector2 = (line["b"] - a) / length
+	for junction in junctions:
+		var other: Dictionary = city.lines[junction["other"]]
+		var center := a + along * float(junction["t"])
+		# Both directions of traffic arriving on this street, if it continues that way.
+		for direction: Vector2 in [along, -along]:
+			var arrives: float = junction["t"] if direction == along else length - float(junction["t"])
+			if arrives < 20.0:
+				continue
+			var right := -direction.orthogonal()
+			var stop := center - direction * (float(junction["clear"]) + 0.5)
+			if other["avenue"]:
+				if line["avenue"]:
+					# The arm reaches from the kerb over the lane.
+					site.put(&"traffic_light", stop + right * (SIDEWALK - 1.42 * 1.35), -direction, Vector3.ONE * 1.35, -0.4, SIDEWALK_RISE, 1)
+				else:
+					site.put(&"stop_sign", stop + right * SIDEWALK, -direction, Vector3.ONE, 0.05, SIDEWALK_RISE)
+				# Crosswalk: bars along the direction of travel, laid out from the centre line.
+				var bars := center - direction * (float(junction["clear"]) - 1.5)
+				for step in range(-3, 4):
+					var middle := bars + right * float(step)
+					var half := right * 0.25
+					site.paint(PackedVector2Array([middle - half - direction, middle + half - direction, middle + half + direction, middle - half + direction]), PAINT, 0.1)
+		if int(junction["other"]) > index:
+			_name_sign(result, city, site, line, other, center, along, (other["b"] - other["a"]).normalized())
+
+
+## One sign per junction, at the first free corner, with both names on both faces.
+static func _name_sign(result: Gen.AreaResult, city: RefCounted, site: Site, line: Dictionary, other: Dictionary, center: Vector2, u: Vector2, v: Vector2) -> void:
+	for corner: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		# The corner of the two sidewalks, also when the streets meet at an angle.
+		var at := center + (u * corner.x + v * corner.y) * SIDEWALK / absf(u.cross(v))
+		if not result.rect.has_point(at) or not site.put(&"name_sign", at, u.orthogonal(), Vector3(0.7, 1.15, 0.7), -0.38, SIDEWALK_RISE):
+			continue
+		var base: float = city.street[-1]["transform"].origin.y
+		for entry: Array in [[line["name"], u, 2.85], [other["name"], v, 2.62]]:
+			for side: float in [-1.0, 1.0]:
+				var out: Vector2 = entry[1].orthogonal() * side
+				city.labels.append({
+					"text": entry[0], "height": 0.13, "color": SIGN_TEXT,
+					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + entry[2], at.y + out.y * 0.04)),
+				})
+		return
+
+
+# --- Power: poles at every corner and evenly between, always on the same side of a street.
+
+## The side with the poles, or zero when this street has none here. Neighbouring tiles share an
+## avenue, so only the tile south or east of it carries the line.
+static func _power_side(result: Gen.AreaResult, line: Dictionary) -> Vector2:
+	var out: Vector2 = (line["b"] - line["a"]).normalized().orthogonal()
+	if out.x + out.y < 0.0:
+		out = -out
+	var middle: Vector2 = (line["a"] + line["b"]) * 0.5 + out * 4.0
+	return out if result.rect.has_point(middle) else Vector2.ZERO
+
+
+static func _power_line(result: Gen.AreaResult, city: RefCounted, site: Site, region: Region, index: int, junctions: Array[Dictionary]) -> void:
+	var line: Dictionary = city.lines[index]
+	var out := _power_side(result, line)
+	if out == Vector2.ZERO:
+		return
+	var a: Vector2 = line["a"]
+	var along: Vector2 = (line["b"] - a).normalized()
+	var previous := Vector3.INF
+	for stretch in _stretches(line, junctions):
+		var length: float = stretch["to"] - stretch["from"]
+		var count := maxi(1, ceili(length / POLE_SPAN))
+		for step in range(count + 1):
+			var wanted: float = stretch["from"] + length * float(step) / float(count)
+			for shift: float in [0.0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.2, -3.2, 4.8, -4.8, 6.4, -6.4]:
+				# Corner poles may only move away from the junction.
+				if (step == 0 and shift < 0.0) or (step == count and shift > 0.0):
+					continue
+				var at := a + along * (wanted + shift) + out * POLES
+				if site.put(&"power_transformer" if step == 1 and count > 1 else &"power_pole", at, along, POLE_SCALE, 0.05, SIDEWALK_RISE, 1):
+					var top := Vector3(at.x, site.height(at), at.y)
+					if previous.is_finite():
+						_string_wires(city, previous, top, out)
+					previous = top
+					break
+	# Carry on into the next tile when the same street does.
+	if region == null or not previous.is_finite():
+		return
+	var forward := along if along.x + along.y > 0.0 else -along
+	if forward != along:
+		var first := _stretches(line, junctions)
+		if first.is_empty():
+			return
+		var start := a + along * float(first[0]["from"]) + out * POLES
+		previous = Vector3(start.x, site.height(start), start.y)
+	var next := Region.tile_at(result.rect.get_center() + forward * Region.TILE)
+	if not region.zone(next) in [Region.RESIDENTIAL, Region.INDUSTRIAL]:
+		return
+	for street in region.streets(next):
+		if street["name"] == line["name"] and absf((street["b"] - street["a"]).normalized().dot(along)) > 0.99:
+			var rect := result.rect
+			var edge := Vector2(rect.end.x if absf(forward.x) > 0.5 else a.x, rect.end.y if absf(forward.y) > 0.5 else a.y)
+			var landing := edge + forward * CORNER + out * POLES
+			_string_wires(city, previous, Vector3(landing.x, roundf(region.height_at(landing) * 4.0) / 4.0, landing.y), out)
+			return
+
+
+static func _string_wires(city: RefCounted, from: Vector3, to: Vector3, out: Vector2) -> void:
+	var sag := from.distance_to(to) * 0.018
+	for offset in WIRES:
+		var side := Vector3(out.x, 0.0, out.y) * offset + Vector3.UP * WIRE_HEIGHT
+		var last := from + side
+		for step in range(1, 7):
+			var t := float(step) / 6.0
+			var point := from.lerp(to, t) + side + Vector3.DOWN * sag * 4.0 * t * (1.0 - t)
+			city.wires.append(last)
+			city.wires.append(point)
+			last = point
+
+
+# --- Between the junctions
+
+## At most one stop per side of an avenue and tile; outside the centre only on every second tile.
+static func _bus_stop(result: Gen.AreaResult, site: Site, line: Dictionary, stretches: Array[Dictionary], sign: int, density: float) -> void:
+	if not line["avenue"] or stretches.is_empty():
+		return
+	var a: Vector2 = line["a"]
+	var along: Vector2 = (line["b"] - a).normalized()
+	var out := along.orthogonal() * float(sign)
+	var tile := Region.tile_at(result.rect.get_center())
+	if density < 0.55 and posmod(tile.x + tile.y, 2) == 1:
+		return
+	# Just past the junction nearest the middle, so a waiting bus does not block the crossing.
+	var stretch := stretches[stretches.size() / 2]
+	var spot: float = stretch["from"] + 9.0
+	while spot < stretch["to"] - 6.0:
+		var at := a + along * spot
+		var sheltered := density >= 0.45 and site.put(&"street_shelter", at + out * 5.35, -out, Vector3.ONE, 0.3)
+		if (sheltered or site.put(&"street_bench", at + out * SIDEWALK, -out, Vector3.ONE, 0.2, SIDEWALK_RISE)):
+			site.put(&"bus_stop", at + along * 3.0 + out * SIDEWALK, along, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"street_bin", at - along * 2.6 + out * SIDEWALK, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			return
+		spot += 4.0
+
+
+static func _furnish_stretch(
+	result: Gen.AreaResult, site: Site, line: Dictionary, stretch: Dictionary, sign: int, number: int, zone: StringName, density: float, rng: RandomNumberGenerator
+) -> void:
+	var a: Vector2 = line["a"]
+	var along: Vector2 = (line["b"] - a).normalized()
+	var out := along.orthogonal() * float(sign)
+	var from: float = stretch["from"]
+	var to: float = stretch["to"]
+	var length := to - from
+	var urban := zone in [Region.COMMERCIAL, Region.ADMINISTRATIVE]
+	var walk := func(asset: StringName, along_at: float, facing := -out) -> bool:
+		return site.put(asset, a + along * along_at + out * SIDEWALK, facing, Vector3.ONE, 0.1, SIDEWALK_RISE)
+	# Lamps light the side without poles, or both sides in the centre, starting at the corners.
+	if urban or _power_side(result, line).dot(out) < 0.5:
+		var count := maxi(1, roundi(length / LAMP_SPAN))
+		for step in range(count + 1):
+			var at := from + length * float(step) / float(count)
+			for shift: float in [0.0, 1.0, -1.0, 2.0, -2.0]:
+				# The lamp's arm reaches along its own +x, over the road.
+				if site.put(&"street_lamp", a + along * clampf(at + shift, from, to) + out * (SIDEWALK - 0.1), Vector2(-out.y, out.x), Vector3.ONE * 1.35, 0.05, SIDEWALK_RISE, 1):
+					break
+	if number % 2 == int(sign > 0) and length > 35.0:
+		walk.call(&"street_hydrant", from + 3.0)
+	if urban and number % 3 == 0 and sign > 0:
+		walk.call(&"street_postbox", to - 3.0)
+		walk.call(&"street_newsbox", to - 4.0)
+	if not urban and number % 2 == 0 and sign < 0:
+		site.put(&"utility_box", a + along * (from + 5.0) + out * 5.4, -out, Vector3.ONE * 0.8, 0.1)
+	# Trees, set back so their crowns clear the poles and wires.
+	var trees: Array = {
+		Region.COMMERCIAL: [&"tree_grate", 14.0, 5.7, 1.35], Region.ADMINISTRATIVE: [&"tree_columnar", 11.0, 6.0, 1.7],
+		Region.RESIDENTIAL: [[&"tree_round", &"tree_layered"][posmod(int(result.world.metadata.seed), 2)], 17.0, 6.5, 1.6],
+	}.get(zone, [])
+	if not trees.is_empty():
+		var at := from + 6.0
+		while at < to - 5.0:
+			site.put(trees[0], a + along * at + out * trees[2], out, Vector3.ONE * trees[3] * rng.randf_range(0.88, 1.12), 0.15)
+			at += trees[1]
+	# Parked cars keep to one side of local streets, so there is always a lane to drive.
+	if not line["avenue"] and sign > 0:
+		var at := from + 7.0
+		var share := 0.5 if urban else 0.16
+		while at < to - 7.0:
+			if urban:
+				walk.call(&"parking_meter", at + 2.6)
+			if rng.randf() < share:
+				site.put(CARS[rng.randi_range(0, CARS.size() - 1)], a + along * at + out * KERB, along, Vector3.ONE, 0.1, 0.06, 1)
+			at += 6.0
+
+
+## Benches, planters and bicycle racks stand where people stop: beside doors open to the public.
+static func _shop_fronts(city: RefCounted, site: Site, rng: RandomNumberGenerator) -> void:
+	for item in city.enterable():
+		if item.kind in [Layout.HOUSE, Layout.APARTMENTS, Layout.WAREHOUSE]:
+			continue
+		var door: Vector2 = (item.door_start + item.door_end) * 0.5
+		var out: Vector2 = (item.street - door).normalized()
+		var side := out.orthogonal()
+		var kerb: Vector2 = item.street - out * SIDEWALK
+		for sign: float in [-1.0, 1.0]:
+			site.put(&"street_planter", door + out * 0.75 + side * sign * 2.1, out, Vector3.ONE, 0.05)
+		if rng.randf() < 0.4:
+			var sign := 1.0 if rng.randf() < 0.5 else -1.0
+			site.put(&"street_bench", kerb + side * sign * 2.6, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"street_bin", kerb + side * sign * 4.1, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+		if rng.randf() < 0.3:
+			site.put(&"street_bikes", door + out * 1.0 + side * 4.2, out, Vector3.ONE, 0.1)
 
 
 ## Ground that has to stay free: every open building's ramp and its walk from the street.
@@ -84,32 +353,3 @@ static func paths(city: RefCounted) -> Array[PackedVector2Array]:
 		var side: Vector2 = (item.street - bottom).normalized().orthogonal() * PATH_WIDTH * 0.5
 		polygons.append(PackedVector2Array([bottom - side, item.street - side, item.street + side, bottom + side]))
 	return polygons
-
-
-## `outward` points away from the road. Returns an empty dictionary when the spot will not do.
-static func _place(result: Gen.AreaResult, asset: StringName, at: Vector2, outward: Vector2, blocked: Array[PackedVector2Array]) -> Dictionary:
-	var size: Vector3 = Kit.SIZES[asset]
-	var behind := asset in BEHIND
-	var offset := Gen.ROAD_HALF_WIDTH + (Gen.ROAD_VERGE + size.z * 0.5 + 0.15 if behind else 0.68)
-	var spot := at + outward * offset
-	var yaw := atan2(-outward.x, -outward.y)
-	if asset == &"street_lamp":
-		# The lamp's arm reaches along its own +x.
-		yaw = atan2(outward.y, -outward.x)
-	var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3(spot.x, 0.0, spot.y))
-	var outline := Gen.box_corners_2d(frame, size)
-	var low := INF
-	var high := -INF
-	for point in outline:
-		if not result.rect.has_point(point):
-			return {}
-		var height := Gen.terrain_height(result, point)
-		low = minf(low, height)
-		high = maxf(high, height)
-	if high - low > STEEPEST:
-		return {}
-	for polygon in blocked:
-		if not Geometry2D.intersect_polygons(outline, polygon).is_empty():
-			return {}
-	frame.origin.y = low + (0.0 if behind else SIDEWALK_RISE)
-	return {"asset": asset, "transform": frame, "size": size, "id": &""}

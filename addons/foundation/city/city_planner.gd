@@ -10,6 +10,8 @@ const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
+const Style = preload("res://addons/foundation/city/city_style.gd")
+const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 
 const DOOR_HEIGHT := 2.4
 ## Share of the free floor that furniture may not cut off from the door.
@@ -88,6 +90,9 @@ const CENTER_GROUPS := {
 		[&"chair_dining", -0.5, 0.72, 180.0], [&"chair_dining", 0.5, 0.72, 180.0],
 		[&"chair_dining", -0.5, -0.72, 0.0], [&"chair_dining", 0.5, -0.72, 0.0],
 	],
+	&"pallets": [[&"yard_pallets", 0.0, 0.0, 0.0]],
+	&"drums": [[&"yard_drums", 0.0, 0.0, 0.0]],
+	&"crates": [[&"yard_crates", 0.0, 0.0, 0.0]],
 	&"conference": [
 		[&"table_meeting", 0.0, 0.0, 0.0],
 		[&"office_chair", -1.1, 1.0, 180.0], [&"office_chair", 0.0, 1.0, 180.0], [&"office_chair", 1.1, 1.0, 180.0],
@@ -139,6 +144,7 @@ const THEMES := {
 	&"shop": {"label": "Shop floor", "wall": [&"checkout", &"drinks", &"rack", &"drinks", &"rack", &"case"], "fill": [&"shelving", &"clothes"]},
 	&"cafe": {"label": "Café", "wall": [&"bar", &"drinks", &"plant", &"case", &"plant"], "fill": [&"bistro", &"booths"]},
 	&"stock": {"label": "Stock room", "wall": [&"rack", &"rack", &"rack", &"locker"]},
+	&"warehouse": {"label": "Warehouse floor", "wall": [&"rack", &"workbench", &"rack", &"locker", &"rack"], "fill": [&"pallets", &"drums", &"crates"]},
 }
 
 
@@ -190,16 +196,38 @@ class BuildingPlan:
 	var stairs: Dictionary = {}
 	## {"center", "out", "half"} in world XZ; `out` points through the elevator door.
 	var lift: Dictionary = {}
+	## Rooms still without furniture: argument lists for _furnish(). See furnish().
+	var pending: Array[Array] = []
+	var facades: Array[FoundationFacadeRecord] = []
+	## Style.Look: age, materials, roof and everything fixed to the outside.
+	var look: RefCounted
 
 	func label() -> String:
-		return String(Layout.LABELS[kind])
+		return look.title if look != null and not look.title.is_empty() else String(Layout.LABELS[kind])
 
 
 class CityPlan:
 	extends RefCounted
 	var buildings: Array[BuildingPlan] = []
-	## Street furniture, in the same form as RoomPlan.furniture.
+	## Everything standing outdoors, in the same form as RoomPlan.furniture plus an optional "scale".
 	var street: Array[Dictionary] = []
+	## {"a", "b", "name", "avenue"}: centre lines of the streets, clipped to nothing.
+	var lines: Array[Dictionary] = []
+	## The area with its ground lowered under open buildings. Everything outdoors stands on this.
+	var ground: Gen.AreaResult
+	## Paved ground: {"polygon", "color", "lift"} draped on the terrain.
+	var paint: Array[Dictionary] = []
+	## Whole terrain cells with another surface, later entries on top: [polygon or empty for all, type].
+	var surfaces: Array[Array] = []
+	## Plots without a building: {"kind", "polygon", "name", ...}. Garages also have "frame", "levels".
+	var plots: Array[Dictionary] = []
+	## Overhead lines as point pairs.
+	var wires := PackedVector3Array()
+	## {"text", "transform", "height", "color"}
+	var labels: Array[Dictionary] = []
+
+	func street_at(point: Vector2, reach := 40.0) -> Dictionary:
+		return Streets.street_at(lines, point, reach)
 
 	func enterable() -> Array[BuildingPlan]:
 		return buildings.filter(func(item: BuildingPlan) -> bool: return item.enterable)
@@ -208,7 +236,7 @@ class CityPlan:
 	func locate(point: Vector3) -> Dictionary:
 		var xz := Vector2(point.x, point.z)
 		for item in buildings:
-			if not item.enterable or not item.building.world_bounds.has_point(xz) or not Geometry2D.is_point_in_polygon(xz, item.building.footprint):
+			if item.levels.is_empty() or not item.building.world_bounds.has_point(xz) or not Geometry2D.is_point_in_polygon(xz, item.building.footprint):
 				continue
 			var storey := floori((point.y - item.floor.elevation + 0.5) / item.building.floor_height)
 			if storey < 0 or storey >= item.levels.size():
@@ -229,28 +257,109 @@ class CityPlan:
 		for item in buildings:
 			parts.append("%s|%s|%s|%s|%s|%s" % [item.building.stable_id, item.kind, item.enterable, item.closed_reason, var_to_str(item.stairs), var_to_str(item.lift)])
 			parts.append(var_to_str(item.windows))
+			parts.append(item.look.fingerprint())
 			for level in item.levels:
 				parts.append(var_to_str(level.partitions))
 				for room in level.rooms:
 					parts.append("%s|%s|%d|%s" % [room.room.room_id, room.theme, room.flat, var_to_str(room.furniture)])
-		parts.append(var_to_str(street))
+		parts.append(var_to_str([street, paint, plots, wires, labels]))
 		return "\n".join(parts).sha256_text()
 
 
 static func plan(result: Gen.AreaResult) -> CityPlan:
+	var city := survey(result)
+	for item in city.buildings:
+		outline(result, item)
+		furnish(result, item)
+	return city
+
+
+## Everything outdoors: what each building is, whether and where it opens, and the street furniture.
+## Buildings have no rooms yet. outline() and furnish() add them, for one building at a time, in any
+## order and on any thread; the outcome is the same as plan().
+static func survey(result: Gen.AreaResult) -> CityPlan:
 	var city := CityPlan.new()
-	var scratch := FoundationWorldData.from_dict(result.world.to_dict())
+	# A streamed tile belongs to the city, so it needs no private copy.
+	var scratch := result.world
+	if result.inputs.has("tile"):
+		# One request for all: the generator revalidates every interior on each call.
+		var request := FoundationInteriorGenerationRequest.new()
+		for building in result.world.get_buildings():
+			request.building_ids.append(building.stable_id)
+			request.floor_indices_by_building[String(building.stable_id)] = [0]
+		var profile := FoundationInteriorGenerationProfile.new()
+		profile.maximum_selected_buildings = 1000
+		profile.maximum_generation_operations *= 20
+		FoundationInteriorGenerator.generate(scratch, request, profile)
+	else:
+		scratch = FoundationWorldData.from_dict(result.world.to_dict())
 	for building: FoundationBuildingRecord in Gen._sorted(result.world.get_buildings()):
 		city.buildings.append(_plan_building(result, scratch, building))
-	city.street = Streets.plan(result, city)
+	var facades: Dictionary = {}
+	for facade in result.world.get_facades():
+		facades.get_or_add(facade.parent_id, []).append(facade)
+	for item in city.buildings:
+		item.facades.assign(facades.get(item.building.stable_id, []))
+	Style.assign(result, city)
+	city.ground = _graded(result, city)
+	city.lines = Streets.lines(result)
+	Grounds.plan(result, city)
 	return city
+
+
+## Floor heights come from footprint corners, so a hill can bulge up through a floor between them.
+## This lowers a copy of the terrain under open buildings; the area data stays as generated.
+static func _graded(result: Gen.AreaResult, plan: CityPlan) -> Gen.AreaResult:
+	var source := result.terrain
+	var terrain := FoundationTerrainData.new(source.seed, source.grid_cells, source.cell_size, source.height_step, source.chunk_cells, source.generator_version, source.content_pack_version)
+	terrain.vertex_heights = source.vertex_heights.duplicate()
+	terrain.cell_surfaces = source.cell_surfaces.duplicate()
+	terrain.cell_diagonals = source.cell_diagonals.duplicate()
+	for item in plan.enterable():
+		lower_ground(terrain, result.terrain_origin, item.building.footprint, item.floor.elevation - 0.05)
+	var graded := Gen.AreaResult.new()
+	graded.world = result.world
+	graded.inputs = result.inputs
+	graded.rect = result.rect
+	graded.terrain_origin = result.terrain_origin
+	graded.terrain = terrain
+	graded.sampler = FoundationTerrainSampler.new(terrain)
+	return graded
+
+
+static func lower_ground(terrain: FoundationTerrainData, origin: Vector2, footprint: PackedVector2Array, height: float) -> void:
+	var limit := floorf(height / terrain.height_step) * terrain.height_step
+	# One and a half cells of margin keeps triangles that straddle the wall below the floor too.
+	var pad := Geometry2D.offset_polygon(footprint, terrain.cell_size * 1.5, Geometry2D.JOIN_MITER)[0]
+	var bounds := FoundationBlockRecord._bounds_for_boundary(pad)
+	var first := Vector2i(((bounds.position - origin) / terrain.cell_size).floor()).clamp(Vector2i.ZERO, terrain.grid_cells)
+	var last := Vector2i(((bounds.end - origin) / terrain.cell_size).ceil()).clamp(Vector2i.ZERO, terrain.grid_cells)
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var vertex := Vector2i(x, y)
+			if terrain.get_vertex_height(vertex) > limit and Geometry2D.is_point_in_polygon(origin + Vector2(vertex) * terrain.cell_size, pad):
+				terrain.set_vertex_height(vertex, limit, FoundationTerrainData.ModificationSource.NATURAL, false)
+
+
+## Rooms, doors, stairs and windows of one building.
+static func outline(result: Gen.AreaResult, item: BuildingPlan) -> void:
+	if item.enterable and item.levels.is_empty():
+		_plan_levels(result, item, _seed_for(result, item.building), item.building.stable_id == result.selected_building_id)
+	Style.dress(result, item, walls(item))
+
+
+## Fills the rooms of an outlined building. Does nothing the second time.
+static func furnish(result: Gen.AreaResult, item: BuildingPlan) -> void:
+	for arguments in item.pending:
+		_furnish.callv([result, item] + arguments)
+	item.pending.clear()
 
 
 static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData, building: FoundationBuildingRecord) -> BuildingPlan:
 	var item := BuildingPlan.new()
 	item.building = building
 	var selected := building.stable_id == result.selected_building_id
-	if not selected:
+	if not selected and not result.inputs.has("tile"):
 		var request := FoundationInteriorGenerationRequest.new()
 		request.building_ids.append(building.stable_id)
 		request.floor_indices_by_building = {String(building.stable_id): [0]}
@@ -260,12 +369,14 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 	if item.floor == null:
 		item.closed_reason = "no interior layout"
 		return item
-	var seed := FoundationSeed.derive(result.world.metadata.seed, StringName("city_building:%s" % building.stable_id))
 	var district := result.world.get_district_for_building(building.stable_id)
 	var allows_shops := district != null and (FoundationDistrictRecord.USE_COMMERCIAL in district.allowed_uses or FoundationDistrictRecord.USE_MIXED in district.allowed_uses)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	item.kind = Layout.kind_for(building, interior.primary_use, allows_shops, rng.randf())
+	rng.seed = _seed_for(result, building)
+	if result.inputs.has("zone"):
+		item.kind = Style.kind_for(StringName(result.inputs["zone"]), building, rng.randf())
+	else:
+		item.kind = Layout.kind_for(building, interior.primary_use, allows_shops, rng.randf())
 	for portal in item.floor.portals:
 		if portal.portal_kind == FoundationInteriorPortal.KIND_EXTERIOR:
 			item.door_start = portal.start
@@ -275,8 +386,11 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 	if not item.closed_reason.is_empty():
 		return item
 	item.enterable = true
-	_plan_levels(result, item, seed, selected)
 	return item
+
+
+static func _seed_for(result: Gen.AreaResult, building: FoundationBuildingRecord) -> int:
+	return FoundationSeed.derive(result.world.metadata.seed, StringName("city_building:%s" % building.stable_id))
 
 
 static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String:
@@ -300,6 +414,44 @@ static func wall_index(footprint: PackedVector2Array, start: Vector2, end: Vecto
 	return -1
 
 
+## The outer walls: {"a", "b", "along", "out", "length", "openings", "door"} per footprint edge.
+## Openings and the door are Rect2(distance from a, height above the floor, width, height).
+static func walls(item: BuildingPlan) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	var footprint := item.building.footprint
+	for index in range(footprint.size()):
+		var a := footprint[index]
+		var b := footprint[(index + 1) % footprint.size()]
+		var length := a.distance_to(b)
+		if length < 0.01:
+			continue
+		var along := (b - a) / length
+		var facade: FoundationFacadeRecord
+		for each in item.facades:
+			if (each.start.distance_to(a) < 0.05 and each.end.distance_to(b) < 0.05) or (each.start.distance_to(b) < 0.05 and each.end.distance_to(a) < 0.05):
+				facade = each
+		# Facade distances run from facade.start, which may be either end of this edge.
+		var reversed := facade != null and facade.start.distance_squared_to(a) > facade.start.distance_squared_to(b)
+		var door := Rect2()
+		if item.enterable and wall_index(PackedVector2Array([a, b]), item.door_start, item.door_end) >= 0:
+			var d0 := (item.door_start - a).dot(along)
+			var d1 := (item.door_end - a).dot(along)
+			door = Rect2(minf(d0, d1), 0.0, absf(d1 - d0), DOOR_HEIGHT)
+		elif not item.enterable and facade != null and facade.get_module(facade.entrance_module_id) != null:
+			var entrance := facade.get_module(facade.entrance_module_id)
+			var center := (entrance.horizontal_start + entrance.horizontal_end) * 0.5
+			door = Rect2((length - center if reversed else center) - 0.65, 0.0, 1.3, DOOR_HEIGHT)
+		var openings: Array[Rect2] = []
+		if facade != null:
+			for rect: Rect2 in item.windows.get(facade.stable_id, window_rects(facade)):
+				if reversed:
+					rect.position.x = length - rect.end.x
+				if rect.position.x >= WALL and rect.end.x <= length - WALL and rect.end.y <= item.building.height and not (door.has_area() and rect.intersects(door.grow(0.1))):
+					openings.append(rect)
+		list.append({"a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "door": door})
+	return list
+
+
 ## Window openings of one footprint edge as Rect2(distance along edge, height above base, w, h).
 static func window_rects(facade: FoundationFacadeRecord, floor_index := -1) -> Array[Rect2]:
 	var rects: Array[Rect2] = []
@@ -316,15 +468,12 @@ static func window_rects(facade: FoundationFacadeRecord, floor_index := -1) -> A
 # --- Levels: the building's layout in world space, one LevelPlan per walkable floor.
 
 static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, selected: bool) -> void:
-	var facades: Array[FoundationFacadeRecord] = []
+	var facades := item.facades
 	var window_centers := PackedVector2Array()
-	for facade: FoundationFacadeRecord in result.world.get_facades():
-		if facade.parent_id != item.building.stable_id:
-			continue
+	for facade in facades:
 		var direction := (facade.end - facade.start).normalized()
 		for rect in window_rects(facade):
 			window_centers.append(facade.start + direction * rect.get_center().x)
-		facades.append(facade)
 		item.windows[facade.stable_id] = window_rects(facade)
 	var pinned: Array[Dictionary] = []
 	var obstacles: Array[PackedVector2Array] = []
@@ -374,7 +523,7 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 	if index == 0:
 		entry_point = (item.door_start + item.door_end) * 0.5 + _inward(item.building.footprint, item.door_start, item.door_end) * 0.95
 	for plan in level.rooms:
-		_furnish(result, item, level, plan, windows, entry_point if Geometry2D.is_point_in_polygon(entry_point, plan.room.boundary) else Vector2.INF, layout.frame.x.angle(), pinned)
+		item.pending.append([level, plan, windows, entry_point if Geometry2D.is_point_in_polygon(entry_point, plan.room.boundary) else Vector2.INF, layout.frame.x.angle(), pinned])
 
 
 # --- Windows: slid along the facade until no inner wall or stair crosses them, or left out.
@@ -451,11 +600,21 @@ static func _taken_wall(item: BuildingPlan, level: LevelPlan, start: Vector2, en
 # --- Interior walls: the shared edges of neighbouring cells, minus doors and front-door clearance.
 
 static func _plan_partitions(item: BuildingPlan, level: LevelPlan, shapes: Array[PackedVector2Array]) -> void:
+	if level.index >= 2:
+		# Upper floors share one layout.
+		level.partitions = item.levels[1].partitions.duplicate()
+		level.lintels = item.levels[1].lintels.duplicate()
+		return
+	var bounds: Array[Rect2] = []
+	for shape in shapes:
+		bounds.append(FoundationBlockRecord._bounds_for_boundary(shape).grow(0.05))
 	var clearance := PackedVector2Array()
 	if level.index == 0:
 		clearance = _door_zone(item.door_start, item.door_end, _inward(item.building.footprint, item.door_start, item.door_end), DOOR_DEPTH + 0.4, 0.0)
 	for i in range(shapes.size()):
 		for j in range(i + 1, shapes.size()):
+			if not bounds[i].intersects(bounds[j]):
+				continue
 			for a in range(shapes[i].size()):
 				for b in range(shapes[j].size()):
 					var shared := FoundationInteriorGenerator._collinear_overlap_segment(

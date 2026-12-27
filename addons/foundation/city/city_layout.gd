@@ -14,10 +14,14 @@ const OFFICE := &"office"
 const CLINIC := &"clinic"
 const SHOP := &"shop"
 const CAFE := &"cafe"
+const WAREHOUSE := &"warehouse"
 const LABELS := {
 	HOUSE: "House", APARTMENTS: "Apartments", FLATS_OVER_SHOP: "Shop and flats", OFFICE: "Offices",
-	CLINIC: "Clinic", SHOP: "Shop", CAFE: "Café",
+	CLINIC: "Clinic", SHOP: "Shop", CAFE: "Café", WAREHOUSE: "Warehouse",
 }
+
+## One large room behind the front door, everything else at the back.
+const FRONT_ROOM: Array[StringName] = [SHOP, CAFE, WAREHOUSE]
 
 const INSET := 0.35
 const DOOR := 1.1
@@ -41,7 +45,7 @@ const LENGTHS := {
 	&"small_bedroom": [2.8, 3.6], &"guest_room": [2.8, 3.6], &"study": [2.6, 3.4], &"bathroom": [2.0, 2.4],
 	&"wc": [1.7, 1.9], &"laundry": [1.8, 2.3], &"storage": [1.5, 2.2], &"open_office": [5.0, 9.0],
 	&"office": [3.0, 3.8], &"meeting": [3.8, 5.0], &"break_room": [3.2, 4.4], &"waiting": [3.4, 5.5],
-	&"exam": [2.8, 3.4], &"lab": [3.8, 5.0], &"shop": [4.0, 9.0], &"cafe": [4.0, 8.0], &"stock": [2.6, 4.0],
+	&"exam": [2.8, 3.4], &"lab": [3.8, 5.0], &"shop": [4.0, 9.0], &"cafe": [4.0, 8.0], &"warehouse": [5.0, 12.0], &"stock": [2.6, 4.0],
 }
 ## Rooms that people stay in, so they need an outside wall.
 const HABITABLE: Array[StringName] = [
@@ -198,7 +202,7 @@ static func generate(
 static func _open_plan(usable: PackedVector2Array, kind: StringName) -> Layout:
 	var level := Level.new()
 	var cell := Cell.new()
-	cell.type = {SHOP: &"shop", CAFE: &"cafe", FLATS_OVER_SHOP: &"shop", OFFICE: &"open_office", CLINIC: &"waiting"}.get(kind, &"studio")
+	cell.type = {SHOP: &"shop", CAFE: &"cafe", WAREHOUSE: &"warehouse", FLATS_OVER_SHOP: &"shop", OFFICE: &"open_office", CLINIC: &"waiting"}.get(kind, &"studio")
 	cell.shape = usable
 	level.cells.append(cell)
 	var layout := Layout.new()
@@ -227,7 +231,7 @@ static func _attempt(
 		draft.turned = size.y > size.x
 	else:
 		# A shop fills the front, so its hallway has to run across the building.
-		draft.turned = attempt % 2 == 1 and not kind in [SHOP, CAFE]
+		draft.turned = attempt % 2 == 1 and not kind in FRONT_ROOM
 	draft.s0 = draft.bounds.position.y if draft.turned else draft.bounds.position.x
 	draft.s1 = draft.bounds.end.y if draft.turned else draft.bounds.end.x
 	draft.t0 = draft.bounds.position.x if draft.turned else draft.bounds.position.y
@@ -276,11 +280,11 @@ static func _set_out_bands(draft: Draft) -> bool:
 	else:
 		if depth < 2.8 * 2.0 + HALL:
 			return false
-		var share := rng.randf_range(0.55, 0.72) if draft.kind in [SHOP, CAFE] else rng.randf_range(0.38, 0.6)
+		var share := rng.randf_range(0.55, 0.72) if draft.kind in FRONT_ROOM else rng.randf_range(0.38, 0.6)
 		var front := clampf((depth - HALL) * share, 2.8, depth - HALL - 2.8)
 		draft.hall0 = draft.t0 + front
 		draft.hall1 = draft.hall0 + HALL
-		if not draft.kind in [SHOP, CAFE]:
+		if not draft.kind in FRONT_ROOM:
 			var width := {HOUSE: 2.6, APARTMENTS: 3.0, OFFICE: 4.6, CLINIC: 4.2}.get(draft.kind, 2.8) as float
 			draft.lobby = Vector2(-width * 0.5, width * 0.5)
 			# No sliver rooms beside the entrance.
@@ -355,7 +359,7 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 		_add_core(level, draft, hall)
 	for segment in segments:
 		_fill_segment(level, draft, segment, ground, hall)
-	if ground and not draft.turned and draft.kind in [SHOP, CAFE]:
+	if ground and not draft.turned and draft.kind in FRONT_ROOM:
 		# Customers walk straight in; the hallway behind the shop is for staff.
 		for index in range(level.cells.size()):
 			if level.cells[index].type == draft.kind:
@@ -443,7 +447,7 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 	var smallest := 0.0
 	while true:
 		var repeats: Array[StringName] = wanted.filter(func(each: StringName) -> bool: return each in REPEATS)
-		if types.size() >= wanted.size() and (repeats.is_empty() or (ground and draft.kind in [SHOP, CAFE])):
+		if types.size() >= wanted.size() and (repeats.is_empty() or (ground and draft.kind in FRONT_ROOM)):
 			break
 		var type: StringName = wanted[types.size()] if types.size() < wanted.size() else repeats[types.size() % repeats.size()]
 		var need: float = LENGTHS[type][0]
@@ -495,9 +499,9 @@ static func _program(draft: Draft, index: int, ground: bool, side: int) -> Array
 			rows = [[&"open_office", &"meeting", &"office"], [&"meeting", &"wc", &"office"], [&"break_room", &"wc", &"office"], [&"office", &"wc"]]
 		CLINIC:
 			rows = [[&"waiting" if ground else &"lab", &"exam", &"office"], [&"exam", &"wc", &"exam"], [&"exam", &"wc", &"lab", &"exam"], [&"office", &"storage"]]
-		SHOP, CAFE:
+		SHOP, CAFE, WAREHOUSE:
 			if ground:
-				rows = [[draft.kind], [&"stock" if draft.kind == SHOP else &"kitchen", &"wc", &"office", &"stock"], [&"office", &"wc"]]
+				rows = [[draft.kind], [&"stock" if draft.kind == SHOP else &"kitchen" if draft.kind == CAFE else &"break_room", &"wc", &"office", &"stock"], [&"office", &"wc"]]
 			else:
 				rows = [[draft.kind], [&"stock", &"wc", &"office"], [&"office"]]
 		FLATS_OVER_SHOP:
@@ -591,14 +595,14 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 		else:
 			a = c0 + STAIR_LENGTH
 	var trade := not draft.kind in [HOUSE, APARTMENTS]
-	var main: StringName = {SHOP: &"shop", CAFE: &"cafe", FLATS_OVER_SHOP: &"shop", OFFICE: &"open_office", CLINIC: &"waiting"}.get(draft.kind, &"living_kitchen")
-	var back: StringName = {SHOP: &"stock", CAFE: &"stock", FLATS_OVER_SHOP: &"stock", OFFICE: &"office", CLINIC: &"exam"}.get(draft.kind, &"bedroom")
+	var main: StringName = {SHOP: &"shop", CAFE: &"cafe", WAREHOUSE: &"warehouse", FLATS_OVER_SHOP: &"shop", OFFICE: &"open_office", CLINIC: &"waiting"}.get(draft.kind, &"living_kitchen")
+	var back: StringName = {SHOP: &"stock", CAFE: &"stock", WAREHOUSE: &"stock", FLATS_OVER_SHOP: &"stock", OFFICE: &"office", CLINIC: &"exam"}.get(draft.kind, &"bedroom")
 	var flat := draft.kind == APARTMENTS or (draft.kind == FLATS_OVER_SHOP and not ground)
 	if flat:
 		trade = false
 		main = &"studio" if stairs >= 0 else &"living_kitchen"
 		back = &"bedroom"
-	elif not ground and draft.kind in [HOUSE, SHOP, CAFE]:
+	elif not ground and draft.kind in [HOUSE, SHOP, CAFE, WAREHOUSE]:
 		main = &"bedroom" if draft.kind == HOUSE else &"office"
 	var wash := &"wc" if trade else &"bathroom"
 	var length := b - a
@@ -809,7 +813,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 		needs = [[&"living", &"living_kitchen"], [&"kitchen", &"living_kitchen"]]
 	elif draft.kind == HOUSE:
 		needs = [[&"bedroom", &"small_bedroom"], [&"bathroom", &"ensuite"]]
-	elif draft.kind in [OFFICE, CLINIC, SHOP, CAFE]:
+	elif draft.kind in [OFFICE, CLINIC, SHOP, CAFE, WAREHOUSE]:
 		needs = [[&"wc"]]
 	for options: Array in needs:
 		if not options.any(func(type: StringName) -> bool: return found.has(type)):
