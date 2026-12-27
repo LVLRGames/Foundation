@@ -9,7 +9,7 @@ extends Node3D
 @export var building_material: Material
 @export var terrain_collision_enabled := true
 @export var smooth_terrain_normals := true
-@export_range(0.0, 1.0, 0.005) var road_surface_lift := 0.16
+@export_range(0.0, 1.0, 0.005) var road_surface_lift := 0.06
 @export_flags_3d_physics var terrain_collision_layer := 1
 @export_flags_3d_physics var building_collision_layer := 2
 

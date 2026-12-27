@@ -4,6 +4,7 @@ extends RefCounted
 ## Deterministic greybox geometry derived from authoritative Foundation records.
 ## The helpers allocate renderer resources but never mutate their source data.
 
+const SurfaceDrape = preload("res://addons/foundation/runtime/surface_drape.gd")
 const EPSILON := 0.00001
 const BUILDING_EMBED_DEPTH := 0.1
 
@@ -34,18 +35,16 @@ static func build_road_mesh(
 		or cross_section.carriageway_width <= EPSILON
 	):
 		return ArrayMesh.new()
-	# A road should read as a continuous surface, not a pair of terrain-hugging
-	# edge lines. Resampling at half a terrain cell and placing each entire
-	# cross-section above its highest terrain sample avoids the ground cutting
-	# through the ribbon on sloped or diagonally triangulated cells.
+	# Clip each strip against the terrain triangles under it, so pavement follows the
+	# ground exactly instead of stepping between flat cross-sections.
 	var centers := _resample_route(edge.route_points, maxf(terrain.cell_size * 0.5, EPSILON))
 	if centers.size() < 2:
 		return ArrayMesh.new()
 	var sampler := FoundationTerrainSampler.new(terrain)
 	var origin_world := Vector2(origin_cell) * terrain.cell_size
 	var half_width := cross_section.carriageway_width * 0.5
-	var left_points := PackedVector3Array()
-	var right_points := PackedVector3Array()
+	var left_points := PackedVector2Array()
+	var right_points := PackedVector2Array()
 	for index in range(centers.size()):
 		var previous := centers[maxi(0, index - 1)]
 		var following := centers[mini(centers.size() - 1, index + 1)]
@@ -55,38 +54,20 @@ static func build_road_mesh(
 		var right := Vector2(-tangent.y, tangent.x)
 		var left_xz := centers[index] - right * half_width
 		var right_xz := centers[index] + right * half_width
-		var surface_height := _road_cross_section_height(
-			sampler,
-			origin_world,
-			centers[index],
-			right,
-			half_width,
-			terrain.cell_size
-		) + lift
-		left_points.append(Vector3(
-			left_xz.x,
-			surface_height,
-			left_xz.y
-		))
-		right_points.append(Vector3(
-			right_xz.x,
-			surface_height,
-			right_xz.y
-		))
+		left_points.append(left_xz)
+		right_points.append(right_xz)
 	if left_points.size() < 2 or left_points.size() != right_points.size():
 		return ArrayMesh.new()
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var draped := PackedVector3Array()
 	for index in range(left_points.size() - 1):
-		_append_upward_triangle(
-			vertices, normals, uvs,
-			left_points[index], left_points[index + 1], right_points[index + 1]
-		)
-		_append_upward_triangle(
-			vertices, normals, uvs,
-			left_points[index], right_points[index + 1], right_points[index]
-		)
+		SurfaceDrape.append(draped, sampler, origin_world, PackedVector2Array([
+			left_points[index], left_points[index + 1], right_points[index + 1], right_points[index],
+		]), lift)
+	for index in range(0, draped.size(), 3):
+		_append_upward_triangle(vertices, normals, uvs, draped[index], draped[index + 1], draped[index + 2])
 	return _mesh_from_buffers(vertices, normals, uvs)
 
 
@@ -222,34 +203,6 @@ static func _building_base_height(
 	if not Geometry2D.is_point_in_polygon(sample_point, polygon):
 		sample_point = polygon[0]
 	return sample_height(terrain, origin_cell, sample_point)
-
-
-static func _sample_height_with_sampler(
-	sampler: FoundationTerrainSampler,
-	origin_world: Vector2,
-	world_xz: Vector2
-) -> float:
-	return sampler.get_height_at_world(world_xz - origin_world)
-
-
-static func _road_cross_section_height(
-	sampler: FoundationTerrainSampler,
-	origin_world: Vector2,
-	center: Vector2,
-	right: Vector2,
-	half_width: float,
-	cell_size: float
-) -> float:
-	var spacing := maxf(cell_size * 0.5, EPSILON)
-	var sample_count := maxi(2, ceili((half_width * 2.0) / spacing))
-	var highest := -INF
-	for sample_index in range(sample_count + 1):
-		var offset := lerpf(-half_width, half_width, float(sample_index) / float(sample_count))
-		highest = maxf(
-			highest,
-			_sample_height_with_sampler(sampler, origin_world, center + right * offset)
-		)
-	return highest
 
 
 static func _append_upward_triangle(

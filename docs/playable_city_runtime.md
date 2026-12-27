@@ -1,5 +1,7 @@
 # Playable city runtime vertical slice
 
+For the textured city with furnished interiors, see [furnished_city.md](furnished_city.md). This page covers the greybox adapter used by `demo/spatial_model_demo.tscn`.
+
 The playable-city runtime is a renderer-dependent Godot adapter over Foundation's completed Phase 0–13 data pipeline. It turns the existing authoritative terrain, road cross-sections, and building massing records into a temporary greybox city that can be explored with a capsule character. It does not add a new generation phase or move scene-tree ownership into the data model.
 
 ## Runtime boundary

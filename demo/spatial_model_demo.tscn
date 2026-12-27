@@ -8,9 +8,18 @@
 [ext_resource type="Script" uid="uid://c6atqhgwx0plv" path="res://addons/foundation/runtime/city_runtime_adapter.gd" id="6_runtime"]
 [ext_resource type="PackedScene" path="res://demo/capsule_player.tscn" id="7_player"]
 
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_demo"]
+sky_top_color = Color(0.25, 0.46, 0.75, 1)
+sky_horizon_color = Color(0.72, 0.81, 0.89, 1)
+ground_bottom_color = Color(0.3, 0.33, 0.3, 1)
+ground_horizon_color = Color(0.72, 0.81, 0.89, 1)
+
+[sub_resource type="Sky" id="Sky_demo"]
+sky_material = SubResource("SkyMaterial_demo")
+
 [sub_resource type="Environment" id="Environment_demo"]
-background_mode = 1
-background_color = Color(0.055, 0.071, 0.09, 1)
+background_mode = 2
+sky = SubResource("Sky_demo")
 ambient_light_source = 3
 ambient_light_color = Color(0.65, 0.72, 0.82, 1)
 ambient_light_energy = 0.55
@@ -145,7 +154,7 @@ autowrap_mode = 2
 
 [node name="Scope" type="Label" parent="UI/Margin/Panel/Scroll/Content" unique_id=1333384478]
 layout_mode = 2
-text = "The runtime adapter projects the renderer-independent Phase 0–13 data into disposable terrain, street, and building greybox geometry with collision. Stable IDs and generated, locked, and overridden records remain authoritative data. F switches between the playable capsule and retained fly-camera inspection."
+text = "The runtime adapter projects the renderer-independent Phase 0–13 data, including Phase 9 grading and Phase 10 parking/public features, into disposable terrain, street, and building greybox geometry with collision. Stable IDs and generated, locked, and overridden records remain authoritative data. F switches between the playable capsule and retained fly-camera inspection."
 autowrap_mode = 2
 
 [node name="StatusLabel" type="Label" parent="UI/Margin/Panel/Scroll/Content" unique_id=913024322]
