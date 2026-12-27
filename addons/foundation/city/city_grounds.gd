@@ -1,0 +1,467 @@
+extends RefCounted
+
+## What covers the ground between buildings. The centre is paved wall to wall, civic buildings get
+## lawns and plazas, industry gets yards, homes get gardens with a path and often a driveway.
+## Plots without a building become parking lots, parking garages or small parks.
+
+const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Site = preload("res://addons/foundation/city/city_site.gd")
+const Streets = preload("res://addons/foundation/city/city_streets.gd")
+
+const LOT := &"lot"
+const GARAGE := &"garage"
+const PARK := &"park"
+const PLOT_NAMES := {LOT: "Car park", GARAGE: "Parking garage", PARK: "Park"}
+
+const STALL := Vector2(2.6, 5.0)
+const AISLE := 6.2
+const DRIVE := 5.6
+## Garage: decks one parking module wide with a straight ramp beside them.
+const DECK := Vector2(16.2, 28.0)
+const RAMP := 4.2
+const RAMP_FROM := 5.0
+const RAMP_TO := 21.0
+const STOREY := 3.0
+
+const ASPHALT := Color(0.2, 0.2, 0.22)
+const CONCRETE := Color(0.5, 0.49, 0.46)
+const BRICK := Color(0.6, 0.42, 0.34)
+const PAINT := Color(0.9, 0.9, 0.86)
+const Surface := FoundationTerrainSurface.Type
+
+
+## Chooses which plots of a tile stay without a building. Counts how many cars the tile's floor
+## space brings and gives up the least valuable plots until about half of them can park off-street.
+static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zone: StringName, density: float) -> Array[Dictionary]:
+	var plots: Array[Dictionary] = []
+	var parcels: Dictionary = {}
+	for parcel in result.world.get_parcels():
+		parcels[parcel.stable_id] = parcel
+	var buildings: Array = Gen._sorted(result.world.get_buildings())
+	var cars := 0.0
+	for building: FoundationBuildingRecord in buildings:
+		cars += building.gross_floor_area / {Region.COMMERCIAL: 130.0, Region.ADMINISTRATIVE: 110.0, Region.INDUSTRIAL: 260.0}.get(zone, 700.0)
+		building.set_meta(&"plot", _front(parcels[building.parent_id].boundary, streets) if parcels.has(building.parent_id) else {})
+	buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool:
+		return a.gross_floor_area < b.gross_floor_area if a.gross_floor_area != b.gross_floor_area else String(a.stable_id) < String(b.stable_id))
+	var wanted := cars * 0.5
+	var most: int = {Region.COMMERCIAL: 3, Region.ADMINISTRATIVE: 2, Region.INDUSTRIAL: 2}.get(zone, 1)
+	var take := func(building: FoundationBuildingRecord, kind: StringName, extra := {}) -> void:
+		var plot := {"kind": kind, "polygon": parcels[building.parent_id].boundary, "front": building.get_meta(&"plot"), "name": PLOT_NAMES[kind]}
+		plot.merge(extra)
+		plots.append(plot)
+		result.world.unregister_record(building.stable_id)
+	if zone in [Region.RESIDENTIAL, Region.ADMINISTRATIVE, Region.COMMERCIAL]:
+		for index in range(buildings.size() - 1, -1, -1):
+			var front: Dictionary = buildings[index].get_meta(&"plot")
+			# The largest plot that is not the tile's best building.
+			if index < buildings.size() - 2 and not front.is_empty() and front["width"] >= 17.0 and front["depth"] >= 20.0:
+				take.call(buildings[index], PARK)
+				buildings.remove_at(index)
+				break
+	# Land is dear near the centre, so cars are stacked there first.
+	if density > 0.5 and wanted > 40.0 and zone != Region.RESIDENTIAL:
+		for building: FoundationBuildingRecord in buildings:
+			var front: Dictionary = building.get_meta(&"plot")
+			if front.is_empty() or front["width"] < DECK.x + RAMP + 1.5 or front["depth"] < DECK.y + 4.5:
+				continue
+			var levels := clampi(ceili(wanted / 14.0), 2, 4)
+			take.call(building, GARAGE, {"levels": levels})
+			buildings.erase(building)
+			wanted -= 14.0 * float(levels)
+			most -= 1
+			break
+	for building: FoundationBuildingRecord in buildings:
+		if wanted <= 0.0 or most <= 0:
+			break
+		var front: Dictionary = building.get_meta(&"plot")
+		if front.is_empty() or front["width"] < 19.0 or front["depth"] < 20.0:
+			continue
+		if zone != Region.RESIDENTIAL or density > 0.35:
+			take.call(building, LOT)
+			wanted -= front["width"] * front["depth"] / 32.0
+		most -= 1
+	for building in result.world.get_buildings():
+		building.remove_meta(&"plot")
+	return plots
+
+
+## The longest side of a plot that lies on a street: {"a", "along", "in", "width", "depth", "gap"}.
+## `gap` is the distance from that side to the edge of the carriageway.
+static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> Dictionary:
+	var best := {}
+	for index in range(boundary.size()):
+		var a := boundary[index]
+		var b := boundary[(index + 1) % boundary.size()]
+		var middle := (a + b) * 0.5
+		var distance := INF
+		for street in streets:
+			var direction: Vector2 = (street["b"] - street["a"]).normalized()
+			if absf(direction.cross((b - a).normalized())) < 0.05:
+				distance = minf(distance, Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle))
+		if distance < 6.5 and a.distance_to(b) > float(best.get("width", 6.0)):
+			var along := (b - a).normalized()
+			var inward := along.orthogonal()
+			if not Geometry2D.is_point_in_polygon(middle + inward * 0.5, boundary):
+				inward = -inward
+			var depth := 0.0
+			for point in boundary:
+				depth = maxf(depth, (point - a).dot(inward))
+			best = {"a": a, "along": along, "in": inward, "width": a.distance_to(b), "depth": depth, "gap": distance - Gen.ROAD_HALF_WIDTH}
+	return best
+
+
+static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
+	var zone := StringName(result.inputs.get("zone", String(Region.RESIDENTIAL)))
+	var site := Site.new(city)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_grounds")
+	for road in Gen.road_polygons(result, Gen.ROAD_HALF_WIDTH + 0.1):
+		site.block(road, 1)
+	for item in city.buildings:
+		site.block(Geometry2D.offset_polygon(item.building.footprint, 0.3, Geometry2D.JOIN_MITER)[0])
+	for path in Streets.paths(city):
+		site.block(path)
+	if zone == Region.COMMERCIAL:
+		city.surfaces.append([PackedVector2Array(), Surface.CONCRETE])
+	elif zone == Region.INDUSTRIAL:
+		city.surfaces.append([PackedVector2Array(), Surface.GRAVEL])
+	if result.has_meta(&"plots"):
+		city.plots = result.get_meta(&"plots").duplicate(true)
+	for plot in city.plots:
+		match plot["kind"]:
+			LOT: _lot(site, plot, zone, rng)
+			GARAGE: _garage(site, plot, rng)
+			PARK: _park(site, plot, zone, rng)
+		# Only what belongs to the plot may stand on it.
+		site.block(plot["polygon"])
+	var boundaries: Dictionary = {}
+	for parcel in result.world.get_parcels():
+		boundaries[parcel.stable_id] = parcel.boundary
+	var vacant := boundaries.duplicate()
+	for plot in city.plots:
+		vacant.erase(boundaries.find_key(plot["polygon"]))
+	var yards: Array = []
+	for item in city.buildings:
+		var boundary: PackedVector2Array = boundaries.get(item.building.parent_id, PackedVector2Array())
+		var front := _front(boundary, city.lines)
+		vacant.erase(item.building.parent_id)
+		if boundary.is_empty() or front.is_empty():
+			continue
+		yards.append([item, boundary, front])
+		_pave(site, item, boundary, front, rng)
+	Streets.plan(result, city, site)
+	for yard: Array in yards:
+		match yard[0].look.zone:
+			Region.INDUSTRIAL: _yard(site, yard[0], yard[1], yard[2], rng)
+			Region.ADMINISTRATIVE: _civic(site, yard[0], yard[1], yard[2], rng)
+			Region.COMMERCIAL: _back_lane(site, yard[0], yard[1], yard[2], rng)
+			_: _garden(site, yard[0], yard[1], yard[2], rng)
+	for id: StringName in vacant:
+		_vacant(site, vacant[id], zone, rng)
+
+
+static func _at(front: Dictionary, x: float, y: float) -> Vector2:
+	return front["a"] + front["along"] * x + front["in"] * y
+
+
+static func _quad(front: Dictionary, x0: float, x1: float, y0: float, y1: float) -> PackedVector2Array:
+	return PackedVector2Array([_at(front, x0, y0), _at(front, x1, y0), _at(front, x1, y1), _at(front, x0, y1)])
+
+
+# --- Paving and driveways
+
+static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var zone: StringName = item.look.zone
+	match zone:
+		Region.INDUSTRIAL:
+			site.city.surfaces.append([boundary, Surface.GRAVEL if item.look.era in [&"victorian", &"interwar"] else Surface.ASPHALT])
+		Region.ADMINISTRATIVE:
+			# A paved forecourt as wide as the building, lawns around it.
+			var span := _span(item.building.footprint, front)
+			site.paint(_quad(front, span.x, span.y, -0.1, span.z + 0.2), CONCRETE.lightened(0.12), 0.05)
+	if item.enterable and zone != Region.COMMERCIAL:
+		var door := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
+		var out: Vector2 = (item.street - door).normalized()
+		var side := out.orthogonal() * (1.2 if zone == Region.RESIDENTIAL else 1.9) * 0.5
+		var end: Vector2 = item.street - out * (Gen.ROAD_HALF_WIDTH + 0.9)
+		if (end - door).dot(out) > 0.0:
+			site.paint(PackedVector2Array([door - side - out * 0.3, end - side, end + side, door + side - out * 0.3]), BRICK if item.look.era == &"victorian" else CONCRETE, 0.07)
+	if zone == Region.COMMERCIAL or (zone == Region.RESIDENTIAL and item.kind != Layout.HOUSE):
+		return
+	var wide := 3.0 if zone == Region.RESIDENTIAL else 5.0
+	for x: float in ([front["width"] - wide - 0.5, 0.5] if rng.randf() < 0.5 else [0.5, front["width"] - wide - 0.5]):
+		for deep: float in [13.0, 9.0, 6.0]:
+			var drive := _quad(front, x, x + wide, -front["gap"] + 0.05, deep)
+			if x < 0.0 or not site.is_free(drive, 1) or not Geometry2D.clip_polygons(_quad(front, x, x + wide, 0.0, deep), boundary).is_empty():
+				continue
+			site.paint(drive, CONCRETE.darkened(0.12) if zone == Region.RESIDENTIAL else ASPHALT, 0.1)
+			if zone == Region.RESIDENTIAL and rng.randf() < 0.65:
+				site.put(Streets.CARS[rng.randi_range(0, 4)], _at(front, x + wide * 0.5, 3.2), front["in"] if rng.randf() < 0.6 else -front["in"], Vector3.ONE, 0.0, 0.1)
+			site.block(drive)
+			return
+
+
+## A footprint seen from the street: (first x, last x, distance of the nearest wall).
+static func _span(footprint: PackedVector2Array, front: Dictionary) -> Vector3:
+	var span := Vector3(INF, -INF, INF)
+	for point in footprint:
+		var local: Vector2 = point - front["a"]
+		span = Vector3(minf(span.x, local.dot(front["along"])), maxf(span.y, local.dot(front["along"])), minf(span.z, local.dot(front["in"])))
+	return span
+
+
+# --- Parking
+
+## Rows of stalls with an aisle beside each, joined by one drive from the street. Returns stall
+## centres and directions in plot coordinates: [x, y, +1 when the nose points into the plot].
+static func stalls(width: float, depth: float, drive: float, half_drive: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var y := 0.0
+	var count := int(width / STALL.x)
+	var margin := (width - float(count) * STALL.x) * 0.5
+	var last := floorf((depth + 0.01) / (STALL.y * 2.0 + AISLE)) * (STALL.y * 2.0 + AISLE)
+	while y + STALL.y + AISLE <= depth + 0.01:
+		for row: Array in [[y + STALL.y * 0.5, 1.0], [y + STALL.y * 1.5 + AISLE, -1.0]]:
+			if row[0] + STALL.y * 0.5 > depth + 0.01:
+				continue
+			for index in count:
+				var x := margin + (float(index) + 0.5) * STALL.x
+				# The drive passes through every row but the last.
+				if row[0] < last - STALL.y and absf(x - drive) < half_drive + STALL.x * 0.5:
+					continue
+				out.append(Vector3(x, row[0], row[1]))
+		y += STALL.y * 2.0 + AISLE
+	return out
+
+
+static func _lot(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumberGenerator) -> void:
+	var front: Dictionary = plot["front"]
+	var inner := Geometry2D.offset_polygon(plot["polygon"], -0.9, Geometry2D.JOIN_MITER)
+	if inner.is_empty():
+		return
+	site.paint(inner[0], ASPHALT, 0.05)
+	var drive: float = front["width"] * 0.5
+	var entry := _quad(front, drive - DRIVE * 0.5, drive + DRIVE * 0.5, -front["gap"] + 0.05, 1.2)
+	site.paint(entry, ASPHALT, 0.1)
+	site.block(entry)
+	var margin := 1.3
+	var spaces := 0
+	for stall in stalls(front["width"] - margin * 2.0, front["depth"] - margin * 2.0, drive - margin, DRIVE * 0.5):
+		var x := stall.x + margin
+		var y := stall.y + margin
+		var bay := _quad(front, x - STALL.x * 0.5, x + STALL.x * 0.5, y - STALL.y * 0.5, y + STALL.y * 0.5)
+		if not Geometry2D.clip_polygons(bay, inner[0]).is_empty():
+			continue
+		spaces += 1
+		for edge: float in [-0.5, 0.5]:
+			site.paint(_quad(front, x + edge * STALL.x - 0.05, x + edge * STALL.x + 0.05, y - STALL.y * 0.5, y + STALL.y * 0.5), PAINT, 0.08)
+		if rng.randf() < 0.55:
+			site.put(Streets.CARS[rng.randi_range(0, 4)], _at(front, x, y), front["in"] * stall.z * (1.0 if rng.randf() < 0.7 else -1.0), Vector3.ONE, 0.0, 0.06)
+	plot["spaces"] = spaces
+	site.put(&"parking_sign", _at(front, drive + DRIVE * 0.5 + 0.6, 0.35), -front["in"], Vector3.ONE * 1.1, 0.0)
+	site.put(&"parking_kiosk", _at(front, drive - DRIVE * 0.5 - 0.7, 0.4), front["along"], Vector3.ONE, 0.0)
+	_edge(site, plot["polygon"], &"fence_chain" if zone == Region.INDUSTRIAL else &"hedge", 0.42, rng, 1.0)
+	for corner: Vector2 in [Vector2(0.08, 0.5), Vector2(0.92, 0.5)]:
+		site.put(&"street_lamp", _at(front, front["width"] * corner.x, front["depth"] * corner.y), front["along"].orthogonal(), Vector3.ONE * 1.5, 0.0)
+
+
+static func _garage(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> void:
+	var front: Dictionary = plot["front"]
+	var size := Vector2(DECK.x + RAMP, DECK.y)
+	var x0: float = (front["width"] - size.x) * 0.5
+	var y0 := 3.0
+	var outline := _quad(front, x0, x0 + size.x, y0, y0 + size.y)
+	var entry := _at(front, x0 + DECK.x * 0.5, y0)
+	var base := site.height(entry) + 0.12
+	# Lower the ground under the decks and find out how far down the walls must reach.
+	load("res://addons/foundation/city/city_planner.gd").lower_ground(site.ground.terrain, site.ground.terrain_origin, outline, base - 0.05)
+	var low := base
+	for point in outline:
+		low = minf(low, site.height(point))
+	var x_axis := Vector3(front["along"].x, 0.0, front["along"].y)
+	var z_axis := Vector3(front["in"].x, 0.0, front["in"].y)
+	var origin := _at(front, x0, y0)
+	# The axes may form a left-handed frame; the builder only uses it to map points.
+	plot["frame"] = Transform3D(Basis(x_axis, Vector3.UP, z_axis), Vector3(origin.x, base, origin.y))
+	plot["low"] = low - 0.5
+	plot["outline"] = outline
+	var spaces := 0
+	var cars: Array[Dictionary] = []
+	for level in range(int(plot["levels"])):
+		for side: float in [0.0, 1.0]:
+			for index in int((DECK.y - 1.0) / STALL.x):
+				var z := 0.8 + (float(index) + 0.5) * STALL.x
+				var x := STALL.y * 0.5 + 0.1 if side == 0.0 else DECK.x - STALL.y * 0.5 - 0.1
+				# The ramp starts and lands beside the far row, which has to stay open there.
+				if side == 1.0 and (z < RAMP_FROM + 0.2 or z > RAMP_TO - 1.0):
+					continue
+				spaces += 1
+				if rng.randf() < 0.5 - 0.08 * float(level):
+					var nose: Vector2 = front["along"] * (1.0 if side == 1.0 else -1.0) * (1.0 if rng.randf() < 0.75 else -1.0)
+					var at := _at(front, x0 + x, y0 + z)
+					var asset: StringName = Streets.CARS[rng.randi_range(0, 4)]
+					cars.append({"asset": asset, "transform": Transform3D(Basis(Vector3.UP, atan2(nose.x, nose.y)), Vector3(at.x, base + float(level) * STOREY, at.y)), "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": StringName("garage_%d" % cars.size())})
+	plot["cars"] = cars
+	plot["spaces"] = spaces
+	var drive := _quad(front, x0 + DECK.x * 0.5 - 3.0, x0 + DECK.x * 0.5 + 3.0, -front["gap"] + 0.05, y0 + 0.1)
+	site.paint(drive, ASPHALT, 0.11)
+	site.block(drive)
+	site.block(outline)
+	site.put(&"parking_sign", _at(front, x0 + DECK.x * 0.5 + 3.7, 1.0), -front["in"], Vector3.ONE * 1.1, 0.0)
+	site.put(&"parking_gate", _at(front, x0 + DECK.x * 0.5 + 1.4, 1.9), -front["in"], Vector3(0.8, 1.0, 1.0), -0.3, 0.1, 0)
+	for x: float in [1.2, front["width"] - 1.2]:
+		site.put(&"shrub_ball", _at(front, x, 1.4), front["in"])
+
+
+# --- Parks
+
+static func _park(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumberGenerator) -> void:
+	var front: Dictionary = plot["front"]
+	var w: float = front["width"]
+	var d: float = front["depth"]
+	var polygon: PackedVector2Array = plot["polygon"]
+	plot["name"] = ["Memorial Gardens", "Fountain Square", "Lime Tree Park", "Jubilee Gardens", "Rose Garden", "Orchard Green"][rng.randi_range(0, 5)]
+	site.city.surfaces.append([Geometry2D.offset_polygon(polygon, 1.0)[0], Surface.GRASS])
+	var gravel := Color(0.72, 0.65, 0.52)
+	var middle := _at(front, w * 0.5, d * 0.5)
+	for strip: PackedVector2Array in [_quad(front, w * 0.5 - 1.1, w * 0.5 + 1.1, -front["gap"] + 0.9, d - 1.5), _quad(front, 1.5, w - 1.5, d * 0.5 - 0.9, d * 0.5 + 0.9)]:
+		site.paint(Geometry2D.intersect_polygons(strip, Geometry2D.offset_polygon(polygon, 1.0)[0])[0], gravel, 0.05)
+	var circle := PackedVector2Array()
+	for step in 16:
+		circle.append(middle + Vector2.from_angle(TAU * float(step) / 16.0) * minf(w, d) * 0.21)
+	site.paint(circle, gravel, 0.06)
+	var play := zone == Region.RESIDENTIAL
+	site.put([&"statue", &"fountain", &"obelisk"][rng.randi_range(0, 2)] if not play else &"statue", middle, -front["in"], Vector3.ONE * (1.2 if not play else 0.9), 0.6)
+	for step in 4:
+		var out := Vector2.from_angle(TAU * (float(step) + 0.5) / 4.0).rotated(front["along"].angle())
+		site.put(&"street_bench", middle + out * minf(w, d) * 0.2, -out, Vector3.ONE, 0.2)
+	site.put(&"street_bin", _at(front, w * 0.5 + 1.8, 2.0), -front["in"])
+	for x: float in [w * 0.5 - 1.7, w * 0.5 + 1.7]:
+		site.put(&"street_lamp", _at(front, x, d * 0.27), Vector2(-front["in"].y, front["in"].x), Vector3.ONE * 1.1)
+	# Keep the paths clear for what follows.
+	site.block(_quad(front, w * 0.5 - 1.1, w * 0.5 + 1.1, 0.0, d))
+	site.block(_quad(front, 0.0, w, d * 0.5 - 0.9, d * 0.5 + 0.9))
+	if play:
+		var rides: Array[StringName] = [&"play_swing", &"play_slide", &"play_climber", &"play_seesaw"]
+		for index in 4:
+			var spot := Vector2(w * (0.17 if index % 2 == 0 else 0.34), d * (0.66 if index < 2 else 0.86))
+			site.put(rides[index], _at(front, spot.x, spot.y), -front["in"], Vector3.ONE, 0.7)
+	for index in 2:
+		site.put(&"street_picnic", _at(front, w * (0.7 + 0.16 * float(index)), d * 0.75), front["along"], Vector3.ONE, 0.6)
+		site.put(&"flower_bed", _at(front, w * (0.24 + 0.52 * float(index)), d * 0.5 - 1.8), front["in"], Vector3.ONE, 0.1)
+	for attempt in 26:
+		var at := _at(front, rng.randf_range(1.8, w - 1.8), rng.randf_range(1.8, d - 1.8))
+		if Geometry2D.is_point_in_polygon(at, polygon):
+			site.put([&"tree_round", &"tree_layered", &"tree_columnar", &"shrub_flowering", &"shrub_ball"][rng.randi_range(0, 4)], at, front["in"], Vector3.ONE * rng.randf_range(1.2, 1.7), 0.5)
+	_edge(site, polygon, &"fence_iron" if zone != Region.RESIDENTIAL else &"hedge", 0.45, rng, 1.0)
+
+
+# --- Yards
+
+## Lines the inside of a plot with fence or hedge pieces; doors, drives and paths leave gaps.
+static func _edge(site: Site, polygon: PackedVector2Array, asset: StringName, inset: float, rng: RandomNumberGenerator, share: float, only := Callable()) -> void:
+	var line := Geometry2D.offset_polygon(polygon, -inset, Geometry2D.JOIN_MITER)
+	if line.is_empty():
+		return
+	var wide: float = Kit.SIZES[asset].x
+	for index in range(line[0].size()):
+		var a: Vector2 = line[0][index]
+		var b: Vector2 = line[0][(index + 1) % line[0].size()]
+		var along := (b - a).normalized()
+		var count := int((a.distance_to(b) - 0.3) / wide)
+		if count < 1 or rng.randf() > share or (only.is_valid() and not only.call(a, b)):
+			continue
+		var stretch := (a.distance_to(b) - 0.2) / (float(count) * wide)
+		for step in count:
+			site.put(asset, a + along * (0.1 + (float(step) + 0.5) * wide * stretch), along.orthogonal(), Vector3(stretch, 1.0, 1.0), -0.02)
+
+
+static func _scatter(site: Site, polygon: PackedVector2Array, assets: Array, tries: int, scale: Vector2, room: float, rng: RandomNumberGenerator, facing := Vector2.ZERO) -> void:
+	var bounds := FoundationBlockRecord._bounds_for_boundary(polygon)
+	for attempt in tries:
+		var at := bounds.position + Vector2(rng.randf(), rng.randf()) * bounds.size
+		if Geometry2D.is_point_in_polygon(at, polygon):
+			site.put(assets[rng.randi_range(0, assets.size() - 1)], at, Vector2.from_angle(rng.randf() * TAU) if facing == Vector2.ZERO else facing, Vector3.ONE * rng.randf_range(scale.x, scale.y), room)
+
+
+static func _garden(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var inward: Vector2 = front["in"]
+	var span := _span(item.building.footprint, front)
+	var line: float = span.z
+	# Planting under the front windows.
+	var x := span.x + 0.9
+	var bushes: StringName = [&"shrub_flowering", &"shrub_ball", &"shrub_loose"][rng.randi_range(0, 2)]
+	if item.kind == Layout.HOUSE or rng.randf() < 0.5:
+		while x < span.y - 0.6:
+			site.put(bushes, _at(front, x, line - 0.95), -inward, Vector3.ONE * rng.randf_range(0.85, 1.1), 0.05)
+			x += 1.7
+	var fronts: Array = {&"victorian": [&"fence_iron", &"hedge"], &"interwar": [&"hedge", &"fence_picket"], &"midcentury": [&"fence_picket"], &"late": [&"hedge"]}.get(item.look.era, [&"hedge"])
+	var middle: Vector2 = _at(front, front["width"] * 0.5, front["depth"] * 0.5)
+	if rng.randf() < 0.55:
+		_edge(site, boundary, fronts[rng.randi_range(0, fronts.size() - 1)], 0.4, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(inward) < 1.0 and absf((b - a).normalized().dot(inward)) < 0.3)
+	# Neighbours share a fence: each plot builds only the ones on two of its sides.
+	if rng.randf() < 0.7:
+		_edge(site, boundary, &"fence_board", 0.12, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return _own_side(a, b, middle) and ((a + b) * 0.5 - front["a"]).dot(inward) > minf(line, front["depth"] * 0.3))
+	_scatter(site, boundary, [&"tree_round", &"tree_layered", &"tree_columnar", &"tree_conifer"], 3, Vector2(1.1, 1.8), 0.6, rng)
+	_scatter(site, boundary, [&"shrub_loose", &"shrub_flowering", &"flower_bed", &"shrub_ball", &"boulder"], 3, Vector2(0.8, 1.1), 0.2, rng)
+	if rng.randf() < 0.18:
+		_scatter(site, boundary, [&"play_swing", &"play_slide", &"street_picnic"], 2, Vector2.ONE, 0.5, rng)
+
+
+## True for the sides of a plot whose shared fence this plot builds, rather than its neighbour.
+static func _own_side(a: Vector2, b: Vector2, middle: Vector2) -> bool:
+	var side := (b - a).normalized().orthogonal()
+	if side.dot((a + b) * 0.5 - middle) < 0.0:
+		side = -side
+	return side.dot(Vector2(1.0, 0.31)) > 0.0
+
+
+static func _civic(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var inward: Vector2 = front["in"]
+	var span := _span(item.building.footprint, front)
+	var door: float = (item.door_start - front["a"]).dot(front["along"]) if item.door_start.is_finite() else (span.x + span.y) * 0.5
+	site.put(&"flagpole", _at(front, door + 3.4, span.z * 0.45), -inward, Vector3.ONE * 2.0, 0.2)
+	for side: float in [-1.0, 1.0]:
+		site.put([&"statue", &"obelisk", &"fountain"][rng.randi_range(0, 2)] if rng.randf() < 0.35 else &"flower_bed", _at(front, door + side * 6.2, span.z * 0.45), -inward, Vector3.ONE, 0.3)
+		site.put(&"street_bench", _at(front, door + side * 2.6, span.z * 0.7), front["along"] * -side, Vector3.ONE, 0.2)
+	var x := span.x + 1.1
+	while x < span.y - 1.0:
+		site.put(&"hedge", _at(front, x, span.z - 0.75), -inward, Vector3(0.95, 0.75, 0.9), 0.0)
+		x += 2.15
+	_edge(site, boundary, &"fence_iron", 0.4, rng, 0.6 if item.look.era in [&"victorian", &"interwar"] else 0.0)
+	_scatter(site, boundary, [&"tree_columnar", &"tree_round"], 6, Vector2(1.4, 1.9), 0.5, rng)
+
+
+static func _yard(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var middle := _at(front, front["width"] * 0.5, front["depth"] * 0.5)
+	_edge(site, boundary, &"fence_chain", 0.3, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(front["in"]) < 1.0 or _own_side(a, b, middle))
+	var inner := Geometry2D.offset_polygon(boundary, -1.0)
+	if inner.is_empty():
+		return
+	_scatter(site, inner[0], [&"container", &"container", &"site_office"], 6, Vector2(1.2, 1.2), 0.4, rng, front["in"] if rng.randf() < 0.5 else front["along"])
+	_scatter(site, inner[0], [&"yard_pallets", &"yard_drums", &"yard_crates", &"yard_reel", &"dumpster"], 9, Vector2(1.0, 1.25), 0.3, rng)
+	for index in 3:
+		site.put(Streets.CARS[rng.randi_range(2, 4)], _at(front, rng.randf_range(4.0, front["width"] - 4.0), 3.6), front["in"], Vector3.ONE, 0.4)
+
+
+## Plots nobody has built on: storage in industry, a paved corner downtown, trees elsewhere.
+static func _vacant(site: Site, boundary: PackedVector2Array, zone: StringName, rng: RandomNumberGenerator) -> void:
+	match zone:
+		Region.INDUSTRIAL:
+			_edge(site, boundary, &"fence_chain", 0.3, rng, 1.0)
+			_scatter(site, boundary, [&"container", &"yard_reel", &"yard_pallets", &"yard_crates", &"yard_drums"], 16, Vector2(1.1, 1.2), 0.5, rng, (boundary[1] - boundary[0]).normalized())
+		Region.COMMERCIAL:
+			_scatter(site, boundary, [&"street_bench", &"tree_grate", &"street_planter"], 8, Vector2(1.0, 1.2), 0.8, rng, (boundary[1] - boundary[0]).normalized())
+		_:
+			_scatter(site, boundary, [&"tree_round", &"tree_layered", &"tree_conifer", &"shrub_loose", &"boulder"], 9, Vector2(1.1, 1.8), 0.6, rng)
+
+
+## Behind downtown buildings: bins, crates and switchgear.
+static func _back_lane(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var inner := Geometry2D.offset_polygon(boundary, -0.3)
+	if not inner.is_empty():
+		_scatter(site, inner[0], [&"dumpster", &"yard_crates", &"utility_box", &"yard_pallets"], 6, Vector2(0.9, 1.0), 0.1, rng, front["in"])

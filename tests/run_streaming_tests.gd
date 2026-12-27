@@ -1,0 +1,300 @@
+extends SceneTree
+
+## Streamed-city acceptance. Without arguments everything runs; "-- --only=streets" or "--only=stream"
+## runs one half. Needs an imported project (run Godot once with --import).
+
+const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const Planner = preload("res://addons/foundation/city/city_planner.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Tile = preload("res://addons/foundation/city/city_tile.gd")
+const Streets = preload("res://addons/foundation/city/city_streets.gd")
+const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
+const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
+const CityTests = preload("res://tests/run_city_tests.gd")
+
+var _failures := PackedStringArray()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var only := ""
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--only="):
+			only = argument.trim_prefix("--only=")
+	if only != "stream":
+		_test_region()
+		_test_tiles()
+	if only != "streets":
+		await _test_streaming()
+	if _failures.is_empty():
+		print("Foundation streaming assertions: PASS")
+		quit(0)
+	else:
+		for failure in _failures:
+			push_error("FAIL: " + failure)
+		quit(1)
+
+
+func _check(condition: bool, message: String) -> void:
+	print(("PASS: " if condition else "FAIL: ") + message)
+	if not condition:
+		_failures.append(message)
+
+
+# --- Districts, borders and tile seams
+
+func _test_region() -> void:
+	var zones_ok := true
+	var borders: Dictionary = {}
+	for seed in range(40):
+		var region := Region.new(seed, 3)
+		var zones: Dictionary = {}
+		borders[region.border] = true
+		for tile in region.city_tiles():
+			zones[region.zone(tile)] = true
+			zones_ok = zones_ok and region.zone(tile) != Region.WILD
+		zones_ok = zones_ok and zones.size() == 4 and region.zone(Vector2i(9, 0)) == Region.WILD
+	_check(zones_ok, "40 cities each have commercial, administrative, residential and industrial districts and end")
+	_check(borders.size() == 3, "mountains, cliffs and forest all occur as borders")
+	_check(Region.new(5, 0).zone(Vector2i(400, -300)) != Region.WILD, "a city of radius 0 never ends")
+
+
+## One tile of every district, and its neighbours for the seams.
+func _test_tiles() -> void:
+	var region := Region.new(1337, 3)
+	var wanted: Array[StringName] = [Region.COMMERCIAL, Region.ADMINISTRATIVE, Region.RESIDENTIAL, Region.INDUSTRIAL]
+	var looks: Dictionary = {}
+	var kinds: Dictionary = {}
+	for tile in region.city_tiles():
+		var zone := region.zone(tile)
+		if not zone in wanted:
+			continue
+		wanted.erase(zone)
+		var result := Tile.generate(region, tile)
+		var plan := Planner.survey(result)
+		_check(plan.fingerprint() == Planner.survey(Tile.generate(region, tile)).fingerprint(), "%s: the same tile comes back the same" % zone)
+		var problems := CityTests.street_problems(result, plan)
+		_check(problems.is_empty(), "%s: %d outdoor pieces stand clear of roads, buildings, entrances and each other %s" % [zone, plan.street.size(), problems.slice(0, 5)])
+		_check_wires(result, plan, zone)
+		_check_stops(result, plan, zone)
+		_check_names(result, plan, zone)
+		_check_seams(region, tile, result, zone)
+		for item in plan.buildings:
+			looks.get_or_add(zone, {})[[item.look.wall, item.look.era]] = true
+		for plot in plan.plots:
+			kinds[plot["kind"]] = true
+			if plot["kind"] != Grounds.PARK:
+				_check(plot["spaces"] >= 6, "%s: a %s holds %d cars" % [zone, plot["kind"], plot["spaces"]])
+	var walls: Dictionary = {}
+	for zone: StringName in looks:
+		walls[zone] = looks[zone].keys().map(func(key: Array) -> String: return key[0])
+		var eras: Dictionary = {}
+		for key: Array in looks[zone]:
+			eras[key[1]] = true
+		_check(eras.size() >= 3, "%s buildings come from %d different ages" % [zone, eras.size()])
+	_check(walls[Region.INDUSTRIAL].has("metal") and not walls[Region.ADMINISTRATIVE].has("metal") and walls[Region.RESIDENTIAL].has("siding") and not walls[Region.COMMERCIAL].has("siding"), "districts build with different materials")
+	_check(kinds.size() == 3, "the city has car parks, parking garages and parks")
+
+
+## Wires stay over the street's own strip and every stretch with wires has a pole at both corners.
+func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var poles: Array[Vector2] = []
+	for piece in plan.street:
+		if String(piece["asset"]).begins_with("power_"):
+			poles.append(Vector2(piece["transform"].origin.x, piece["transform"].origin.z))
+	var powered := zone in [Region.RESIDENTIAL, Region.INDUSTRIAL]
+	_check((poles.size() >= 8) == powered and plan.wires.is_empty() != powered, "%s: %s" % [zone, "%d utility poles carry wires" % poles.size() if powered else "power lines run underground"])
+	var parcels: Array[FoundationParcelRecord] = []
+	parcels.assign(result.world.get_parcels())
+	var over := 0
+	var astray := 0
+	for index in range(0, plan.wires.size(), 2):
+		var middle := (plan.wires[index] + plan.wires[index + 1]) * 0.5
+		var at := Vector2(middle.x, middle.z)
+		astray += int(Streets.street_at(plan.lines, at, 5.5).is_empty() and result.rect.has_point(at))
+		for parcel in parcels:
+			if parcel.world_bounds.has_point(at) and Geometry2D.is_point_in_polygon(at, parcel.boundary):
+				over += 1
+	_check(over == 0 and astray == 0, "%s: no wire crosses a plot (%d over plots, %d away from the street)" % [zone, over, astray])
+	if not powered:
+		return
+	var corners := 0
+	var with_pole := 0
+	for index in plan.lines.size():
+		if Streets._power_side(result, plan.lines[index]) == Vector2.ZERO:
+			continue
+		var a: Vector2 = plan.lines[index]["a"]
+		var along: Vector2 = (plan.lines[index]["b"] - a).normalized()
+		for stretch in Streets._stretches(plan.lines[index], Streets._junctions(plan.lines, index)):
+			for t: float in [stretch["from"], stretch["to"]]:
+				corners += 1
+				with_pole += int(poles.any(func(pole: Vector2) -> bool: return pole.distance_to(a + along * t) < 8.0))
+	_check(with_pole >= corners * 0.95, "%s: %d of %d street corners on the power line have a pole" % [zone, with_pole, corners])
+
+
+func _check_stops(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var ok := true
+	var stops: Array[Vector2] = []
+	var streets: Dictionary = {}
+	for piece in plan.street:
+		if piece["asset"] == &"bus_stop":
+			var at := Vector2(piece["transform"].origin.x, piece["transform"].origin.z)
+			var line := Streets.street_at(plan.lines, at, 6.0)
+			ok = ok and not line.is_empty() and String(line["name"]).ends_with("Avenue")
+			stops.append(at)
+			streets[line.get("name", "")] = streets.get(line.get("name", ""), 0) + 1
+	_check(ok and stops.size() <= 4 and streets.values().all(func(count: int) -> bool: return count <= 2), "%s: %d bus stops, only on avenues, one per direction" % [zone, stops.size()])
+
+
+## The name on the HUD against an independent nearest-line search.
+func _check_names(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var wrong := 0
+	var named := 0
+	for sample in 400:
+		var at := result.rect.position + Vector2(rng.randf(), rng.randf()) * result.rect.size
+		var best := INF
+		var name := ""
+		for line in plan.lines:
+			for step in 201:
+				var distance: float = at.distance_to(line["a"].lerp(line["b"], float(step) / 200.0))
+				if distance < best:
+					best = distance
+					name = line["name"]
+		var found := plan.street_at(at, 45.0)
+		if best < 40.0:
+			named += 1
+			wrong += int(found.is_empty() or (found["name"] != name and absf(found["distance"] - best) > 0.8))
+	var unique: Dictionary = {}
+	for line in plan.lines:
+		unique[line["name"]] = true
+	_check(wrong == 0 and named > 300 and unique.size() == plan.lines.size(), "%s: the street name is right at %d sampled points, %d streets have their own name" % [zone, named, unique.size()])
+
+
+func _check_seams(region: Region, tile: Vector2i, result: Gen.AreaResult, zone: StringName) -> void:
+	var worst := 0.0
+	var roads := true
+	for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+		var other := Tile.generate(region, tile + step)
+		var from := Vector2(result.rect.end.x, result.rect.position.y) if step == Vector2i.RIGHT else Vector2(result.rect.position.x, result.rect.end.y)
+		for index in range(0, 257, 4):
+			var at := from + Vector2(step.y, step.x) * float(index)
+			worst = maxf(worst, absf(Gen.terrain_height(result, at) - Gen.terrain_height(other, at)))
+		# The avenue on the seam is the same street with the same name seen from both sides.
+		var mine := Streets.street_at(region.streets(tile), from + Vector2(step.y, step.x) * 128.0, 1.0)
+		var theirs := Streets.street_at(region.streets(tile + step), from + Vector2(step.y, step.x) * 128.0, 1.0)
+		roads = roads and not mine.is_empty() and mine["name"] == theirs.get("name")
+	_check(worst < 0.001 and roads, "%s: ground and avenues meet the next tile without a step (%.3f m)" % [zone, worst])
+
+
+# --- Runtime
+
+func _settle(demo: Node, at: Vector2, limit := 60000) -> bool:
+	var start := Time.get_ticks_msec()
+	while not demo.streamer.is_ready_at(at) or demo._busy:
+		if Time.get_ticks_msec() - start > limit:
+			return false
+		await process_frame
+	return true
+
+
+## Everything about a tile that does not depend on which rooms are furnished at the moment.
+func _shape(plan: Planner.CityPlan) -> String:
+	var parts := [plan.street, plan.paint, plan.wires]
+	for item in plan.buildings:
+		parts.append([item.building.footprint, item.look.title, item.look.parts, item.windows.values()])
+		for level in item.levels:
+			for room in level.rooms:
+				parts.append([room.theme, room.room.boundary])
+	return var_to_str(parts).sha256_text()
+
+
+func _nodes(node: Node) -> int:
+	return node.find_children("*", "", true, false).size()
+
+
+func _test_streaming() -> void:
+	var demo: Node3D = (load("res://demo/city_demo.tscn") as PackedScene).instantiate()
+	demo.set("city_radius", 1)
+	root.add_child(demo)
+	var player: CharacterBody3D = demo.get_node("Player")
+	var home := Vector2(128.0, 128.0)
+	_check(await _settle(demo, home), "the demo starts in a streamed city")
+	var streamer: Streamer = demo.get("streamer")
+	_check(player.is_inside_tree() and not String(demo.get("_street").text).is_empty(), "the HUD shows a street")
+	_check(streamer.plan_at(home).enterable().size() > 0, "the first tile has buildings to enter")
+	var first := _shape(streamer.plan_at(home))
+
+	# Cross the city at sprint speed, waiting like the demo does wherever the city is not there yet.
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	var missing := 0
+	var travelled := 0
+	var space := demo.get_world_3d().direct_space_state
+	var waited := 0.0
+	var x := 128.0
+	while x < 500.0:
+		x += 10.8 / 20.0
+		streamer.focus = Vector3(x, 0.0, 128.0)
+		while not streamer.has_ground(Vector2(x, 131.0)) and waited < 60.0:
+			await create_timer(0.05).timeout
+			waited += 0.05
+		player.global_position = Vector3(x, streamer.height_at(Vector2(x, 128.0)) + 1.0, 128.0)
+		await create_timer(0.05).timeout
+		travelled += 1
+		if travelled % 20 == 0:
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(x, 300.0, 131.0), Vector3(x, -100.0, 131.0))
+			ray.exclude = [player.get_rid()]
+			missing += int(space.intersect_ray(ray).is_empty())
+	_check(missing == 0, "a sprinting player always has solid ground underneath")
+	# Zero on an idle computer; a busy one may be slower than a sprinter, but not by this much.
+	_check(waited < 15.0, "the city keeps up with a sprinting player (%.1f s of waiting)" % waited)
+
+	# There and back: old tiles go away, the first tile returns unchanged.
+	var region := streamer.region
+	var far := Region.tile_rect(Vector2i(-1, -1)).get_center()
+	var counts: Array[int] = []
+	for round in 2:
+		for at: Vector2 in [far, home]:
+			demo.call("travel", at)
+			await _settle(demo, at)
+		for frame in 400:
+			await process_frame
+		counts.append(_nodes(streamer))
+	_check(_shape(streamer.plan_at(home)) == first, "returning to a tile shows the same tile")
+	_check(absi(counts[1] - counts[0]) < counts[0] * 0.35, "nothing piles up after travelling to and fro (%d, then %d nodes)" % [counts[0], counts[1]])
+
+	# The way out of the city is closed on foot.
+	Engine.physics_ticks_per_second = 240
+	Engine.time_scale = 4.0
+	var edge := Vector2(Region.tile_rect(Vector2i(1, 0)).end.x + 3.0, 100.0)
+	demo.call("travel", Region.tile_rect(Vector2i(1, 0)).get_center())
+	await _settle(demo, Region.tile_rect(Vector2i(1, 0)).get_center())
+	var wild := Region.tile_at(edge)
+	var wait := Time.get_ticks_msec()
+	while (not streamer.tiles.has(wild) or streamer.tiles[wild].near == null) and Time.get_ticks_msec() - wait < 30000:
+		await process_frame
+	demo.call("_put_player", edge, edge + Vector2.RIGHT)
+	Input.action_press("ui_up")
+	_key(KEY_W, true)
+	for tick in range(1500):
+		await physics_frame
+	_key(KEY_W, false)
+	Input.action_release("ui_up")
+	var reached := region.beyond(Vector2(player.global_position.x, player.global_position.z))
+	_check(reached > 3.5 and reached < Region.WALL + 0.5 and player.is_on_floor(), "the %s stop the player %.1f m past the last street" % [region.border, reached])
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 60
+	demo.free()
+
+
+func _key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()

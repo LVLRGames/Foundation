@@ -1,0 +1,146 @@
+extends RefCounted
+
+## Ground outside the detailed tiles: the coarse ground under the skyline, and the scenery that
+## closes the city in. The outermost road is followed by a strip of grass and then a slope too steep
+## to climb, or a wall of trees; an invisible wall just behind the foot of it stops everyone.
+
+const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const AreaBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
+const Builder = preload("res://addons/foundation/city/city_builder.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+
+const STEP := 16.0
+const SKIRT := 5.0
+const WALL_HEIGHT := 260.0
+
+
+# --- Coarse ground of one tile, with its streets, seen from far away.
+
+static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Assets) -> MeshInstance3D:
+	var rect := Region.tile_rect(tile)
+	var count := int(Region.TILE / STEP)
+	var zone := region.zone(tile)
+	var surface := Builder.Surface.new()
+	var heights := PackedFloat32Array()
+	for y in range(count + 1):
+		for x in range(count + 1):
+			heights.append(region.height_at(rect.position + Vector2(x, y) * STEP) - 0.15)
+	var color: Color = {Region.COMMERCIAL: Color("a7a7a2"), Region.INDUSTRIAL: Color("77756e"), Region.WILD: Color("5f8a3e")}.get(zone, Color("6f9b45"))
+	for y in range(count):
+		for x in range(count):
+			var p: Array[Vector3] = []
+			for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				var at := rect.position + Vector2(Vector2i(x, y) + corner) * STEP
+				p.append(Vector3(at.x, heights[(y + corner.y) * (count + 1) + x + corner.x], at.y))
+			for triangle: Array in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
+				var normal: Vector3 = (triangle[2] - triangle[0]).cross(triangle[1] - triangle[0]).normalized()
+				surface.triangle(triangle[0], triangle[1], triangle[2], normal, _wild_color(region, triangle[0], normal) if zone == Region.WILD else color)
+	# Skirts hide the step to neighbours with finer ground.
+	for side in 4:
+		for index in range(count):
+			var ends: Array[Vector3] = []
+			for k in 2:
+				var i := index + k
+				var cell: Vector2i = [Vector2i(i, 0), Vector2i(count, i), Vector2i(i, count), Vector2i(0, i)][side]
+				var at := rect.position + Vector2(cell) * STEP
+				ends.append(Vector3(at.x, heights[cell.y * (count + 1) + cell.x], at.y))
+			var out: Vector3 = [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT][side]
+			surface.quad(ends[0], ends[1], ends[1] + Vector3.DOWN * SKIRT, ends[0] + Vector3.DOWN * SKIRT, out, color.darkened(0.2))
+	for street in region.streets(tile):
+		var a: Vector2 = street["a"].clamp(rect.position, rect.end)
+		var b: Vector2 = street["b"].clamp(rect.position, rect.end)
+		var length := a.distance_to(b)
+		var side := (b - a).normalized().orthogonal() * 4.0
+		var steps := maxi(1, int(length / STEP))
+		for index in range(steps):
+			var p := a.lerp(b, float(index) / float(steps))
+			var q := a.lerp(b, float(index + 1) / float(steps))
+			var hp := region.height_at(p) + 0.12
+			var hq := region.height_at(q) + 0.12
+			surface.quad(Vector3(p.x - side.x, hp, p.y - side.y), Vector3(q.x - side.x, hq, q.y - side.y), Vector3(q.x + side.x, hq, q.y + side.y), Vector3(p.x + side.x, hp, p.y + side.y), Vector3.UP, Color(0.18, 0.18, 0.2))
+	if zone == Region.WILD:
+		# Distant trees are plain cones.
+		for spot in _spots(region, tile, 220 if region.border == Region.FOREST else 90):
+			var ground := region.height_at(spot)
+			var high := 7.0 + fposmod(spot.x * 3.7 + spot.y, 5.0)
+			var tone := Color("3c6b3a").darkened(fposmod(spot.x + spot.y * 1.7, 0.25))
+			for k in 4:
+				var u := Vector2.from_angle(TAU * float(k) / 4.0) * 2.7
+				var v := Vector2.from_angle(TAU * float(k + 1) / 4.0) * 2.7
+				var out := (u + v).normalized()
+				surface.triangle(Vector3(spot.x + u.x, ground + 0.5, spot.y + u.y), Vector3(spot.x + v.x, ground + 0.5, spot.y + v.y), Vector3(spot.x, ground + high, spot.y), Vector3(out.x, 0.4, out.y).normalized(), tone)
+	var mesh := ArrayMesh.new()
+	surface.add_to(mesh, assets.ground)
+	var instance := MeshInstance3D.new()
+	instance.name = "Ground"
+	instance.mesh = mesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
+
+
+static func _wild_color(region: Region, at: Vector3, normal: Vector3) -> Color:
+	if at.y > 95.0 and normal.y > 0.55:
+		return Color("e3e7e8")
+	return Color("70757a").lightened(fposmod(at.x * 0.13 + at.z * 0.07, 0.12)) if normal.y < 0.8 else Color("5f8a3e")
+
+
+## Tree positions of a wild tile, denser towards the city, never on its last strip of grass.
+static func _spots(region: Region, tile: Vector2i, count: int) -> PackedVector2Array:
+	var rng := region.rng_for("city_wild:%d:%d" % [tile.x, tile.y])
+	var rect := Region.tile_rect(tile)
+	var spots := PackedVector2Array()
+	for index in count:
+		var at := rect.position + Vector2(rng.randf(), rng.randf()) * rect.size
+		if region.beyond(at) > Region.FOOT + 1.5:
+			spots.append(at)
+	return spots
+
+
+# --- A wild tile close by
+
+static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Wild"
+	Builder.build_terrain(result, root, assets)
+	AreaBuilder._build_roads(result, root, result.rect)
+	var tile := Region.tile_at(result.rect.get_center())
+	var context := Builder.Context.new(result, assets)
+	var forest := region.border == Region.FOREST
+	var trees: Array[StringName] = [&"tree_conifer", &"tree_conifer", &"tree_round", &"tree_layered"]
+	if region.border != Region.FOREST:
+		trees = [&"tree_conifer", &"tree_conifer", &"tree_conifer", &"boulder_group"]
+	var rng := region.rng_for("city_wild_near:%d:%d" % [tile.x, tile.y])
+	for spot in _spots(region, tile, 1300 if forest else 420):
+		var high := Gen.terrain_height(result, spot)
+		var slope := absf(Gen.terrain_height(result, spot + Vector2(1.0, 0.0)) - high) + absf(Gen.terrain_height(result, spot + Vector2(0.0, 1.0)) - high)
+		if slope < 1.7:
+			_plant(context, trees[rng.randi_range(0, 3)], spot, high, rng, 1.9)
+	# A hedge of trunks and rocks along the edge, so the way out looks as closed as it is.
+	var body := StaticBody3D.new()
+	body.name = "Boundary"
+	root.add_child(body)
+	for side in 4:
+		var toward: Vector2i = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][side]
+		if not region.is_city(tile + toward):
+			continue
+		var out := -Vector2(toward)
+		var along := out.orthogonal()
+		var edge := result.rect.get_center() + Vector2(toward) * Region.TILE * 0.5
+		_wall(body, edge + out * Region.WALL, along, Region.TILE + Region.WALL * 2.0)
+		var at := -Region.TILE * 0.5 + 1.0
+		while at < Region.TILE * 0.5:
+			var spot := edge + along * at + out * rng.randf_range(Region.FOOT + 0.5, Region.WALL - 0.5)
+			if region.beyond(spot) >= Region.FOOT and result.rect.has_point(spot):
+				_plant(context, [&"boulder_group", &"boulder", &"shrub_loose", &"tree_conifer"][rng.randi_range(0, 3)] if not forest else [&"tree_conifer", &"tree_round", &"shrub_loose", &"tree_layered"][rng.randi_range(0, 3)], spot, Gen.terrain_height(result, spot), rng, 1.5)
+			at += rng.randf_range(1.6, 3.2) if forest else rng.randf_range(3.0, 7.0)
+	Builder._build_instances(context, root, true)
+	return root
+
+
+static func _plant(context: Builder.Context, asset: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:
+	context.place(asset, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(at.x, ground - 0.15, at.y)), Vector3.ONE * size * rng.randf_range(0.7, 1.4))
+
+
+static func _wall(body: StaticBody3D, center: Vector2, along: Vector2, length: float) -> void:
+	Builder._add_box(body, Transform3D(Basis(Vector3.UP, -along.angle()), Vector3(center.x, 0.0, center.y)), Vector3(length, WALL_HEIGHT, 1.0))

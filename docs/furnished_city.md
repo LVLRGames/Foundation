@@ -1,16 +1,23 @@
 # Furnished city
 
-`addons/foundation/city/` turns one World-to-Chair area into a city you can walk through and enter. It reads Foundation's records and never writes to them: stable IDs, serialized areas and saved states are byte-for-byte the same with or without it.
+`addons/foundation/city/` turns World-to-Chair areas into a city you can walk through and enter: one saved 256 m area, or a whole city that streams in around the player. It reads Foundation's records and never writes to them: stable IDs, serialized areas and saved states are byte-for-byte the same with or without it.
 
 | File | Responsibility |
 | --- | --- |
 | `city_planner.gd` | Node-free plan: which buildings open, levels, interior walls, furniture placement. Works on a private copy of the world. |
 | `city_layout.gd` | Node-free floor plans: what a building is, and which rooms go where on each floor. |
-| `city_streets.gd` | Node-free street furniture along the sidewalks. |
+| `city_region.gd` | The whole city as a function of its seed: districts, density, ground height, streets and their names, and what closes the city in. |
+| `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
+| `city_style.gd` | How a building looks: age, name, walls, roof, entrance, signs and rooftop. |
+| `city_grounds.gd` | Paving, gardens, yards, car parks, parking garages and parks. |
+| `city_streets.gd` | Street names, power lines, lamps, signals, signs, bus stops, parked cars and sidewalk furniture. |
+| `city_site.gd` | Keeps track of free ground, so outdoor pieces never overlap. |
+| `city_streamer.gd` | Loads and drops tiles around a moving point on worker threads. |
+| `city_border.gd` | The coarse ground of the skyline and the mountains, cliffs or forest at the edge. |
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
-| `kit/` | ArtBench glTF furniture, windows, street props and textures. |
+| `kit/` | ArtBench glTF furniture, facade parts, plants, street props, cars and textures. |
 
 ## Use it from code
 
@@ -26,6 +33,23 @@ add_child(Builder.build(area, plan))
 var here := plan.locate(player.global_position)  # {"building": ..., "level": ..., "room": ...} or {}
 ```
 
+A streamed city needs one node and a point to follow:
+
+```gdscript
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
+
+var city := Streamer.new()
+add_child(city)
+city.setup(Region.new(1337, 3))          # seed and radius in tiles; radius 0 never ends
+# every frame:
+city.focus = player.global_position
+# before moving the player somewhere new, wait for city.is_ready_at(point)
+var street := city.plan_at(point).street_at(point)   # {"name", "distance", "cross"} or {}
+```
+
+`Region.new(seed, radius, &"mountains")` picks the border; also `&"cliffs"` and `&"forest"`.
+
 The same area always gives the same plan; `plan.fingerprint()` is a hash of it. Lighting, sky and the player belong to your scene; `demo/city_demo.gd` is a complete example.
 
 ## Rules
@@ -37,21 +61,46 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - A window that an inner wall or the stairs would cross slides along the facade to a clear spot, or is left out when there is none. The saved facade records keep their own positions.
 - Stairs and elevator stand in the same spot on every floor. Buildings of three or more floors get an elevator when they are large enough.
 - The layout generator tries up to 28 seeded plans and keeps the one with the lowest penalty for awkward rooms, wasted space, long corridors and missing rooms.
-- Street props keep clear of the road, entrances, ramps, walls and each other. Lamps stand every 18 m and alternate sides.
+- Outdoor pieces keep clear of the road, entrances, ramps, walls and each other.
+- **Power lines** run above ground in residential and industrial districts only, along one side of each street, with a pole at every corner and at most 32 m between poles. Wires never cross a plot, and carry on into the next tile.
+- **Lamps** stand at corners and about every 28 m: on the side without poles, or on both sides downtown.
+- **Bus stops** are only on avenues, at most one per direction and tile, and outside the centre only on every second tile.
+- **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
+- **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
+- **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
+- **Age and purpose**: every building has a year. Its age picks walls, windows, roof and entrance within what its district builds with; its purpose adds shop signs and awnings, balconies and fire escapes, porticos, roller doors or smokestacks.
 - The floor plans exist only in this layer. The interior records saved by Phase 12 keep their own rooms; the chair building's saved chair stays where the world says it is and the plan is drawn around it.
 - Floors are convex solids. A capsule can snag on a triangle-mesh floor and stop dead.
 - The generator sets a floor from the footprint's corners, so a hill can rise through the middle of it. The builder lowers a display-only copy of the terrain under open buildings.
 
 ## Limits
 
-- Windows are opaque.
+- Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.
 - A few narrow or sharply tapered buildings have no room for stairs; only their ground floor can be entered.
 - All upper floors of a building share one floor plan, with different furniture.
 - Doorways are open: rooms and flats have no door leaves.
 - Buildings with a steep or blocked entrance stay closed.
 - Rooms are unlit art with fixed brightness, not baked or dynamic lighting.
-- Planning and building run on the main thread and take about six seconds per 256 m area.
+- `Planner.plan()` and `Builder.build()` for a single area run on the calling thread and take several seconds.
+- A streamed city takes roughly ten seconds before the first building can be entered, and uses up to four worker threads.
+- Streamed ground collides as a height map, which can differ from the visible ground by up to 12 cm on slopes.
+- A streamed city is not saved: it follows from its seed. Pinned chairs and authoring overrides belong to single areas.
+- Cars are parked scenery; nothing drives.
+
+## Streaming
+
+| Ring | Distance | Holds |
+| --- | --- | --- |
+| far | 3 tiles around the player's own | coarse ground, streets, and buildings as plain boxes |
+| near | loads within 210 m, drops beyond 330 m | everything outdoors, with collision |
+| inside | loads within 42 m, drops beyond 70 m | rooms, furniture, stairs and elevator of single buildings |
+
+Work happens on worker threads; finished nodes join the scene at most 12 per frame. Four threads are the useful maximum, because script threads share the engine's locks. The tile under the player always comes first, then the ones they are heading for. In the demo a player who outruns the loading waits instead of falling.
+
+The city ends in ground too steep to climb or a wall of trees, with an invisible wall 13 m past the last street.
 
 ## Test
 
-Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator.
+Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, and climbs its parking garage.
+
+`tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. `-- --only=streets` and `--only=stream` run one half.

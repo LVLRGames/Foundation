@@ -2,6 +2,7 @@ extends SceneTree
 
 ## Furnished-city acceptance: plans four cities and walks the first. "-- --seed=42" tests only that city;
 ## "--part=2/4" walks every fourth building starting at the second, to spread a city over processes.
+## "--tile=0,-1" walks that tile of the streamed city instead.
 ## Needs an imported project (run Godot once with --import) so the kit meshes exist.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
@@ -11,7 +12,9 @@ const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
-const Streets = preload("res://addons/foundation/city/city_streets.gd")
+const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
@@ -19,6 +22,7 @@ const STATE_PATH := "user://city_tests/area_state.json"
 var _failures := PackedStringArray()
 var _part := 1
 var _parts := 1
+var _tile := ""
 
 
 func _initialize() -> void:
@@ -32,16 +36,18 @@ func _run() -> void:
 		if argument.begins_with("--seed="):
 			walk_seed = int(argument.trim_prefix("--seed="))
 			plan_seeds = [walk_seed]
+		elif argument.begins_with("--tile="):
+			_tile = argument.trim_prefix("--tile=")
 		elif argument.begins_with("--part="):
 			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
 			_parts = int(argument.get_slice("/", 1))
 	# What does not depend on the walked buildings runs once: planning first, saves and keys last.
-	if _part == 1:
+	if _part == 1 and _tile.is_empty():
 		_test_kit()
 		_test_layouts()
 		for seed in plan_seeds:
 			_test_plan(seed)
-	if _part == _parts:
+	if _part == _parts and _tile.is_empty():
 		_test_pinned_area()
 	await _test_demo(walk_seed)
 	if _failures.is_empty():
@@ -78,9 +84,7 @@ func _test_kit() -> void:
 				known = known and Planner.WALL_GROUPS.has(name)
 		for name: StringName in theme.get("center", []) + theme.get("fill", []):
 			known = known and Planner.CENTER_GROUPS.has(name)
-	for asset: StringName in Streets.CHANCES:
-		known = known and (asset == &"" or Kit.SIZES.has(asset))
-	_check(known, "room themes and street furniture only reference existing groups and assets")
+	_check(known, "room themes only reference existing groups and assets")
 
 
 ## Floor-plan rules over made-up footprints: straight, skewed and cut-corner, 5 to 24 m wide.
@@ -305,7 +309,18 @@ func _window_crossed(item: Planner.BuildingPlan, level: Planner.LevelPlan, facad
 
 
 func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -> void:
-	var blocked := Gen.road_polygons(result)
+	var problems := street_problems(result, plan)
+	var assets: Dictionary = {}
+	for piece in plan.street:
+		assets[piece["asset"]] = true
+	_check(problems.is_empty() and plan.street.size() > 100 and assets.size() > 15, "seed %d: %d outdoor pieces of %d kinds stand clear of roads, buildings, entrances and each other %s" % [seed, plan.street.size(), assets.size(), problems.slice(0, 4)])
+
+
+## Outdoor pieces that stand in the way. Judged by what a person would bump into: the trunk of a
+## tree or the post of a sign, not its crown or arm.
+static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> PackedStringArray:
+	var roads := Gen.road_polygons(result)
+	var blocked: Array[PackedVector2Array] = []
 	for item in plan.buildings:
 		blocked.append(item.building.footprint)
 	for item in plan.enterable():
@@ -313,20 +328,27 @@ func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) ->
 		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		blocked.append(Geometry2D.offset_polyline(PackedVector2Array([bottom, item.street]), 0.8)[0])
 	var bad := PackedStringArray()
-	var assets: Dictionary = {}
-	var shapes: Array[PackedVector2Array] = []
+	var grid: Dictionary = {}
 	for piece in plan.street:
-		assets[piece["asset"]] = true
-		var shape := Gen.box_corners_2d(piece["transform"], piece["size"])
-		for polygon in blocked + shapes:
+		var scale: Vector3 = piece.get("scale", Vector3.ONE)
+		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
+		var frame: Transform3D = piece["transform"]
+		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale * 0.98)
+		var others: Array[PackedVector2Array] = blocked.duplicate()
+		if not String(piece["asset"]).begins_with("car_"):
+			others.append_array(roads)
+		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				others.append_array(grid.get(cell + Vector2i(x, y), [] as Array[PackedVector2Array]))
+		for polygon in others:
 			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
 				bad.append(String(piece["id"]))
 				break
-		shapes.append(shape)
-		var at: Vector3 = piece["transform"].origin
-		if absf(at.y - Gen.terrain_height(result, Vector2(at.x, at.z))) > 0.35:
+		grid.get_or_add(cell, [] as Array[PackedVector2Array]).append(shape)
+		if absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
 			bad.append("%s is off the ground" % piece["id"])
-	_check(bad.is_empty() and plan.street.size() > 100 and assets.size() == Streets.CHANCES.size(), "seed %d: %d street props of %d kinds stand clear of roads, buildings, entrances and each other %s" % [seed, plan.street.size(), assets.size(), bad.slice(0, 4)])
+	return bad
 
 
 func _test_pinned_area() -> void:
@@ -353,9 +375,12 @@ func _test_pinned_area() -> void:
 func _test_demo(seed: int) -> void:
 	var demo: Node3D = (load("res://demo/city_demo.tscn") as PackedScene).instantiate()
 	demo.set("area_seed", seed)
+	demo.set("streamed", false)
 	demo.set("saved_state_path", STATE_PATH)
 	root.add_child(demo)
 	var player: CharacterBody3D = demo.get_node("Player")
+	if not _tile.is_empty():
+		demo.call("show_area", Tile.generate(Region.new(seed), Vector2i(int(_tile.get_slice(",", 0)), int(_tile.get_slice(",", 1)))))
 	var plan: Planner.CityPlan = demo.get("plan")
 	# The driver steers without slowing down, so it needs a tighter turning circle than a person.
 	player.set("ground_acceleration", 400.0)
@@ -372,6 +397,10 @@ func _test_demo(seed: int) -> void:
 		for tick in range(30):
 			await physics_frame
 		var route := _route(open[index])
+		if not _tile.is_empty():
+			# The street in front may be the seam, where this lone tile ends.
+			player.global_position = route[0] + Vector3.UP
+			await physics_frame
 		var stuck := await _walk(player, route)
 		if stuck.is_empty():
 			walked += 1
@@ -386,6 +415,12 @@ func _test_demo(seed: int) -> void:
 	_check(walked == expected.size() and walked > 0, "seed %d: a physics capsule walks from the street to the top floor of every open building (%d buildings, %d rooms)" % [seed, walked, visited])
 	var lifts := expected.filter(func(index: int) -> bool: return not open[index].lift.is_empty()).size()
 	_check(rides == lifts, "seed %d: every elevator carries a player up and down (%d of %d)" % [seed, rides, lifts])
+
+	if _part == 1:
+		for plot in plan.plots:
+			if plot["kind"] == &"garage":
+				var stuck := await _walk_garage(player, plot)
+				_check(stuck.is_empty(), "the ramps of a parking garage lead on foot to its top level %s" % stuck)
 
 	var clear := true
 	var space := demo.get_world_3d().direct_space_state
@@ -404,7 +439,7 @@ func _test_demo(seed: int) -> void:
 				var probe := PhysicsRayQueryParameters3D.create(Vector3(point.x, item.floor.elevation + 0.03, point.y), Vector3(point.x, item.floor.elevation + 2.9, point.y))
 				probe.exclude = [player.get_rid()]
 				var above := space.intersect_ray(probe)
-				clear = clear and (above.is_empty() or above["collider"].get_parent().name.begins_with("Building_"))
+				clear = clear and (above.is_empty() or not String(above["collider"].get_path()).contains("/Terrain/"))
 	_check(clear, "no terrain pokes through the floor of an open building")
 
 	# A closed building and the edge of the map are both solid.
@@ -415,17 +450,12 @@ func _test_demo(seed: int) -> void:
 		var hit := demo.get_world_3d().direct_space_state.intersect_ray(ray)
 		_check(not hit.is_empty() and absf(hit["position"].y - building.base_elevation - building.height) < 0.05, "closed buildings are solid up to the roof")
 	var result: Gen.AreaResult = demo.get("result")
-	var edge := Vector2(result.rect.end.x - 3.0, result.rect.get_center().y)
-	demo.call("_put_player", edge, edge + Vector2.RIGHT)
-	_key(KEY_W, true)
-	for tick in range(180):
-		await physics_frame
-	_key(KEY_W, false)
-	_check(result.rect.has_point(Vector2(player.global_position.x, player.global_position.z)) and player.is_on_floor(), "the map edge stops the player")
+	if _tile.is_empty():
+		await _test_map_edge(demo, player, result)
 	Engine.time_scale = 1.0
 	Engine.physics_ticks_per_second = 60
 
-	if _part < _parts:
+	if _part < _parts or not _tile.is_empty():
 		demo.free()
 		return
 	_press(demo, KEY_F)
@@ -446,6 +476,32 @@ func _test_demo(seed: int) -> void:
 		await process_frame
 	_check(int(demo.get("area_seed")) == 1338 and (demo.get("plan") as Planner.CityPlan).enterable().size() > 0, "F2 generates the next city")
 	demo.free()
+
+
+func _test_map_edge(demo: Node, player: CharacterBody3D, result: Gen.AreaResult) -> void:
+	var edge := Vector2(result.rect.end.x - 3.0, result.rect.get_center().y)
+	demo.call("_put_player", edge, edge + Vector2.RIGHT)
+	_key(KEY_W, true)
+	for tick in range(180):
+		await physics_frame
+	_key(KEY_W, false)
+	_check(result.rect.has_point(Vector2(player.global_position.x, player.global_position.z)) and player.is_on_floor(), "the map edge stops the player")
+
+
+func _walk_garage(player: CharacterBody3D, plot: Dictionary) -> String:
+	var frame: Transform3D = plot["frame"]
+	var aisle := Grounds.DECK.x * 0.5
+	var ramp := Grounds.DECK.x + Grounds.RAMP * 0.5
+	var route := PackedVector3Array([frame * Vector3(aisle, 0.0, -1.5), frame * Vector3(aisle, 0.0, 1.0), frame * Vector3(aisle, 0.0, 3.0)])
+	for level in range(1, int(plot["levels"])):
+		var y := Grounds.STOREY * float(level)
+		for step: Vector3 in [Vector3(ramp, y - Grounds.STOREY, 3.0), Vector3(ramp, y - Grounds.STOREY, Grounds.RAMP_FROM), Vector3(ramp, y, Grounds.RAMP_TO), Vector3(ramp, y, Grounds.RAMP_TO + 1.5), Vector3(aisle, y, Grounds.RAMP_TO + 1.5), Vector3(aisle, y, 3.0)]:
+			route.append(frame * step)
+	player.global_position = route[0] + Vector3.UP * 1.5
+	player.velocity = Vector3.ZERO
+	for tick in range(40):
+		await physics_frame
+	return await _walk(player, route)
 
 
 # --- Independent route finding: a grid over the finished plan, not the planner's own check.

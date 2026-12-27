@@ -2,7 +2,7 @@
 
 ## Furniture, window and street kit
 
-The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace: the first set was copied unchanged, and the bathroom, kitchen, office, shop, clinic and `street_*` pieces were exported with its Workshop generator. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
+The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace: the first set was copied unchanged, and the bathroom, kitchen, office, shop, clinic, `street_*`, facade, roof, plant, parking and car pieces were exported with its Workshop generator. The `wall_*.png` textures were drawn by a script for this project. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
 
 ## gd-retroterrain
 
