@@ -42,6 +42,33 @@ func generate_terrain(build_all_views := true) -> bool:
 	return true
 
 
+func present_terrain_data(data: FoundationTerrainData, build_all_views := true) -> bool:
+	if data == null:
+		push_error("FoundationTerrain cannot present null terrain data.")
+		return false
+	_clear_chunks()
+	terrain_data = data
+	_streaming_views_enabled = not build_all_views
+	if build_all_views:
+		var rebuilt: Array[Vector2i] = []
+		var chunk_count := terrain_data.get_chunk_count()
+		for chunk_y in range(chunk_count.y):
+			for chunk_x in range(chunk_count.x):
+				var coordinate := Vector2i(chunk_x, chunk_y)
+				var chunk := _ensure_chunk(coordinate)
+				chunk.configure(
+					terrain_data,
+					coordinate,
+					_get_material(),
+					collision_enabled,
+					smooth_normals
+				)
+				rebuilt.append(coordinate)
+		chunks_rebuilt.emit(rebuilt)
+	terrain_generated.emit(terrain_data)
+	return true
+
+
 func rebuild_dirty_chunks() -> int:
 	if terrain_data == null:
 		return 0

@@ -2,9 +2,20 @@
 
 Foundation is LVLR Studios' deterministic, data-first world and city generation addon for Godot 4.7.
 
-The current Phase 13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata.
+The completed Phase 0–13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata. A renderer-dependent playable-city adapter now turns that data into a disposable greybox city with terrain, primitive streets, solid building massing, and a capsule character.
 
-Addresses, prefabs, production interior/building/road/bridge/parking/public-space meshes, furniture, materials and collision, retaining-wall/foundation geometry, structural bridge supports, traffic navigation/simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented.
+Addresses, prefabs, production interior/building/road/bridge/parking/public-space assets, furniture, final materials, retaining-wall/foundation geometry, structural bridge supports, navigation, traffic simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented. The runtime meshes and collision are greybox presentation only; Foundation's Phase 0–13 records remain Node-free authority.
+
+## Walk the playable greybox city
+
+1. Open `demo/spatial_model_demo.tscn` in Godot 4.7 and run the scene.
+2. Use **WASD** to walk, **Shift** to sprint, **Space** to jump, and the mouse to look. Press **Escape** to release the mouse.
+3. Press **H** to show or hide the compact data-inspection controls.
+4. Switch to the retained fly-camera inspection mode when you need an overhead view of terrain, roads, parcels, or building generation.
+
+The scene builds primitive road surfaces from Phase 13 cross-section widths, projects them onto the currently graded signed-origin terrain, extrudes Phase 5 building footprints with static collision, and places the capsule at a deterministic safe terrain-backed spawn. Roads use the existing terrain collision rather than adding a second overlapping collision surface.
+
+See [docs/playable_city_runtime.md](docs/playable_city_runtime.md) for the renderer boundary, projection, winding, collision, spawn, character, lifecycle, and exclusion contracts.
 
 ## Run the Phase 13 advanced-road metadata demo
 
@@ -283,8 +294,9 @@ The Phase 11 authoring workflow can author supported spatial records through Pha
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_11_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_12_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_13_tests.gd
+& 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_playable_city_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --quit-after 5 --verbose
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --editor --path . --quit-after 5 --verbose
 ```
 
-See [docs/advanced_roads_traffic.md](docs/advanced_roads_traffic.md) for the Phase 13 lane, approach, movement, control, validation, and exclusion contract. Phase 12 remains documented in [docs/selective_interiors.md](docs/selective_interiors.md), Phase 11 in [docs/authoring_overrides.md](docs/authoring_overrides.md), Phase 10 in [docs/parking_public_features.md](docs/parking_public_features.md), terrain grading in [docs/terrain_grading.md](docs/terrain_grading.md), districts in [docs/district_generation.md](docs/district_generation.md), facades in [docs/facade_grammar.md](docs/facade_grammar.md), streaming in [docs/chunk_streaming.md](docs/chunk_streaming.md), and massing in [docs/building_massing.md](docs/building_massing.md). Earlier contracts remain in [docs/parcel_subdivision.md](docs/parcel_subdivision.md), [docs/block_extraction.md](docs/block_extraction.md), [docs/road_topology.md](docs/road_topology.md), [docs/spatial_model.md](docs/spatial_model.md), and [docs/architecture.md](docs/architecture.md). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for visual-reference attribution.
+See [docs/playable_city_runtime.md](docs/playable_city_runtime.md) for the greybox runtime adapter contract and [docs/advanced_roads_traffic.md](docs/advanced_roads_traffic.md) for the Phase 13 lane, approach, movement, control, validation, and exclusion contract. Phase 12 remains documented in [docs/selective_interiors.md](docs/selective_interiors.md), Phase 11 in [docs/authoring_overrides.md](docs/authoring_overrides.md), Phase 10 in [docs/parking_public_features.md](docs/parking_public_features.md), terrain grading in [docs/terrain_grading.md](docs/terrain_grading.md), districts in [docs/district_generation.md](docs/district_generation.md), facades in [docs/facade_grammar.md](docs/facade_grammar.md), streaming in [docs/chunk_streaming.md](docs/chunk_streaming.md), and massing in [docs/building_massing.md](docs/building_massing.md). Earlier contracts remain in [docs/parcel_subdivision.md](docs/parcel_subdivision.md), [docs/block_extraction.md](docs/block_extraction.md), [docs/road_topology.md](docs/road_topology.md), [docs/spatial_model.md](docs/spatial_model.md), and [docs/architecture.md](docs/architecture.md). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for visual-reference attribution.

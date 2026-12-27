@@ -5,6 +5,8 @@
 [ext_resource type="Script" uid="uid://bj5m5k1s64xhm" path="res://addons/foundation/debug/debug_view.gd" id="3_debug"]
 [ext_resource type="Script" uid="uid://4f3ace7ny4uh" path="res://addons/foundation/debug/debug_style.gd" id="4_qe148"]
 [ext_resource type="Script" uid="uid://dkg1ol2uj3k63" path="res://demo/fly_camera.gd" id="5_camera"]
+[ext_resource type="Script" uid="uid://c6atqhgwx0plv" path="res://addons/foundation/runtime/city_runtime_adapter.gd" id="6_runtime"]
+[ext_resource type="PackedScene" path="res://demo/capsule_player.tscn" id="7_player"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -15,16 +17,6 @@ ambient_light_energy = 0.55
 
 [sub_resource type="Resource" id="Resource_2icbu"]
 script = ExtResource("4_qe148")
-building_generated = null
-building_locked = null
-building_overridden = null
-building_invalid = null
-building_skipped = null
-building_roof_generated = null
-building_roof_locked = null
-building_roof_overridden = null
-building_roof_invalid = null
-building_roof_selected = null
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
 bg_color = Color(0.035, 0.047, 0.063, 0.92)
@@ -57,6 +49,11 @@ style = SubResource("Resource_2icbu")
 show_terrain_grid = true
 show_road_costs = true
 
+[node name="CityRuntime" type="Node3D" parent="." unique_id=453851913]
+script = ExtResource("6_runtime")
+
+[node name="Player" parent="." unique_id=1927927596 instance=ExtResource("7_player")]
+
 [node name="Camera3D" type="Camera3D" parent="." unique_id=810552552]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 430, 360)
 current = true
@@ -77,9 +74,43 @@ offset_top = 16.0
 offset_right = -16.0
 offset_bottom = 46.0
 grow_horizontal = 0
-text = "Hide controls (H)"
+text = "Show controls (H)"
+
+[node name="ModeLabel" type="Label" parent="UI" unique_id=58733331]
+unique_name_in_owner = true
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 760.0
+offset_bottom = 46.0
+theme_override_colors/font_color = Color(0.9, 0.95, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 16
+text = "WALK  WASD / Shift / Space / mouse  |  F: fly  H: controls"
+
+[node name="Crosshair" type="Label" parent="UI" unique_id=196732800]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -8.0
+offset_top = -15.0
+offset_right = 8.0
+offset_bottom = 15.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.9, 0.95, 1, 0.75)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 20
+text = "+"
+horizontal_alignment = 1
 
 [node name="Margin" type="MarginContainer" parent="UI" unique_id=1417825176]
+visible = false
 anchors_preset = 9
 anchor_bottom = 1.0
 offset_left = 16.0
@@ -109,12 +140,12 @@ theme_override_constants/separation = 6
 [node name="Title" type="Label" parent="UI/Margin/Panel/Scroll/Content" unique_id=328452493]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "Phase 13 — Advanced Roads + Traffic Metadata"
+text = "Playable City — Phase 0–13 Greybox"
 autowrap_mode = 2
 
 [node name="Scope" type="Label" parent="UI/Margin/Panel/Scroll/Content" unique_id=1333384478]
 layout_mode = 2
-text = "Phase 13 derives bounded lane cross-sections plus intersection approach, turn-permission, priority, and signal-phase metadata from Phase 2 topology while preserving the Phase 9 grading and Phase 10 parking/public-feature pipeline. The output stays renderer-independent and creates no vehicles, navigation, simulation, collision, signals as props, or production road geometry."
+text = "The runtime adapter projects the renderer-independent Phase 0–13 data into disposable terrain, street, and building greybox geometry with collision. Stable IDs and generated, locked, and overridden records remain authoritative data. F switches between the playable capsule and retained fly-camera inspection."
 autowrap_mode = 2
 
 [node name="StatusLabel" type="Label" parent="UI/Margin/Panel/Scroll/Content" unique_id=913024322]
@@ -171,7 +202,6 @@ text = "Rural"
 [node name="DebugToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=1359719087]
 unique_name_in_owner = true
 layout_mode = 2
-button_pressed = true
 text = "Debug rendering"
 
 [node name="WorldToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=160626185]
@@ -254,31 +284,31 @@ layout_mode = 2
 button_pressed = true
 text = "Building footprints and massing"
 
-[node name="FacadeToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="FacadeToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=1729585654]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Facade bays, windows, and entrances"
 
-[node name="DistrictToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="DistrictToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=1710768040]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "District coverage, character, and use policy"
 
-[node name="GradingToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="GradingToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=1297320704]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Terrain grading, pads, bridge spans, and cut/fill"
 
-[node name="ParkingToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="ParkingToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=381536133]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Parking demand, facilities, stalls, and access"
 
-[node name="PublicFeatureToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="PublicFeatureToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=2138834595]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
@@ -290,19 +320,19 @@ layout_mode = 2
 button_pressed = true
 text = "Selected relationships"
 
-[node name="OverrideToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="OverrideToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=831334409]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Phase 11 overrides, tombstones, and conflicts"
 
-[node name="InteriorToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="InteriorToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=1972273392]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Phase 12 selective rooms, portals, and connectors"
 
-[node name="TrafficToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="TrafficToggle" type="CheckBox" parent="UI/Margin/Panel/Scroll/Content" unique_id=889054207]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
@@ -350,31 +380,31 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Apply state"
 
-[node name="AuthoringActions" type="GridContainer" parent="UI/Margin/Panel/Scroll/Content"]
+[node name="AuthoringActions" type="GridContainer" parent="UI/Margin/Panel/Scroll/Content" unique_id=1140601734]
 layout_mode = 2
 columns = 2
 
-[node name="NudgeOverrideButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions"]
+[node name="NudgeOverrideButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions" unique_id=221275958]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Override + nudge"
 
-[node name="RevertOverrideButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions"]
+[node name="RevertOverrideButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions" unique_id=1705786866]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Revert override"
 
-[node name="UndoAuthoringButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions"]
+[node name="UndoAuthoringButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions" unique_id=2130836454]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Undo authoring"
 
-[node name="RedoAuthoringButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions"]
+[node name="RedoAuthoringButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions" unique_id=1177029839]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Redo authoring"
 
-[node name="ReapplyOverridesButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions"]
+[node name="ReapplyOverridesButton" type="Button" parent="UI/Margin/Panel/Scroll/Content/AuthoringActions" unique_id=1106549327]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Reapply overrides"
