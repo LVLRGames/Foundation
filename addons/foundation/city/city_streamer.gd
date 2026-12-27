@@ -19,8 +19,10 @@ const NEAR := Vector2(210.0, 330.0)
 const INSIDE := Vector2(42.0, 70.0)
 ## Tiles of skyline around the player's own.
 const FAR := 3
-## Nodes added to or removed from the scene per frame.
+## Nodes added to or removed from the scene at a time, and the microseconds of a frame after which no
+## further batch starts.
 const BATCH := 12
+const BUDGET := 2500
 ## Measured: four threads give 2.3 times the speed of one, eight give less than four, because script
 ## threads share the engine's locks. More would only slow the frame down.
 const THREADS := 4
@@ -50,7 +52,7 @@ var heading := Vector2.ZERO
 var tiles: Dictionary = {}
 
 var _mutex := Mutex.new()
-## Finished work as callables to run on the main thread, one per frame.
+## Finished work as callables to run on the main thread, a few per frame.
 var _done: Array[Callable] = []
 var _tasks: Dictionary = {}
 ## Work waiting for a free thread: insides, near tiles, far tiles.
@@ -79,10 +81,13 @@ func _process(delta: float) -> void:
 	# A jump to another place is not a direction.
 	heading = heading.lerp(speed, minf(delta, 1.0)) if speed.length() < 60.0 else Vector2.ZERO
 	_reap()
-	_mutex.lock()
-	var job: Callable = _done.pop_front() if not _done.is_empty() else Callable()
-	_mutex.unlock()
-	if job.is_valid():
+	var start := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - start < BUDGET:
+		_mutex.lock()
+		var job: Callable = _done.pop_front() if not _done.is_empty() else Callable()
+		_mutex.unlock()
+		if not job.is_valid():
+			break
 		job.call()
 	_update()
 	_dispatch()

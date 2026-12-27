@@ -66,11 +66,16 @@ func _test_kit() -> void:
 	for asset: StringName in Kit.SIZES:
 		var size: Vector3 = Kit.SIZES[asset]
 		var bounds := kit.mesh(asset).get_aabb()
-		var ok := ResourceLoader.exists(Kit.FOLDER + String(asset) + ".gltf") and bounds.size.distance_to(size) < 0.002 and absf(bounds.position.y) < 0.002
+		var ok := bounds.size.distance_to(size) < 0.002
+		if Kit.PIECES.has(asset):
+			var low: Array = Kit.PIECES[asset]["min"]
+			ok = ok and kit._library.find_item_by_name(asset) >= 0 and bounds.position.distance_to(Vector3(low[0], low[1], low[2])) < 0.002
+		else:
+			ok = ok and ResourceLoader.exists(Kit.FOLDER + String(asset) + ".gltf") and absf(bounds.position.y) < 0.002
 		if not ok:
 			print("  %s: %s, expected size %s" % [asset, bounds, size])
 		exact = exact and ok
-	_check(exact, "every kit mesh loads, stands on its origin and matches its planned size")
+	_check(exact, "all %d kit meshes load, sit on their origin and match their planned size" % Kit.SIZES.size())
 	var fallback := Kit._fallback(&"table_dining").get_aabb()
 	_check(fallback.size.is_equal_approx(Kit.SIZES[&"table_dining"]) and is_zero_approx(fallback.position.y), "a missing asset falls back to a box of the same size")
 	var known := true
@@ -330,12 +335,15 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 	var bad := PackedStringArray()
 	var grid: Dictionary = {}
 	for piece in plan.street:
+		# Manhole covers and painted bays lie flat, on the road and under cars.
+		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays"]:
+			continue
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
 		var frame: Transform3D = piece["transform"]
 		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale * 0.98)
 		var others: Array[PackedVector2Array] = blocked.duplicate()
-		if not String(piece["asset"]).begins_with("car_"):
+		if not String(piece["asset"]).begins_with("car_") and not String(piece["asset"]).begins_with("road_works_"):
 			others.append_array(roads)
 		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
 		for y in range(-1, 2):

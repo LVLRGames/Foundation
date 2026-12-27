@@ -50,16 +50,24 @@ static func _covered(polygon: PackedVector2Array) -> Array[Vector2i]:
 
 
 ## Stands a kit piece on the ground when the spot is free, level and inside the area. `facing` is
-## where its front looks. `room` is extra space claimed all around it.
-func put(asset: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, room := 0.1, lift := 0.0, layer := 0) -> bool:
+## where its front looks. `room` is extra space claimed all around it. The name of a group, such as
+## "tree_round", stands for one of its pieces. Poles, signs and trees stand with their foot at `at`.
+func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, room := 0.1, lift := 0.0, layer := 0) -> bool:
+	var asset := Kit.one_of(name, hash(Vector2i((at * 8.0).round())))
+	var type: String = Kit.PIECES[asset]["type"] if Kit.PIECES.has(asset) else ""
 	var size: Vector3 = Kit.SIZES[asset] * scale
 	var frame := Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.y)), Vector3(at.x, 0.0, at.y))
-	# A tree claims the ground under its crown only near the trunk; people walk beneath it.
-	var claim := size if not String(asset).begins_with("tree") else Vector3(size.x * 0.6, size.y, size.z * 0.6)
-	var outline := Gen.box_corners_2d(frame, claim, room)
+	var claim := size
+	var base := frame
+	if Kit.POSTS.has(type):
+		# People walk beneath crowns, arms and boards. A tree still keeps others at some distance.
+		var post: Array = Kit.SOLID[asset]
+		frame = frame.translated_local(-Vector3(post[0].x, 0.0, post[0].z) * scale)
+		claim = Vector3(size.x * 0.5, size.y, size.z * 0.5) if type in ["tree", "street_tree"] else post[1] * scale
+	var outline := Gen.box_corners_2d(base, claim, room)
 	var low := INF
 	var high := -INF
-	for point in Gen.box_corners_2d(frame, claim):
+	for point in Gen.box_corners_2d(base, claim):
 		if not ground.rect.has_point(point):
 			return false
 		var here := height(point)
@@ -78,6 +86,7 @@ func put(asset: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, 
 	return true
 
 
-func paint(polygon: PackedVector2Array, color: Color, lift := 0.05) -> void:
+## `surface` is a ground texture of the kit, or plain paint.
+func paint(polygon: PackedVector2Array, color: Color, lift := 0.05, surface := "ground") -> void:
 	if polygon.size() >= 3:
-		city.paint.append({"polygon": polygon, "color": color, "lift": lift})
+		city.paint.append({"polygon": polygon, "color": color, "lift": lift, "surface": surface})
