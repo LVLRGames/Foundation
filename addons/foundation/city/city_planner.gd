@@ -16,6 +16,9 @@ const DOOR_HEIGHT := 2.4
 const OPEN_SHARE := 0.75
 const DOOR_DEPTH := 1.2
 const WINDOW_SIZE := 1.5
+## How far a window may slide along its wall to clear an inner wall, and the free width beside it.
+const WINDOW_SLIDE := 1.5
+const WINDOW_GAP := 0.08
 const WALL_GAP := 0.09
 ## Pieces taller than this stay away from windows.
 const TALL := 1.13
@@ -181,6 +184,8 @@ class BuildingPlan:
 	var door_end := Vector2.INF
 	## Walkable floors, ground first. Fewer than the building's floors when no stairs fit.
 	var levels: Array[LevelPlan] = []
+	## Window openings by facade ID, as in window_rects(), moved clear of inner walls and stairs.
+	var windows: Dictionary = {}
 	## Shared by all levels, empty without: {"corner", "run", "side", "width"} in world XZ.
 	var stairs: Dictionary = {}
 	## {"center", "out", "half"} in world XZ; `out` points through the elevator door.
@@ -223,6 +228,7 @@ class CityPlan:
 		var parts := PackedStringArray()
 		for item in buildings:
 			parts.append("%s|%s|%s|%s|%s|%s" % [item.building.stable_id, item.kind, item.enterable, item.closed_reason, var_to_str(item.stairs), var_to_str(item.lift)])
+			parts.append(var_to_str(item.windows))
 			for level in item.levels:
 				parts.append(var_to_str(level.partitions))
 				for room in level.rooms:
@@ -310,7 +316,7 @@ static func window_rects(facade: FoundationFacadeRecord, floor_index := -1) -> A
 # --- Levels: the building's layout in world space, one LevelPlan per walkable floor.
 
 static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, selected: bool) -> void:
-	var windows: Dictionary = {}
+	var facades: Array[FoundationFacadeRecord] = []
 	var window_centers := PackedVector2Array()
 	for facade: FoundationFacadeRecord in result.world.get_facades():
 		if facade.parent_id != item.building.stable_id:
@@ -318,10 +324,8 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 		var direction := (facade.end - facade.start).normalized()
 		for rect in window_rects(facade):
 			window_centers.append(facade.start + direction * rect.get_center().x)
-			var storey := floori(rect.position.y / item.building.floor_height)
-			if not windows.has(storey):
-				windows[storey] = [] as Array[PackedVector2Array]
-			windows[storey].append(_door_zone(facade.start + direction * rect.position.x, facade.start + direction * rect.end.x, -facade.outward_normal, 0.6, 0.0))
+		facades.append(facade)
+		item.windows[facade.stable_id] = window_rects(facade)
 	var pinned: Array[Dictionary] = []
 	var obstacles: Array[PackedVector2Array] = []
 	if selected:
@@ -337,13 +341,11 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 		var center: Vector2 = layout.lift["center"]
 		item.lift = {"center": layout.frame * center, "out": layout.frame.basis_xform(layout.lift["out"]), "half": layout.lift["half"]}
 	for index in range(1 if layout.upper == null else item.building.floor_count):
-		var storey_windows: Array[PackedVector2Array] = []
-		storey_windows.assign(windows.get(index, []))
-		_plan_level(result, item, layout, index, storey_windows, pinned)
+		_plan_level(result, item, layout, index, facades, pinned)
 		pinned = []
 
 
-static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layout.Layout, index: int, windows: Array[PackedVector2Array], pinned: Array[Dictionary]) -> void:
+static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layout.Layout, index: int, facades: Array[FoundationFacadeRecord], pinned: Array[Dictionary]) -> void:
 	var source := layout.ground if index == 0 else layout.upper
 	var level := LevelPlan.new()
 	level.index = index
@@ -367,11 +369,83 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		var b: Vector2 = door["end"]
 		level.portals.append(FoundationInteriorPortal.new(StringName("%s_f%d_d%d" % [item.building.stable_id, index, level.portals.size()]), index, ids[door["a"]], ids[door["b"]], layout.frame * a, layout.frame * b))
 	_plan_partitions(item, level, shapes)
+	var windows := _fit_windows(item, level, facades)
 	var entry_point := Vector2.INF
 	if index == 0:
 		entry_point = (item.door_start + item.door_end) * 0.5 + _inward(item.building.footprint, item.door_start, item.door_end) * 0.95
 	for plan in level.rooms:
 		_furnish(result, item, level, plan, windows, entry_point if Geometry2D.is_point_in_polygon(entry_point, plan.room.boundary) else Vector2.INF, layout.frame.x.angle(), pinned)
+
+
+# --- Windows: slid along the facade until no inner wall or stair crosses them, or left out.
+
+## Updates `item.windows` for one level and returns the floor zones in front of its windows.
+static func _fit_windows(item: BuildingPlan, level: LevelPlan, facades: Array[FoundationFacadeRecord]) -> Array[PackedVector2Array]:
+	var zones: Array[PackedVector2Array] = []
+	var storey_height := item.building.floor_height
+	for facade in facades:
+		var length := facade.start.distance_to(facade.end)
+		var along := (facade.end - facade.start) / length
+		var taken := _taken_wall(item, level, facade.start, facade.end)
+		var kept: Array[Rect2] = []
+		var blocked: Array[Rect2] = []
+		for rect: Rect2 in item.windows[facade.stable_id]:
+			if floori(rect.position.y / storey_height) != level.index:
+				kept.append(rect)
+			elif _window_fits(rect.position.x, length, taken):
+				kept.append(rect)
+				taken.append(Vector2(rect.position.x, rect.end.x))
+			else:
+				blocked.append(rect)
+		for rect in blocked:
+			for step in range(1, roundi(WINDOW_SLIDE / 0.05) * 2 + 1):
+				# Nearest first, both ways: 0.05, -0.05, 0.1, -0.1, ...
+				var x := rect.position.x + 0.05 * float((step + 1) / 2) * (1.0 if step % 2 == 1 else -1.0)
+				if _window_fits(x, length, taken):
+					kept.append(Rect2(Vector2(x, rect.position.y), rect.size))
+					taken.append(Vector2(x, x + rect.size.x))
+					break
+		item.windows[facade.stable_id] = kept
+		for rect in kept:
+			if floori(rect.position.y / storey_height) == level.index:
+				zones.append(_door_zone(facade.start + along * rect.position.x, facade.start + along * rect.end.x, -facade.outward_normal, 0.6, 0.0))
+	return zones
+
+
+static func _window_fits(x: float, length: float, taken: Array[Vector2]) -> bool:
+	if x < WALL or x + WINDOW_SIZE > length - WALL:
+		return false
+	for span in taken:
+		if x < span.y + WINDOW_GAP and x + WINDOW_SIZE > span.x - WINDOW_GAP:
+			return false
+	return true
+
+
+## Stretches of an outer wall, as distances from `start`, where inner walls, stairs or the front door meet it.
+static func _taken_wall(item: BuildingPlan, level: LevelPlan, start: Vector2, end: Vector2) -> Array[Vector2]:
+	var along := (end - start).normalized()
+	var solids: Array[PackedVector2Array] = []
+	for wall: PackedVector2Array in level.partitions + level.lintels:
+		solids.append(Geometry2D.offset_polyline(wall, PARTITION * 0.5, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT)[0])
+	if not item.stairs.is_empty():
+		var corner: Vector2 = item.stairs["corner"] + item.stairs["run"] * Layout.STAIR_LANDING
+		var run: Vector2 = item.stairs["run"] * (Layout.STAIR_LENGTH - Layout.STAIR_LANDING)
+		var side: Vector2 = item.stairs["side"] * item.stairs["width"]
+		solids.append(PackedVector2Array([corner, corner + run, corner + run + side, corner + side]))
+	var strip := _door_zone(start, end, _inward(item.building.footprint, start, end), 0.45, 0.0)
+	var taken: Array[Vector2] = []
+	for solid in solids:
+		for piece in Geometry2D.intersect_polygons(solid, strip):
+			var span := Vector2(INF, -INF)
+			for point in piece:
+				var distance := (point - start).dot(along)
+				span = Vector2(minf(span.x, distance), maxf(span.y, distance))
+			taken.append(span)
+	if level.index == 0 and wall_index(PackedVector2Array([start, end]), item.door_start, item.door_end) >= 0:
+		var a := (item.door_start - start).dot(along)
+		var b := (item.door_end - start).dot(along)
+		taken.append(Vector2(minf(a, b), maxf(a, b)))
+	return taken
 
 
 # --- Interior walls: the shared edges of neighbouring cells, minus doors and front-door clearance.

@@ -229,6 +229,7 @@ func _test_plan(seed: int) -> void:
 
 
 	_check(climbable * 4 >= tall * 3, "seed %d: at least three in four open multistorey buildings have stairs (%d of %d)" % [seed, climbable, tall])
+	_check_windows(result, plan, seed)
 	_check_street(result, plan, seed)
 
 
@@ -262,6 +263,45 @@ func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		if not has.call([&"living", &"living_kitchen", &"studio"]) or not has.call([&"kitchen", &"living_kitchen", &"studio"]) or not has.call([&"bedroom", &"small_bedroom", &"studio"]) or not has.call([&"bathroom", &"ensuite", &"studio"]):
 			problems.append("%s home %d lacks a room: %s" % [item.building.stable_id, home, types])
 	return problems
+
+
+## Samples each window's inside face and looks for anything built within reach of it.
+func _check_windows(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -> void:
+	var crossed := 0
+	var before := 0
+	var after := 0
+	var original := 0
+	for item in plan.enterable():
+		for facade in result.world.get_facades():
+			if facade.parent_id != item.building.stable_id:
+				continue
+			var fitted: Array = item.windows[facade.stable_id]
+			before += Planner.window_rects(facade).size()
+			after += fitted.size()
+			for level in item.levels:
+				original += Planner.window_rects(facade, level.index).filter(func(rect: Rect2) -> bool: return _window_crossed(item, level, facade, rect)).size()
+				for rect: Rect2 in fitted:
+					if floori(rect.position.y / item.building.floor_height) == level.index:
+						crossed += int(_window_crossed(item, level, facade, rect))
+	print("  seed %d: %d windows were crossed, %d of %d remain" % [seed, original, after, before])
+	_check(crossed == 0 and after * 10 >= before * 8, "seed %d: no inner wall or stair crosses a window, and at least four in five windows remain" % seed)
+
+
+func _window_crossed(item: Planner.BuildingPlan, level: Planner.LevelPlan, facade: FoundationFacadeRecord, rect: Rect2) -> bool:
+	var along := (facade.end - facade.start).normalized()
+	for step in range(16):
+		for depth: float in [0.28, 0.4]:
+			var point := facade.start + along * (rect.position.x + rect.size.x * float(step) / 15.0) - facade.outward_normal * depth
+			for wall: PackedVector2Array in level.partitions + level.lintels:
+				if Geometry2D.get_closest_point_to_segment(point, wall[0], wall[1]).distance_to(point) < Builder.PARTITION * 0.5:
+					return true
+			if not item.stairs.is_empty():
+				var local: Vector2 = point - item.stairs["corner"]
+				var run := local.dot(item.stairs["run"])
+				var side := local.dot(item.stairs["side"])
+				if run > Layout.STAIR_LANDING and run < Layout.STAIR_LENGTH and side > 0.0 and side < item.stairs["width"]:
+					return true
+	return false
 
 
 func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -> void:

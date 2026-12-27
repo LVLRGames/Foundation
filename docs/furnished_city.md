@@ -34,6 +34,7 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - Furniture stays inside its room and clear of doors. Pieces are removed until a walker can get from the room's door to its other doors and to most of the floor.
 - A building's kind (house, apartments, shop and flats, offices, clinic, shop, café) follows its size, its district and the seed.
 - Rooms hang off a hallway that starts at the front door. No bedroom, bathroom or office is the way to another room, except to its own bathroom or store room. Every house and flat has a place to sleep, cook and wash.
+- A window that an inner wall or the stairs would cross slides along the facade to a clear spot, or is left out when there is none. The saved facade records keep their own positions.
 - Stairs and elevator stand in the same spot on every floor. Buildings of three or more floors get an elevator when they are large enough.
 - The layout generator tries up to 28 seeded plans and keeps the one with the lowest penalty for awkward rooms, wasted space, long corridors and missing rooms.
 - Street props keep clear of the road, entrances, ramps, walls and each other. Lamps stand every 18 m and alternate sides.

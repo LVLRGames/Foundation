@@ -329,7 +329,7 @@ static func _build_wall(
 	if facade != null:
 		# Facade distances run from facade.start, which may be either end of this edge.
 		var reversed := facade.start.distance_squared_to(a) > facade.start.distance_squared_to(b)
-		for rect in Planner.window_rects(facade):
+		for rect: Rect2 in item.windows.get(facade.stable_id, Planner.window_rects(facade)):
 			if reversed:
 				rect.position.x = length - rect.end.x
 			if rect.position.x < WALL or rect.end.x > length - WALL or rect.end.y > building.height or (door.has_area() and rect.intersects(door.grow(0.1))):
