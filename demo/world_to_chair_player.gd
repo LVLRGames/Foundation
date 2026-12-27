@@ -110,6 +110,10 @@ func get_view_camera() -> Camera3D:
 	return _camera
 
 
+func capture_mouse() -> void:
+	_set_mouse_captured(true)
+
+
 func _set_mouse_captured(captured: bool) -> void:
 	if DisplayServer.get_name() == "headless":
 		return

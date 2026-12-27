@@ -1,5 +1,9 @@
 # Third-party notices
 
+## Furniture and window kit
+
+The models in `addons/foundation/city/kit/` were copied unchanged from the project's ArtBench workspace. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
+
 ## gd-retroterrain
 
 Foundation Phase 0 was visually and conceptually informed by [NickToony/gd-retroterrain](https://github.com/NickToony/gd-retroterrain), Copyright (c) 2025 Nick Hope, distributed under the MIT License.

@@ -2,9 +2,20 @@
 
 Foundation is LVLR Studios' deterministic, data-first world and city generation addon for Godot 4.7.
 
-The completed Phase 0–13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata. A renderer-dependent playable-city adapter now turns that data into a disposable greybox city with terrain, primitive streets, solid building massing, and a capsule character.
+The completed Phase 0–13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata. A renderer-dependent playable-city adapter now turns that data into a disposable greybox city with terrain, primitive streets, solid building massing, and a capsule character. The furnished-city layer goes further: a textured, walkable neighbourhood with real doorways and furnished ground floors.
 
-Addresses, prefabs, production interior/building/road/bridge/parking/public-space assets, furniture, final materials, retaining-wall/foundation geometry, structural bridge supports, navigation, traffic simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented. The runtime meshes and collision are greybox presentation only; Foundation's Phase 0–13 records remain Node-free authority.
+Addresses, prefabs, production road/bridge/parking/public-space assets, final materials, stairs and upper-floor interiors, retaining-wall/foundation geometry, structural bridge supports, navigation, traffic simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented. The runtime meshes and collision are greybox presentation only; Foundation's Phase 0–13 records remain Node-free authority.
+
+## Walk the furnished city
+
+1. Open the project in Godot 4.7 and press **F5**. The main scene is `demo/city_demo.tscn`. The first import and each city take a few seconds.
+2. Walk with **WASD**, sprint with **Shift**, jump with **Space**. Click to capture the mouse, **Escape** to release it.
+3. Go through any open doorway. Rooms have furniture, interior walls and collision, and the label at the top left names the room you are in.
+4. **N** jumps to the next open building, **F** switches between flying and walking, **F2** generates the next city, **F6** loads the area saved by the World-to-Chair demo, **H** hides the help.
+
+Roughly two thirds of the buildings are open; the rest have a closed door because their entrance is too steep or blocked. Only ground floors can be entered.
+
+See [docs/furnished_city.md](docs/furnished_city.md) for how it is built, its limits and how to use it from code.
 
 ## Walk the playable greybox city
 
@@ -111,7 +122,7 @@ The camera is only a demo adapter. Core planning consumes Node-free `FoundationC
 ## Run the Phase 5 demo
 
 1. Open the repository in Godot 4.7 and confirm **Project > Project Settings > Plugins > Foundation** is enabled.
-2. Run the project. The main scene is `demo/spatial_model_demo.tscn`.
+2. Open `demo/spatial_model_demo.tscn` and run that scene (F6).
 3. Select a seed/profile and enable any combination of downtown-grid, suburban-loop, and rural terrain-following pattern areas.
 4. Toggle topology, routing-cost, candidate, validation, block, parcel/frontage, and building-massing overlays.
 5. Inspect stable pattern, node, edge, logical-road, intersection, block, parcel, or building records and exercise authorship states.
@@ -315,6 +326,8 @@ The Phase 11 authoring workflow can author supported spatial records through Pha
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_phase_13_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_world_to_chair_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_playable_city_tests.gd
+& 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --import
+& 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --script res://tests/run_city_tests.gd
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --path . --quit-after 5 --verbose
 & 'D:\Program Files\Godot\v4.7\Godot_v4.7-stable_win64.exe' --headless --editor --path . --quit-after 5 --verbose
 ```
