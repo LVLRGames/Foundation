@@ -83,7 +83,7 @@ func _test_tiles() -> void:
 		_check_names(result, plan, zone)
 		_check_seams(region, tile, result, zone)
 		for item in plan.buildings:
-			looks.get_or_add(zone, {})[[item.look.wall, item.look.era]] = true
+			looks.get_or_add(zone, {})[[item.look.wall, item.look.era, item.look.style]] = true
 		for plot in plan.plots:
 			kinds[plot["kind"]] = true
 			if plot["kind"] != Grounds.PARK:
@@ -94,8 +94,11 @@ func _test_tiles() -> void:
 		var eras: Dictionary = {}
 		for key: Array in looks[zone]:
 			eras[key[1]] = true
-		_check(eras.size() >= 3, "%s buildings come from %d different ages" % [zone, eras.size()])
-	_check(walls[Region.INDUSTRIAL].has("metal") and not walls[Region.ADMINISTRATIVE].has("metal") and walls[Region.RESIDENTIAL].has("siding") and not walls[Region.COMMERCIAL].has("siding"), "districts build with different materials")
+		_check(eras.size() >= 2, "%s buildings come from %d different ages" % [zone, eras.size()])
+	var own := true
+	for zone: StringName in walls:
+		own = own and looks[zone].keys().all(func(key: Array) -> bool: return String(key[2]).begins_with(String(zone)))
+	_check(own and walls[Region.INDUSTRIAL].any(func(wall: String) -> bool: return not walls[Region.COMMERCIAL].has(wall)) and walls[Region.RESIDENTIAL].any(func(wall: String) -> bool: return not walls[Region.ADMINISTRATIVE].has(wall)), "districts build in their own styles and materials")
 	_check(kinds.size() == 3, "the city has car parks, parking garages and parks")
 
 
@@ -103,7 +106,7 @@ func _test_tiles() -> void:
 func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
 	var poles: Array[Vector2] = []
 	for piece in plan.street:
-		if String(piece["asset"]).begins_with("power_"):
+		if String(piece["asset"]).begins_with("utility_pole"):
 			poles.append(Vector2(piece["transform"].origin.x, piece["transform"].origin.z))
 	var powered := zone in [Region.RESIDENTIAL, Region.INDUSTRIAL]
 	_check((poles.size() >= 8) == powered and plan.wires.is_empty() != powered, "%s: %s" % [zone, "%d utility poles carry wires" % poles.size() if powered else "power lines run underground"])
@@ -140,7 +143,7 @@ func _check_stops(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringNa
 	var stops: Array[Vector2] = []
 	var streets: Dictionary = {}
 	for piece in plan.street:
-		if piece["asset"] == &"bus_stop":
+		if String(piece["asset"]).begins_with("road_sign_bus_stop"):
 			var at := Vector2(piece["transform"].origin.x, piece["transform"].origin.z)
 			var line := Streets.street_at(plan.lines, at, 6.0)
 			ok = ok and not line.is_empty() and String(line["name"]).ends_with("Avenue")

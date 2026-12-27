@@ -17,7 +17,8 @@
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
-| `kit/` | ArtBench glTF furniture, facade parts, plants, street props, cars and textures. |
+| `kit/` | ArtBench glTF furniture and street benches, bins and lamps, plus the exterior kit: `exterior.res` (565 models, 68 wall, roof and ground textures) and `exterior.json` (sizes, attachment points, styles). |
+| `pack_exterior.gd` | Builds those two files from an ArtBench export. |
 
 ## Use it from code
 
@@ -68,10 +69,20 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
-- **Age and purpose**: every building has a year. Its age picks walls, windows, roof and entrance within what its district builds with; its purpose adds shop signs and awnings, balconies and fire escapes, porticos, roller doors or smokestacks.
+- **Age and purpose**: every building has a year. District and era (before 1940, 1940 to 1979, since 1980) give one of twelve styles, each with two sets of walls, windows, doors, cornices and roofs; its purpose adds shop signs and awnings, balconies and fire escapes, porticos, roller doors, loading docks or smokestacks.
 - The floor plans exist only in this layer. The interior records saved by Phase 12 keep their own rooms; the chair building's saved chair stays where the world says it is and the plan is drawn around it.
 - Floors are convex solids. A capsule can snag on a triangle-mesh floor and stop dead.
 - The generator sets a floor from the footprint's corners, so a hill can rise through the middle of it. The builder lowers a display-only copy of the terrain under open buildings.
+
+## Update the exterior kit
+
+Export it from ArtBench Workshop (`tools/export_exterior.gd`), then pack it:
+
+```
+godot --headless --path . --script res://addons/foundation/city/pack_exterior.gd -- <folder of the exported kit>
+```
+
+The export repeats the same 86 textures in 565 files; packing shares them and cuts the panes out of the windows, so rooms show behind them. The city asks for pieces by type and style (`tree_round`, `window_commercial_old_a`), so new variations are used without code changes. `Kit.one_of(name, number)` picks one of a group.
 
 ## Limits
 
@@ -84,6 +95,7 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - `Planner.plan()` and `Builder.build()` for a single area run on the calling thread and take several seconds.
 - A streamed city takes roughly ten seconds before the first building can be entered, and uses up to four worker threads.
 - Streamed ground collides as a height map, which can differ from the visible ground by up to 12 cm on slopes.
+- Streaming under `--headless` can log `Initializing already initialized RID` or, rarely, crash: Godot 4.7's stand-in renderer does not guard mesh creation against threads. The real renderers do.
 - A streamed city is not saved: it follows from its seed. Pinned chairs and authoring overrides belong to single areas.
 - Cars are parked scenery; nothing drives.
 
@@ -95,7 +107,7 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 | near | loads within 210 m, drops beyond 330 m | everything outdoors, with collision |
 | inside | loads within 42 m, drops beyond 70 m | rooms, furniture, stairs and elevator of single buildings |
 
-Work happens on worker threads; finished nodes join the scene at most 12 per frame. Four threads are the useful maximum, because script threads share the engine's locks. The tile under the player always comes first, then the ones they are heading for. In the demo a player who outruns the loading waits instead of falling.
+Work happens on worker threads; finished nodes join the scene 12 at a time until 2.5 ms of the frame are used. Four threads are the useful maximum, because script threads share the engine's locks. The tile under the player always comes first, then the ones they are heading for. In the demo a player who outruns the loading waits instead of falling.
 
 The city ends in ground too steep to climb or a wall of trees, with an invisible wall 13 m past the last street.
 

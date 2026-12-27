@@ -107,15 +107,15 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 	var tile := Region.tile_at(result.rect.get_center())
 	var context := Builder.Context.new(result, assets)
 	var forest := region.border == Region.FOREST
-	var trees: Array[StringName] = [&"tree_conifer", &"tree_conifer", &"tree_round", &"tree_layered"]
+	var trees: Array[StringName] = [&"tree_conifer", &"tree_conifer", &"tree_round", &"tree_spreading"]
 	if region.border != Region.FOREST:
-		trees = [&"tree_conifer", &"tree_conifer", &"tree_conifer", &"boulder_group"]
+		trees = [&"tree_conifer", &"tree_conifer", &"tree_bare", &"rock_group"]
 	var rng := region.rng_for("city_wild_near:%d:%d" % [tile.x, tile.y])
 	for spot in _spots(region, tile, 1300 if forest else 420):
 		var high := Gen.terrain_height(result, spot)
 		var slope := absf(Gen.terrain_height(result, spot + Vector2(1.0, 0.0)) - high) + absf(Gen.terrain_height(result, spot + Vector2(0.0, 1.0)) - high)
 		if slope < 1.7:
-			_plant(context, trees[rng.randi_range(0, 3)], spot, high, rng, 1.9)
+			_plant(context, trees[rng.randi_range(0, 3)], spot, high, rng, 1.1)
 	# A hedge of trunks and rocks along the edge, so the way out looks as closed as it is.
 	var body := StaticBody3D.new()
 	body.name = "Boundary"
@@ -130,15 +130,58 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 		_wall(body, edge + out * Region.WALL, along, Region.TILE + Region.WALL * 2.0)
 		var at := -Region.TILE * 0.5 + 1.0
 		while at < Region.TILE * 0.5:
-			var spot := edge + along * at + out * rng.randf_range(Region.FOOT + 0.5, Region.WALL - 0.5)
-			if region.beyond(spot) >= Region.FOOT and result.rect.has_point(spot):
-				_plant(context, [&"boulder_group", &"boulder", &"shrub_loose", &"tree_conifer"][rng.randi_range(0, 3)] if not forest else [&"tree_conifer", &"tree_round", &"shrub_loose", &"tree_layered"][rng.randi_range(0, 3)], spot, Gen.terrain_height(result, spot), rng, 1.5)
-			at += rng.randf_range(1.6, 3.2) if forest else rng.randf_range(3.0, 7.0)
+			var spot := edge + along * at + out * rng.randf_range(1.5, Region.FOOT - 1.0)
+			if region.beyond(spot) >= 1.0 and result.rect.has_point(spot):
+				_plant(context, [&"rock", &"shrub_loose", &"grass_tuft_grass", &"grass_tuft_reed", &"log_pile_fallen", &"log_pile_stump"][rng.randi_range(0, 5)], spot, Gen.terrain_height(result, spot), rng, 1.0)
+			at += rng.randf_range(2.5, 6.0)
+		_close(region, result, context, tile + toward, edge, along, out)
 	Builder._build_instances(context, root, true)
 	return root
 
 
-static func _plant(context: Builder.Context, asset: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:
+## Lines one side of the city with overlapping lengths of cliff or thicket, a railing before them, and a
+## barred tunnel where a street would otherwise have led out.
+static func _close(region: Region, result: Gen.AreaResult, context: Builder.Context, next: Vector2i, edge: Vector2, along: Vector2, out: Vector2) -> void:
+	var facing := Basis(Vector3.UP, atan2(-out.x, -out.y))
+	var forest := region.border == Region.FOREST
+	var stand := func(asset: StringName, at: float, depth: float, sink: float, scale: Vector3) -> void:
+		var spot := edge + along * at + out * depth
+		if region.beyond(spot) >= depth - 0.5 and result.rect.has_point(spot):
+			context.place(asset, Transform3D(facing, Vector3(spot.x, Gen.terrain_height(result, edge + along * at + out * minf(depth, Region.FOOT)) - sink, spot.y)), scale)
+	var tunnel := INF
+	if not forest:
+		for street in region.streets(next):
+			var direction: Vector2 = (street["b"] - street["a"]).normalized()
+			var at: float = ((street["a"] as Vector2) - edge).dot(along)
+			# The street nearest the middle of the side that runs straight into it.
+			if not street["avenue"] and absf(direction.dot(along)) < 0.02 and absf(at) < minf(absf(tunnel), 90.0):
+				tunnel = at
+	if is_finite(tunnel):
+		stand.call(&"tunnel_gated", tunnel, Region.FOOT + 0.6, 0.3, Vector3.ONE)
+		for side: float in [-7.0, 7.0]:
+			stand.call(Kit.one_of(&"retaining_wall", hash(result.rect.position)), tunnel + side, Region.FOOT, 0.2, Vector3.ONE)
+	var step := 7.4 if not forest else 5.6
+	var count := int(Region.TILE / step)
+	for index in count + 1:
+		var at := -Region.TILE * 0.5 + (float(index) + 0.5) * step
+		if absf(at - tunnel) < 8.6:
+			continue
+		var pick := hash(Vector2i(edge + along * at))
+		if forest:
+			stand.call(Kit.one_of(&"thicket", pick), at, Region.FOOT + 1.2, 0.2, Vector3.ONE * 1.15)
+			stand.call(Kit.one_of(&"thicket", pick / 7), at + 2.0, Region.FOOT + 4.4, 0.0, Vector3.ONE * 1.35)
+		else:
+			stand.call(Kit.one_of(&"cliff_bare" if pick % 3 == 0 else &"cliff_scrub" if region.border == Region.CLIFFS else &"cliff_pines", pick), at, Region.FOOT + 2.0, 0.6, Vector3(1.0, 0.8 + 0.4 * fposmod(float(pick % 97) / 97.0, 1.0), 1.4))
+	# Railings along the outermost street, open in front of the tunnel.
+	var rail := Kit.one_of(&"guard_rail", hash(result.rect.position) / 3)
+	for index in int(Region.TILE / 3.88):
+		var at := -Region.TILE * 0.5 + (float(index) + 0.5) * 3.88
+		if absf(at - tunnel) > 5.5:
+			stand.call(rail, at, 6.4, 0.0, Vector3.ONE)
+
+
+static func _plant(context: Builder.Context, name: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:
+	var asset := Kit.one_of(name, rng.randi())
 	context.place(asset, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(at.x, ground - 0.15, at.y)), Vector3.ONE * size * rng.randf_range(0.7, 1.4))
 
 

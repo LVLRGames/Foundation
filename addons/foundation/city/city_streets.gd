@@ -14,17 +14,15 @@ const PATH_WIDTH := 2.4
 const SIDEWALK_RISE := 0.09
 ## From the centre line: middle of the sidewalk, the pole line, parked cars.
 const SIDEWALK := 4.18
-const POLES := 3.95
+const POLES := 3.74
+## Narrows the crossarms, so the outer wires stay over the pavement and off the plots.
+const ARMS := Vector3(0.66, 1.0, 1.0)
 const KERB := 2.45
 ## From a junction to the first pole or lamp, measured along a street that crosses squarely.
 const CORNER := 5.6
 const POLE_SPAN := 32.0
 const LAMP_SPAN := 28.0
-const POLE_SCALE := Vector3(0.85, 2.1, 0.85)
-## Wire positions on the cross arm and their height, in pole space after scaling.
-const WIRES: Array[float] = [-0.44, -0.2, 0.2, 0.44]
-const WIRE_HEIGHT := 7.62
-const CARS: Array[StringName] = [&"car_sedan", &"car_hatch", &"car_wagon", &"car_van", &"car_pickup"]
+const CARS: Array[StringName] = [&"car_saloon", &"car_hatch", &"car_estate", &"car_suv", &"car_van", &"car_pickup"]
 const PAINT := Color(0.93, 0.9, 0.76)
 const SIGN_TEXT := Color("f4f4ee")
 
@@ -135,6 +133,7 @@ static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site
 	var a: Vector2 = line["a"]
 	var length := a.distance_to(line["b"])
 	var along: Vector2 = (line["b"] - a) / length
+	var light: StringName = {Region.COMMERCIAL: &"traffic_light_mast", Region.INDUSTRIAL: &"traffic_light_twin", Region.RESIDENTIAL: &"traffic_light_post"}.get(StringName(result.inputs.get("zone", "")), &"traffic_light_mast")
 	for junction in junctions:
 		var other: Dictionary = city.lines[junction["other"]]
 		var center := a + along * float(junction["t"])
@@ -148,15 +147,17 @@ static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site
 			if other["avenue"]:
 				if line["avenue"]:
 					# The arm reaches from the kerb over the lane.
-					site.put(&"traffic_light", stop + right * (SIDEWALK - 1.42 * 1.35), -direction, Vector3.ONE * 1.35, -0.4, SIDEWALK_RISE, 1)
+					site.put(light, stop + right * SIDEWALK, -direction, Vector3.ONE * 1.25, 0.05, SIDEWALK_RISE, 1)
 				else:
-					site.put(&"stop_sign", stop + right * SIDEWALK, -direction, Vector3.ONE, 0.05, SIDEWALK_RISE)
+					site.put(&"road_sign_stop", stop + right * SIDEWALK, -direction, Vector3.ONE, 0.05, SIDEWALK_RISE)
 				# Crosswalk: bars along the direction of travel, laid out from the centre line.
 				var bars := center - direction * (float(junction["clear"]) - 1.5)
 				for step in range(-3, 4):
 					var middle := bars + right * float(step)
 					var half := right * 0.25
 					site.paint(PackedVector2Array([middle - half - direction, middle + half - direction, middle + half + direction, middle - half + direction]), PAINT, 0.1)
+			elif not line["avenue"] and index > int(junction["other"]):
+				site.put(&"road_sign_yield", stop + right * SIDEWALK, -direction, Vector3.ONE, 0.05, SIDEWALK_RISE)
 		if int(junction["other"]) > index:
 			_name_sign(result, city, site, line, other, center, along, (other["b"] - other["a"]).normalized())
 
@@ -166,15 +167,15 @@ static func _name_sign(result: Gen.AreaResult, city: RefCounted, site: Site, lin
 	for corner: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 		# The corner of the two sidewalks, also when the streets meet at an angle.
 		var at := center + (u * corner.x + v * corner.y) * SIDEWALK / absf(u.cross(v))
-		if not result.rect.has_point(at) or not site.put(&"name_sign", at, u.orthogonal(), Vector3(0.7, 1.15, 0.7), -0.38, SIDEWALK_RISE):
+		if not result.rect.has_point(at) or not site.put(&"road_sign_street_name", at, u.orthogonal(), Vector3(1.0, 1.1, 1.0), 0.05, SIDEWALK_RISE):
 			continue
 		var base: float = city.street[-1]["transform"].origin.y
-		for entry: Array in [[line["name"], u, 2.85], [other["name"], v, 2.62]]:
+		for entry: Array in [[line["name"], u, "name_1"], [other["name"], v, "name_2"]]:
 			for side: float in [-1.0, 1.0]:
 				var out: Vector2 = entry[1].orthogonal() * side
 				city.labels.append({
-					"text": entry[0], "height": 0.13, "color": SIGN_TEXT,
-					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + entry[2], at.y + out.y * 0.04)),
+					"text": entry[0], "height": minf(0.13, 1.5 / float(String(entry[0]).length())), "color": SIGN_TEXT,
+					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + Kit.anchor(&"road_sign_street_name", entry[2]).y * 1.1, at.y + out.y * 0.04)),
 				})
 		return
 
@@ -209,7 +210,7 @@ static func _power_line(result: Gen.AreaResult, city: RefCounted, site: Site, re
 				if (step == 0 and shift < 0.0) or (step == count and shift > 0.0):
 					continue
 				var at := a + along * (wanted + shift) + out * POLES
-				if site.put(&"power_transformer" if step == 1 and count > 1 else &"power_pole", at, along, POLE_SCALE, 0.05, SIDEWALK_RISE, 1):
+				if site.put(&"utility_pole_none" if step == 0 or step == count else (&"utility_pole_transformer" if step == 1 else &"utility_pole_lamp"), at, along, ARMS, 0.05, SIDEWALK_RISE, 1):
 					var top := Vector3(at.x, site.height(at), at.y)
 					if previous.is_finite():
 						_string_wires(city, previous, top, out)
@@ -239,8 +240,9 @@ static func _power_line(result: Gen.AreaResult, city: RefCounted, site: Site, re
 
 static func _string_wires(city: RefCounted, from: Vector3, to: Vector3, out: Vector2) -> void:
 	var sag := from.distance_to(to) * 0.018
-	for offset in WIRES:
-		var side := Vector3(out.x, 0.0, out.y) * offset + Vector3.UP * WIRE_HEIGHT
+	for wire: String in ["wire_1", "wire_2", "wire_3", "wire_4"]:
+		var tip := Kit.anchor(&"utility_pole_none", wire)
+		var side := Vector3(out.x, 0.0, out.y) * tip.x * ARMS.x + Vector3.UP * (tip.y + SIDEWALK_RISE)
 		var last := from + side
 		for step in range(1, 7):
 			var t := float(step) / 6.0
@@ -269,7 +271,7 @@ static func _bus_stop(result: Gen.AreaResult, site: Site, line: Dictionary, stre
 		var at := a + along * spot
 		var sheltered := density >= 0.45 and site.put(&"street_shelter", at + out * 5.35, -out, Vector3.ONE, 0.3)
 		if (sheltered or site.put(&"street_bench", at + out * SIDEWALK, -out, Vector3.ONE, 0.2, SIDEWALK_RISE)):
-			site.put(&"bus_stop", at + along * 3.0 + out * SIDEWALK, along, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"road_sign_bus_stop", at + along * 3.0 + out * SIDEWALK, along, Vector3.ONE, 0.1, SIDEWALK_RISE)
 			site.put(&"street_bin", at - along * 2.6 + out * SIDEWALK, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
 			return
 		spot += 4.0
@@ -301,12 +303,18 @@ static func _furnish_stretch(
 	if urban and number % 3 == 0 and sign > 0:
 		walk.call(&"street_postbox", to - 3.0)
 		walk.call(&"street_newsbox", to - 4.0)
+	if line["avenue"] and number == 0 and length > 30.0:
+		# Speed limit for the traffic keeping right on this side.
+		if walk.call(&"road_sign_round", from + 7.0 if sign > 0 else to - 7.0, along * -float(sign)):
+			var sign_piece: Dictionary = site.city.street[-1]
+			site.city.labels.append({"text": "50", "height": 0.3, "color": Color("22262a"), "transform": (sign_piece["transform"] as Transform3D).translated_local(Kit.anchor(&"road_sign_round", "sign_text") + Vector3(0.0, 0.0, 0.012))})
 	if not urban and number % 2 == 0 and sign < 0:
 		site.put(&"utility_box", a + along * (from + 5.0) + out * 5.4, -out, Vector3.ONE * 0.8, 0.1)
 	# Trees, set back so their crowns clear the poles and wires.
 	var trees: Array = {
-		Region.COMMERCIAL: [&"tree_grate", 14.0, 5.7, 1.35], Region.ADMINISTRATIVE: [&"tree_columnar", 11.0, 6.0, 1.7],
-		Region.RESIDENTIAL: [[&"tree_round", &"tree_layered"][posmod(int(result.world.metadata.seed), 2)], 17.0, 6.5, 1.6],
+		Region.COMMERCIAL: [[&"street_tree_grate", &"street_tree_box", &"street_tree_guard", &"street_tree_kerb"][posmod(int(result.world.metadata.seed), 4)], 14.0, 5.7, 0.95],
+		Region.ADMINISTRATIVE: [[&"tree_columnar", &"tree_columnar", &"tree_palm"][posmod(int(result.world.metadata.seed), 3)], 11.0, 6.0, 0.95],
+		Region.RESIDENTIAL: [[&"tree_round", &"tree_spreading"][posmod(int(result.world.metadata.seed), 2)], 17.0, 6.5, 0.95],
 	}.get(zone, [])
 	if not trees.is_empty():
 		var at := from + 6.0
@@ -314,15 +322,40 @@ static func _furnish_stretch(
 			site.put(trees[0], a + along * at + out * trees[2], out, Vector3.ONE * trees[3] * rng.randf_range(0.88, 1.12), 0.15)
 			at += trees[1]
 	# Parked cars keep to one side of local streets, so there is always a lane to drive.
+	if not line["avenue"] and sign < 0 and length > 40.0 and rng.randf() < 0.06:
+		_road_works(site, a + along * (from + 14.0), along, out)
 	if not line["avenue"] and sign > 0:
 		var at := from + 7.0
 		var share := 0.5 if urban else 0.16
 		while at < to - 7.0:
 			if urban:
-				walk.call(&"parking_meter", at + 2.6)
+				walk.call(&"parking_gear_meter", at + 2.6)
 			if rng.randf() < share:
 				site.put(CARS[rng.randi_range(0, CARS.size() - 1)], a + along * at + out * KERB, along, Vector3.ONE, 0.1, 0.06, 1)
 			at += 6.0
+	# Covers in the road, and drains at the kerb. They come last: cars may stand on neither.
+	if sign > 0:
+		for step in range(1, int(length / 34.0) + 1):
+			site.put(&"street_plate_manhole", a + along * (from + 34.0 * float(step) - 9.0), along, Vector3.ONE, 0.0, 0.05, 1)
+	for spot: float in [from + 1.0, to - 1.0]:
+		site.put(&"street_plate_drain", a + along * spot + out * (Gen.ROAD_HALF_WIDTH - 0.5), out, Vector3.ONE, 0.0, 0.05, 1)
+	if length > 24.0:
+		site.put(&"street_plate_service", a + along * (from + length * 0.5) + out * SIDEWALK, along, Vector3.ONE, 0.0, SIDEWALK_RISE)
+
+
+## A hole in the kerb lane, fenced off, with a warning sign before it.
+static func _road_works(site: Site, start: Vector2, along: Vector2, out: Vector2) -> void:
+	# Traffic on this side comes from the far end.
+	var lane := start + out * (KERB - 0.1)
+	if not site.is_free(PackedVector2Array([lane - out, lane + out * 0.8, lane + along * 11.0 + out * 0.8, lane + along * 11.0 - out]), 1):
+		return
+	if site.put(&"road_sign_diamond", start + along * 17.0 + out * SIDEWALK, along, Vector3.ONE, 0.05, SIDEWALK_RISE):
+		site.city.labels.append({"text": "!", "height": 0.42, "color": Color("22262a"), "transform": (site.city.street[-1]["transform"] as Transform3D).translated_local(Kit.anchor(&"road_sign_diamond", "sign_text") + Vector3(0.0, 0.0, 0.012))})
+	site.put(&"road_works_barricade", lane + along * 10.6, along, Vector3.ONE, 0.0, 0.06, 1)
+	site.put(&"road_works_jersey", lane + along * 0.4, -along, Vector3.ONE, 0.0, 0.06, 1)
+	for step in 5:
+		site.put(&"road_works_cone" if step % 2 == 0 else &"road_works_drum", lane + along * (1.8 + 1.8 * float(step)) - out * 0.75, along, Vector3.ONE, 0.0, 0.06, 1)
+	site.paint(PackedVector2Array([lane + along * 3.0 - out * 0.3, lane + along * 8.0 - out * 0.3, lane + along * 8.0 + out * 0.6, lane + along * 3.0 + out * 0.6]), Color.WHITE, 0.09, "ground_soil")
 
 
 ## Benches, planters and bicycle racks stand where people stop: beside doors open to the public.

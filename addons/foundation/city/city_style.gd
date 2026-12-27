@@ -1,8 +1,9 @@
 extends RefCounted
 
-## What a building looks like from the street. District, purpose and year of construction choose its
-## walls, roof, windows and fittings: a 1910 terrace is brick with sash windows and a chimney, a
-## 2015 office is glass with a flat roof full of air conditioners, a town hall has a portico.
+## What a building looks like from the street. Its district and year of construction choose one of the
+## exterior kit's twelve styles, each in two looks: a 1910 terrace is brick with bay windows under a
+## slate roof, a 1920 town hall is pale stone with a balustrade, a 1995 works is corrugated steel. Its purpose
+## adds shop fronts, roller doors, balconies, a hanging sign and what stands on the roof.
 ## Node-free; the builder turns a Look into meshes.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
@@ -10,51 +11,22 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 
-const VICTORIAN := &"victorian"
-const INTERWAR := &"interwar"
-const MIDCENTURY := &"midcentury"
-const LATE := &"late"
-const MODERN := &"modern"
-## Each era and the first year after it.
-const ERAS := [[VICTORIAN, 1920], [INTERWAR, 1946], [MIDCENTURY, 1975], [LATE, 2000], [MODERN, 9999]]
-const WINDOWS := {VICTORIAN: &"window_sash", INTERWAR: &"window_grid", MIDCENTURY: &"window_casement", LATE: &"window_picture", MODERN: &"window_picture"}
-
-## Wall texture and its possible colours, by district ("house" for homes) and era.
-const WALLS := {
-	&"house": {
-		VICTORIAN: [["siding", ["d9c9a3", "a9bfb4", "c9a39a", "b7b9cf", "e8e2d0"]], ["brick", ["b4644c", "a5533f"]]],
-		INTERWAR: [["brick", ["b0654c", "8f5a48"]], ["stucco", ["e9dcc0", "d8c7a4"]]],
-		MIDCENTURY: [["siding", ["dfe3dc", "c6d3cf", "d8c9ac", "b9c7a8"]], ["brick", ["c08a68"]]],
-		LATE: [["stucco", ["e3d3ba", "d7bfa3", "cfc8bb"]], ["siding", ["cdd3d8", "bfb8a8"]]],
-		MODERN: [["siding", ["f1f0ec", "5b646b", "9a7a5a"]], ["stucco", ["f3f2ee", "777d80"]]],
-	},
-	Region.COMMERCIAL: {
-		VICTORIAN: [["brick", ["a5533f", "8d4a3c", "b9765a"]]],
-		INTERWAR: [["stone", ["e4d8bd", "d3c8b4", "cdb893"]], ["brick", ["9b5b47"]]],
-		MIDCENTURY: [["panel", ["d5d6cf", "c4c9c4", "d9ccb2"]], ["brick", ["c39a78"]]],
-		LATE: [["panel", ["c9b8a2", "b3b4b2", "bfa58c"]], ["stucco", ["d9c4a5"]]],
-		MODERN: [["glass", ["ffffff", "d6eaf0", "e6efe6"]], ["panel", ["4b5359", "eceeee"]]],
-	},
-	Region.ADMINISTRATIVE: {
-		VICTORIAN: [["stone", ["e9e0ca", "ded6c6"]]],
-		INTERWAR: [["stone", ["efe9da", "d9d2c2"]]],
-		MIDCENTURY: [["stone", ["dddcd4"]], ["panel", ["d8d8d2"]]],
-		LATE: [["panel", ["d6cfc2", "c8ccce"]]],
-		MODERN: [["panel", ["f1f2f1"]], ["glass", ["e8f3f5"]]],
-	},
-	Region.INDUSTRIAL: {
-		VICTORIAN: [["brick", ["8d4a3c", "7b4a3e"]]],
-		INTERWAR: [["brick", ["94604a", "a56b50"]]],
-		MIDCENTURY: [["panel", ["c4c4bc", "b5bab4"]], ["metal", ["9fb0a8"]]],
-		LATE: [["metal", ["c9d2d6", "8fa3b3", "b8a88c"]]],
-		MODERN: [["metal", ["e4e8ea", "5f7f97", "6d7478"]]],
-	},
+## Eras of the kit, and the first year after each.
+const OLD := &"old"
+const MID := &"mid"
+const NEW := &"new"
+const ERAS := [[OLD, 1940], [MID, 1980], [NEW, 9999]]
+## Light washes over the coloured wall textures, so neighbours of one style still differ.
+const TINTS: PackedStringArray = ["ffffff", "f6efe4", "e9eef2", "f3e6dc", "e6ebe0", "dcdcda"]
+const PURPOSE := {
+	Layout.HOUSE: "house", Layout.APARTMENTS: "apartments", Layout.FLATS_OVER_SHOP: "flats_over_shop", Layout.SHOP: "shop",
+	Layout.CAFE: "cafe", Layout.OFFICE: "office", Layout.CLINIC: "clinic", Layout.WAREHOUSE: "works",
 }
-const TRIMS := {
-	VICTORIAN: ["e6dcc6", "4a3428", "f0ead8"], INTERWAR: ["e8e0cc", "3f4a44"], MIDCENTURY: ["f0efe8", "5a6b66"],
-	LATE: ["8d8478", "5d6468"], MODERN: ["2f3438", "e9ecec"],
-}
-const ROOFS := {VICTORIAN: ["5a5f66", "7a4a3c"], INTERWAR: ["8a4f3c", "64605a"], MIDCENTURY: ["6d6a62", "4f5b57"], LATE: ["84604c", "5c5f62"], MODERN: ["3f4448", "565c60"]}
+## Height of one kit storey, and the opening its doors and entrances fit.
+const KIT_STOREY := 3.2
+const KIT_DOOR := Vector2(1.5, 2.4)
+## A shop front is one bay wide.
+const BAY := 3.1
 
 const SHOP_NAMES := {
 	Layout.SHOP: ["Corner Grocery", "Paper & Ink", "Blue Door Books", "The Shoe Bench", "Lantern Antiques", "Tick Tock Clocks", "Needle & Thread", "Green Thumb", "Sunday Records", "Hardware & Paint", "Little Fox Toys", "Harvest Market"],
@@ -73,33 +45,42 @@ class Look:
 	var zone: StringName
 	var year := 0
 	var era: StringName
+	## Key of the kit's style, "<district>_<era>", and which of its two looks this is.
+	var style := ""
+	var letter := "a"
 	## Proper name, or empty for ordinary homes.
 	var title := ""
-	var wall := "brick"
+	## Names of the wall, base and roof textures.
+	var wall := ""
+	var cladding := ""
+	var covering := ""
+	## Wash over the wall texture, and the colour the wall has with it.
 	var wall_color := Color.WHITE
+	var tone := Color.WHITE
 	var trim := Color.WHITE
-	var roof_color := Color.GRAY
 	## &"flat", &"gable" or &"hip"
 	var roof := &"flat"
 	var rise := 0.0
-	var parapet := 0.0
-	var window := &"window_sash"
+	## Kit pieces of this look by type: "window", "door", "cornice" and so on.
+	var pieces: Dictionary = {}
 	## Pieces fixed to the building, in the same form as furniture.
 	var parts: Array[Dictionary] = []
 	## Plain painted boxes: {"frame", "size", "color"}
 	var boxes: Array[Dictionary] = []
 	var labels: Array[Dictionary] = []
+	## Stretches of the front wall behind shop fronts, as [from, to]; its lower windows need no frames.
+	var fronts: Array[Vector2] = []
 	var dressed := false
 
 	func fingerprint() -> String:
-		return var_to_str([zone, year, title, wall, wall_color, roof, window, parts, boxes, labels])
+		return var_to_str([zone, year, title, wall, wall_color, roof, parts, boxes, labels])
 
 
 static func era_for(year: int) -> StringName:
 	for entry: Array in ERAS:
 		if year < entry[1]:
 			return entry[0]
-	return MODERN
+	return NEW
 
 
 ## District of a building: the tile's own, or whatever its land use suggests.
@@ -130,6 +111,12 @@ static func kind_for(zone: StringName, building: FoundationBuildingRecord, roll:
 	return table[0][0]
 
 
+static func purpose(item: RefCounted) -> String:
+	if item.kind == Layout.OFFICE and item.look.zone == Region.ADMINISTRATIVE:
+		return "civic"
+	return PURPOSE.get(item.kind, "house")
+
+
 ## Gives every building its age, materials and name.
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
@@ -147,19 +134,21 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.zone = zone_for(result, item)
 		look.year = region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
 		look.era = era_for(look.year)
+		look.style = "%s_%s" % [look.zone, look.era]
+		look.letter = "a" if rng.randf() < 0.5 else "b"
+		var style: Dictionary = Kit.STYLES[look.style]
+		var chosen: Dictionary = style["looks"][look.letter]
+		look.wall = String(chosen["wall"]).get_file().get_basename()
+		look.cladding = String(chosen["cladding"]).get_file().get_basename()
+		look.covering = String(style["roof"]).get_file().get_basename()
+		look.pieces = chosen["pieces"]
+		look.wall_color = Color(TINTS[rng.randi_range(0, TINTS.size() - 1)])
+		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
+		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
 		var home: bool = item.kind == Layout.HOUSE or (item.kind == Layout.APARTMENTS and look.zone == Region.RESIDENTIAL and item.building.floor_count < 3)
-		var choices: Array = WALLS[&"house" if home else (Region.COMMERCIAL if look.zone == Region.RESIDENTIAL else look.zone)][look.era]
-		var material: Array = choices[rng.randi_range(0, choices.size() - 1)]
-		look.wall = material[0]
-		look.wall_color = _pick(rng, material[1])
-		look.trim = _pick(rng, TRIMS[look.era])
-		look.roof_color = _pick(rng, ROOFS[look.era])
-		look.window = WINDOWS[look.era]
-		if home and item.building.footprint.size() == 4 and not (look.era == MODERN and rng.randf() < 0.6):
-			look.roof = &"hip" if look.era in [INTERWAR, LATE] else &"gable"
-			look.rise = {VICTORIAN: 1.0, INTERWAR: 0.75, MIDCENTURY: 0.42, LATE: 0.6, MODERN: 0.5}[look.era]
-		else:
-			look.parapet = {VICTORIAN: 0.8, INTERWAR: 1.1, MIDCENTURY: 0.35, LATE: 0.6, MODERN: 0.5}[look.era]
+		if home and item.building.footprint.size() == 4 and style["pitched_roof"]:
+			look.roof = &"hip" if look.era == MID and rng.randf() < 0.5 else &"gable"
+			look.rise = {OLD: rng.randf_range(0.8, 1.0), MID: rng.randf_range(0.45, 0.7)}[look.era]
 		if item.kind == &"" or home or item.kind == Layout.APARTMENTS:
 			continue
 		var names: Array = Array(CIVIC) if look.zone == Region.ADMINISTRATIVE and item.kind == Layout.OFFICE else SHOP_NAMES[item.kind]
@@ -171,7 +160,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		used[look.title] = true
 
 
-## Fixes doors, signs, balconies, roof equipment and so on to a building whose windows are final.
+## Fixes trim, doors, signs, balconies, roof equipment and so on to a building whose windows are final.
 static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Dictionary]) -> void:
 	var look: Look = item.look
 	if look.dressed:
@@ -184,24 +173,20 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		wall["base"] = base
 		if wall["door"].has_area():
 			_dress_front(item, look, wall, storey, rng)
-		elif item.kind == Layout.WAREHOUSE:
-			_add_roller_doors(look, wall, rng)
-	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and look.era in [VICTORIAN, INTERWAR]:
+		else:
+			_dress_side(item, look, wall, storey, rng)
+		_trim(item, look, wall, storey)
+	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and look.era == OLD:
 		_add_fire_escape(item, look, walls, storey)
-	if look.era in [VICTORIAN, INTERWAR] and look.roof == &"flat":
-		_add_cornice(item, look, walls)
-	if look.era in [MODERN, LATE, MIDCENTURY] and item.building.floor_count >= 3 and look.wall != "glass":
-		_add_piers(item, look, walls)
 	_dress_roof(item, look, base + item.building.height, rng)
 
 
 # --- Walls
 
-## Adds a kit piece with its back to the wall. `height` is above the ground floor.
-static func _fix(look: Look, asset: StringName, wall: Dictionary, distance: float, height: float, scale := Vector3.ONE, gap := 0.02) -> void:
-	var size: Vector3 = Kit.SIZES[asset] * scale
+## Hangs a wall piece on a wall by its own origin. `height` is above the ground floor.
+static func _hang(look: Look, asset: StringName, wall: Dictionary, distance: float, height: float, scale := Vector3.ONE) -> void:
 	var out: Vector2 = wall["out"]
-	var at: Vector2 = wall["a"] + wall["along"] * distance + out * (size.z * 0.5 + gap)
+	var at: Vector2 = wall["a"] + wall["along"] * distance
 	_add(look, asset, Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x, wall["base"] + height, at.y)), scale)
 
 
@@ -209,9 +194,11 @@ static func _add(look: Look, asset: StringName, frame: Transform3D, scale := Vec
 	look.parts.append({"asset": asset, "transform": frame, "scale": scale, "size": Kit.SIZES[asset] * scale, "id": StringName("part_%d" % look.parts.size())})
 
 
-static func _text(look: Look, text: String, wall: Dictionary, distance: float, height: float, letter: float, color: Color, gap: float) -> void:
+## A line of letters no wider than `room`.
+static func _text(look: Look, text: String, wall: Dictionary, distance: float, height: float, letter: float, color: Color, gap: float, room := INF) -> void:
 	var out: Vector2 = wall["out"]
 	var at: Vector2 = wall["a"] + wall["along"] * distance + out * gap
+	letter = minf(letter, room / (float(text.length()) * 0.66))
 	look.labels.append({"text": text, "transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x, wall["base"] + height, at.y)), "height": letter, "color": color})
 
 
@@ -221,133 +208,233 @@ static func _box(look: Look, wall: Dictionary, distance: float, height: float, s
 	look.boxes.append({"frame": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x, wall["base"] + height + size.y * 0.5, at.y)), "size": size, "color": color})
 
 
+## Repeats a one-metre piece along a wall, stretched slightly to fill it exactly.
+static func _row(look: Look, asset: StringName, wall: Dictionary, from: float, to: float, height: float) -> void:
+	var count := maxi(1, roundi(to - from))
+	var wide := (to - from) / float(count)
+	for index in count:
+		_hang(look, asset, wall, from + (float(index) + 0.5) * wide, height, Vector3(wide, 1.0, 1.0))
+
+
+## Plinth, storey bands, corner strips, cornice and parapet.
+static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float) -> void:
+	var length: float = wall["length"]
+	var top: float = item.building.height
+	var door: Rect2 = wall["door"]
+	if length < 1.0:
+		return
+	if look.pieces.has("plinth"):
+		var plinth := StringName(look.pieces["plinth"])
+		var clear: Array[Vector2] = [Vector2(0.0, length)]
+		var gaps: Array = wall.get("fronts", []).duplicate()
+		if door.has_area():
+			gaps.append(Vector2(door.position.x - 0.35, door.end.x + 0.35))
+		for gap: Vector2 in gaps:
+			var rest: Array[Vector2] = []
+			for span in clear:
+				rest.append(Vector2(span.x, minf(span.y, gap.x)))
+				rest.append(Vector2(maxf(span.x, gap.y), span.y))
+			clear = rest.filter(func(span: Vector2) -> bool: return span.y - span.x > 0.6)
+		for span in clear:
+			_hang(look, plinth, wall, (span.x + span.y) * 0.5, 0.0, Vector3(span.y - span.x, 1.0, 1.0))
+	if look.pieces.has("band"):
+		for level in range(1, item.building.floor_count):
+			_hang(look, StringName(look.pieces["band"]), wall, length * 0.5, storey * float(level), Vector3(length + 0.1, 1.0, 1.0))
+	if look.pieces.has("pilaster") and length > 3.0:
+		for spot: float in [0.2, length - 0.2]:
+			if _blocked(wall, spot, 0.2, 0.0, top) or wall.get("fronts", []).any(func(front: Vector2) -> bool: return front.x < spot + 0.2 and front.y > spot - 0.2):
+				continue
+			for level in item.building.floor_count:
+				_hang(look, StringName(look.pieces["pilaster"]), wall, spot, storey * float(level), Vector3(1.0, storey / KIT_STOREY, 1.0))
+	if look.roof != &"flat":
+		return
+	# One wall of every corner runs on past it, so the two meet without lying in each other.
+	if look.pieces.has("cornice"):
+		var cornice := StringName(look.pieces["cornice"])
+		_row(look, cornice, wall, 0.0, length + maxf(0.0, Kit.PIECES[cornice]["max"][2]), top)
+	if look.pieces.has("parapet"):
+		_row(look, StringName(look.pieces["parapet"]), wall, minf(0.23, length * 0.2), length, top)
+
+
 static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey: float, rng: RandomNumberGenerator) -> void:
 	var door: Rect2 = wall["door"]
 	var middle := door.get_center().x
 	var length: float = wall["length"]
-	var old := look.era in [VICTORIAN, INTERWAR]
+	var top: float = item.building.height
 	# Everything over the door has to fit on the wall it hangs on.
 	var room := 2.0 * minf(middle, length - middle)
-	match item.kind:
-		Layout.HOUSE, &"":
-			var cover := &"canopy_gable" if old else (&"canopy_glass" if look.era == MODERN else &"canopy_slab")
-			_fix(look, cover, wall, middle, 2.5, Vector3(clampf(room / Kit.SIZES[cover].x, 0.6, 1.0), 1.0, 1.0))
-			_add_lamps(look, wall, middle, door.size.x * 0.5 + 0.35, &"wall_lantern" if old else &"wall_cage")
-		Layout.APARTMENTS:
-			var cover := &"canopy_arched" if old else (&"canopy_glass" if look.era == MODERN else &"canopy_slab")
-			_fix(look, cover, wall, middle, 2.5)
-			_add_lamps(look, wall, middle, door.size.x * 0.5 + 0.5, &"wall_lantern" if old else &"wall_cage")
-			_add_balconies(look, wall, storey, &"balcony_bars" if look.era in [VICTORIAN, INTERWAR, MIDCENTURY] else &"balcony_glass")
-		Layout.SHOP, Layout.CAFE, Layout.FLATS_OVER_SHOP:
-			var board := &"sign_framed" if look.era == VICTORIAN else (&"sign_lamps" if look.era in [INTERWAR, MIDCENTURY] else &"sign_plain")
-			var wide := minf(room, 5.2)
-			_fix(look, board, wall, middle, 2.5, Vector3(wide / Kit.SIZES[board].x, 0.95, 1.0))
-			_text(look, look.title, wall, middle, 2.77, 0.36 * clampf(wide / (float(look.title.length()) * 0.24), 0.3, 1.0), Color("f7edd4"), 0.24 if board == &"sign_framed" else 0.17)
-			for rect: Rect2 in wall["openings"]:
-				if rect.position.y < storey and absf(rect.get_center().x - middle) > wide * 0.5 + 1.0:
-					_fix(look, &"awning_sloped" if old else &"awning_scalloped", wall, rect.get_center().x, 2.36, Vector3(0.72, 1.0, 1.0))
-			var symbol := &"blade_cup" if item.kind == Layout.CAFE else (&"blade_bag" if item.kind == Layout.SHOP else &"blade_plate")
-			for side: float in [1.0, -1.0]:
-				var spot := middle + side * (wide * 0.5 + 0.25)
-				if spot > 0.3 and spot < length - 0.3 and not _blocked(wall, spot, 0.2, 3.3, 4.2):
-					_fix(look, symbol, wall, spot, 3.3)
-					break
-			if item.kind == Layout.FLATS_OVER_SHOP:
-				_add_balconies(look, wall, storey, &"balcony_bars")
-		Layout.CLINIC:
-			_fix(look, &"canopy_slab", wall, middle, 2.5)
-			_fix(look, &"blade_cross", wall, clampf(middle + 1.7, 0.4, length - 0.4), 2.6)
-			_text(look, look.title, wall, middle, 3.3, 0.3, look.trim, 0.06)
-		Layout.WAREHOUSE:
-			_fix(look, &"canopy_slab", wall, middle, 2.5)
-			_add_lamps(look, wall, middle, door.size.x * 0.5 + 0.5, &"wall_cage")
-			_text(look, look.title.to_upper(), wall, length * 0.5, item.building.height - 0.42, 0.5, look.trim, 0.06)
-			_add_roller_doors(look, wall, rng)
-		_:
-			if look.zone == Region.ADMINISTRATIVE and room > 5.4 and look.era != MODERN:
-				var porch := &"portico" if old else &"portico_square"
-				var scale := 1.35 if item.building.floor_count > 1 else 0.95
-				_fix(look, porch, wall, middle, 0.0, Vector3.ONE * scale)
-				# Columns stand on blocks that reach the ground.
-				var size: Vector3 = Kit.SIZES[porch] * scale
-				for side: float in [-1.0, 1.0]:
-					for share: float in [0.27, 0.5]:
-						_box(look, wall, middle + side * share * 2.0 * (size.x * 0.5 - 0.23 * scale), -1.6, Vector3(0.36 * scale, 1.6, 0.4), look.wall_color.darkened(0.1))
-						look.boxes[-1]["frame"].origin += Vector3(wall["out"].x, 0.0, wall["out"].y) * (size.z - 0.42 * scale)
-				_text(look, look.title, wall, middle, size.y * 0.79, 0.34 * scale, Color("4a4438"), size.z + 0.06)
-			elif look.era == MODERN:
-				_fix(look, &"canopy_glass", wall, middle, 2.5, Vector3(minf(room / 2.1, 1.5), 1.0, 1.3))
-				_text(look, look.title, wall, middle, 3.35, 0.34, look.trim, 0.06)
-			else:
-				_fix(look, &"canopy_arched" if old else &"canopy_slab", wall, middle, 2.5)
-				_text(look, look.title, wall, middle, 3.3, 0.32, look.trim, 0.06)
+	var use := purpose(item)
+	var entrance := StringName(look.pieces["entrance"])
+	var fit := Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, minf(1.2, room / Kit.SIZES[entrance].x)), minf(1.0, (top - 0.1) / Kit.SIZES[entrance].y), 1.0)
+	if use == "civic" and look.era == OLD and room > 5.4:
+		_portico(item, look, wall, middle)
+	else:
+		_hang(look, entrance, wall, middle, 0.0, fit)
+	if use in ["house", "apartments", "works", "clinic"]:
+		_add_lamps(look, wall, middle, Kit.SIZES[entrance].x * fit.x * 0.5 + 0.25)
+	var half: float = Kit.SIZES[entrance].x * fit.x * 0.5 + 0.12
+	match String(Kit.PURPOSES[use]["ground"]):
+		"storefront":
+			_add_shop_fronts(look, wall, middle, half)
+		"roller_door":
+			_add_roller_doors(item, look, wall, rng)
+	if Kit.PURPOSES[use]["balconies"] or (use == "flats_over_shop" and rng.randf() < 0.5):
+		_add_balconies(look, wall, storey)
+	# The proper name goes over the door unless a shop front already carries it.
+	var crowned := use in ["shop", "cafe", "works", "civic"] and look.roof == &"flat" and look.pieces.has("pediment") and length > 5.0 and rng.randf() < 0.5
+	if crowned:
+		var pediment := StringName(look.pieces["pediment"])
+		var wide: float = minf(length * 0.55, 4.8) / Kit.SIZES[pediment].x
+		_hang(look, pediment, wall, length * 0.5, top + (0.7 if look.pieces.has("parapet") else 0.0), Vector3(wide, minf(wide, 1.0), 1.0))
+	if not look.title.is_empty() and use not in ["shop", "cafe", "flats_over_shop", "civic"] or (use == "civic" and look.era != OLD):
+		var ink := Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438")
+		var high := storey + 0.5 if item.building.floor_count > 1 else minf(top - 0.45, 3.65)
+		_text(look, look.title.to_upper() if use == "works" else look.title, wall, middle, high, 0.34, ink, 0.09, room - 0.6)
+		half = maxf(half, minf(0.34 * (0.44 if use == "works" else 0.35) * float(look.title.length()), (room - 0.6) * 0.5))
+	_add_sign(item, look, wall, storey, middle, half, String(Kit.PURPOSES[use]["icon"]))
 
 
-static func _add_lamps(look: Look, wall: Dictionary, middle: float, reach: float, asset: StringName) -> void:
+## The sign that tells the purpose of a building from down the street.
+static func _add_sign(item: RefCounted, look: Look, wall: Dictionary, storey: float, middle: float, half: float, icon: String) -> void:
+	# A house needs none; a district without this icon borrows the shopping street's.
+	var sign: String = Kit.STYLES[look.style]["signs"].get(icon, "sign_%s_commercial_%s" % [icon, look.era])
+	if icon == "house" or not Kit.SIZES.has(StringName(sign)):
+		return
+	var level: float = storey if item.building.floor_count > 1 else item.building.height - 1.0
+	for reach: float in [half + 0.45, half + 1.2, half + 2.2]:
+		for side: float in [1.0, -1.0]:
+			var spot := middle + side * reach
+			if spot > 0.6 and spot < wall["length"] - 0.6 and not _blocked(wall, spot, 0.45, level, level + 0.9):
+				_hang(look, StringName(sign), wall, spot, level + 0.02)
+				return
+
+
+static func _portico(item: RefCounted, look: Look, wall: Dictionary, middle: float) -> void:
+	var scale := 1.35 if item.building.floor_count > 1 else 0.95
+	var size: Vector3 = Kit.SIZES[&"portico"] * scale
+	var out: Vector2 = wall["out"]
+	var at: Vector2 = wall["a"] + wall["along"] * middle + out * (size.z * 0.5 + 0.02)
+	_add(look, &"portico", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x, wall["base"], at.y)), Vector3.ONE * scale)
+	# Columns stand on blocks that reach the ground.
+	for side: float in [-1.0, 1.0]:
+		for share: float in [0.27, 0.5]:
+			_box(look, wall, middle + side * share * 2.0 * (size.x * 0.5 - 0.23 * scale), -1.6, Vector3(0.36 * scale, 1.6, 0.4), look.tone.darkened(0.1))
+			look.boxes[-1]["frame"].origin += Vector3(out.x, 0.0, out.y) * (size.z - 0.42 * scale)
+	_text(look, look.title, wall, middle, size.y * 0.79, 0.34 * scale, Color("4a4438"), size.z + 0.06)
+
+
+## Shop fronts fill the ground floor on both sides of the door; the longest run carries the name.
+static func _add_shop_fronts(look: Look, wall: Dictionary, middle: float, half: float) -> void:
+	var asset := StringName(look.pieces["storefront"])
+	var text := Kit.anchor(asset, "sign_text")
+	var fronts: Array[Vector2] = []
+	var best := Vector2.ZERO
+	for run: Vector2 in [Vector2(0.1, middle - half), Vector2(middle + half, wall["length"] - 0.1)]:
+		var count := int((run.y - run.x) / (BAY * 0.7))
+		if count < 1:
+			continue
+		count = clampi(roundi((run.y - run.x) / BAY), 1, count)
+		var wide := minf((run.y - run.x) / float(count), BAY * 1.25)
+		# A short run hugs the door.
+		var from := run.x if run.x > middle else run.y - wide * float(count)
+		for index in count:
+			_hang(look, asset, wall, from + (float(index) + 0.5) * wide, 0.0, Vector3(wide / Kit.SIZES[asset].x, 1.0, 1.0))
+		fronts.append(Vector2(from, from + wide * float(count)))
+		if wide * float(count) > best.y - best.x:
+			best = fronts[-1]
+	wall["fronts"] = fronts
+	look.fronts = fronts
+	var ink := Color("f7edd4") if Color(Kit.PIECES[asset]["color"]).get_luminance() < 0.62 else Color("2f3438")
+	if best != Vector2.ZERO:
+		_text(look, look.title, wall, (best.x + best.y) * 0.5, text.y, 0.3, ink, text.z + 0.02, best.y - best.x - 0.4)
+	else:
+		_text(look, look.title, wall, middle, 3.62, 0.3, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.09, 2.0 * middle - 0.4)
+
+
+static func _dress_side(item: RefCounted, look: Look, wall: Dictionary, storey: float, rng: RandomNumberGenerator) -> void:
+	var use := purpose(item)
+	var length: float = wall["length"]
+	if use == "works":
+		_add_roller_doors(item, look, wall, rng)
+	elif use in ["shop", "cafe", "clinic"]:
+		for rect: Rect2 in wall["openings"]:
+			if rect.position.y < storey and rect.end.y + 0.45 < storey and rng.randf() < 0.6:
+				_hang(look, StringName(look.pieces["awning"]), wall, rect.get_center().x, rect.end.y + 0.42)
+	elif look.era != OLD and use in ["apartments", "flats_over_shop", "office"]:
+		# Air conditioners somebody hung under the windows later.
+		for rect: Rect2 in wall["openings"]:
+			if rect.position.y > storey and rng.randf() < 0.18:
+				_hang(look, &"wall_fitting_ac_unit", wall, rect.get_center().x, rect.position.y - 0.62)
+	if length > 4.0 and rng.randf() < 0.5:
+		for fitting: Array in [[&"wall_fitting_meter", 0.75, 0.9], [&"wall_fitting_vent" if use != "house" else &"wall_fitting_meter", length - 0.9, 2.3], [&"wall_fitting_alarm", 1.6, 2.7]]:
+			if (fitting[0] != &"wall_fitting_alarm" or use in ["shop", "works", "office"]) and not _blocked(wall, fitting[1], 0.4, fitting[2] - 0.1, fitting[2] + 0.8) and not _taken(look, wall, fitting[1], 0.4):
+				_hang(look, fitting[0], wall, fitting[1], fitting[2])
+
+
+## True where a roller door or dock already hangs on this wall.
+static func _taken(look: Look, wall: Dictionary, x: float, half: float) -> bool:
+	return wall.get("doors", []).any(func(door: Vector2) -> bool: return door.x < x + half and door.y > x - half)
+
+
+static func _add_lamps(look: Look, wall: Dictionary, middle: float, reach: float) -> void:
 	for side: float in [-1.0, 1.0]:
 		var spot := middle + side * reach
-		if spot > 0.2 and spot < wall["length"] - 0.2 and not _blocked(wall, spot, 0.15, 1.7, 2.2):
-			_fix(look, asset, wall, spot, 1.75)
+		if spot > 0.2 and spot < wall["length"] - 0.2 and not _blocked(wall, spot, 0.15, 1.7, 2.3):
+			_hang(look, &"wall_fitting_lamp", wall, spot, 1.8)
 
 
 static func _blocked(wall: Dictionary, x: float, half: float, low: float, high: float) -> bool:
 	return wall["openings"].any(func(rect: Rect2) -> bool: return rect.position.x < x + half and rect.end.x > x - half and rect.position.y < high and rect.end.y > low)
 
 
-static func _add_balconies(look: Look, wall: Dictionary, storey: float, asset: StringName) -> void:
+static func _add_balconies(look: Look, wall: Dictionary, storey: float) -> void:
+	var asset := StringName(look.pieces["balcony"])
+	var half: float = Kit.SIZES[asset].x * 0.5
 	var taken: Array[Vector2] = []
 	for rect: Rect2 in wall["openings"]:
 		var level := floorf(rect.position.y / storey)
 		var x := rect.get_center().x
-		# Shop signs take the wall under the first upper windows.
-		if level < 1.0 or x < 1.15 or x > wall["length"] - 1.15 or taken.any(func(other: Vector2) -> bool: return other.y == level and absf(other.x - x) < 2.4):
+		if level < 1.0 or x < half or x > wall["length"] - half or taken.any(func(other: Vector2) -> bool: return other.y == level and absf(other.x - x) < half * 2.0 + 0.1):
+			continue
+		# The entrance and the sign beside it reach a little above the first storey line.
+		if level == 1.0 and absf(x - wall["door"].get_center().x) < half + 2.6:
 			continue
 		taken.append(Vector2(x, level))
-		_fix(look, asset, wall, x, level * storey + 0.02)
+		_hang(look, asset, wall, x, level * storey + 0.12)
 
 
-static func _add_roller_doors(look: Look, wall: Dictionary, rng: RandomNumberGenerator) -> void:
-	var size: Vector3 = Kit.SIZES[&"roller_door"]
-	var x := size.x * 0.5 + 0.8
-	var placed := 0
-	while x < wall["length"] - size.x * 0.5 - 0.8 and placed < 3:
+static func _add_roller_doors(item: RefCounted, look: Look, wall: Dictionary, rng: RandomNumberGenerator) -> void:
+	var asset := {OLD: &"roller_door_boards", MID: &"roller_door_roller", NEW: &"roller_door_sectional"}[look.era] as StringName
+	var size: Vector3 = Kit.SIZES[asset]
+	var doors: Array[Vector2] = []
+	var x := size.x * 0.5 + 0.5
+	while x < wall["length"] - size.x * 0.5 - 0.5 and doors.size() < 3:
 		var door: Rect2 = wall["door"]
 		if _blocked(wall, x, size.x * 0.5 + 0.1, 0.0, size.y) or (door.has_area() and absf(door.get_center().x - x) < size.x * 0.5 + 1.9):
 			x += 0.5
 			continue
-		_fix(look, &"roller_door", wall, x, -0.15)
-		placed += 1
-		x += size.x + rng.randf_range(1.2, 4.0)
+		# Lorries back up to a raised door with a dock below it, where there is height for one.
+		var dock: bool = not door.has_area() and wall["length"] > 12.0 and item.building.height > 4.7 and doors.is_empty() and rng.randf() < 0.6 and not _blocked(wall, x, 2.8, 0.0, 4.5)
+		if dock:
+			_hang(look, Kit.one_of(&"loading_dock", rng.randi()), wall, x, 0.0)
+		_hang(look, asset, wall, x, 1.12 if dock else 0.0)
+		doors.append(Vector2(x - size.x * 0.5 - 0.3, x + size.x * 0.5 + (1.4 if dock else 0.3)))
+		x += size.x + rng.randf_range(1.6, 4.0)
+	wall["doors"] = doors
 
 
 static func _add_fire_escape(item: RefCounted, look: Look, walls: Array[Dictionary], storey: float) -> void:
+	var wide: float = Kit.SIZES[&"fire_escape_stair"].x * 0.5 + 0.1
 	for wall in walls:
 		if wall["door"].has_area():
 			continue
 		for rect: Rect2 in wall["openings"]:
 			var x := rect.get_center().x
-			if rect.position.y < storey or rect.position.y > storey * 2.0 or x < 1.6 or x > wall["length"] - 1.6:
+			if rect.position.y < storey or rect.position.y > storey * 2.0 or x < wide or x > wall["length"] - wide:
 				continue
 			for level in range(1, item.building.floor_count):
-				_fix(look, &"fire_escape", wall, x, storey * float(level), Vector3(1.0, storey / 3.05, 1.0))
+				_hang(look, &"fire_escape_stair" if level < item.building.floor_count - 1 else &"fire_escape_ladder", wall, x, storey * float(level), Vector3(1.0, storey / KIT_STOREY, 1.0))
 			return
-
-
-static func _add_cornice(item: RefCounted, look: Look, walls: Array[Dictionary]) -> void:
-	for wall in walls:
-		var count := int(wall["length"] / 1.1)
-		for index in count:
-			_box(look, wall, (float(index) + 0.5) * wall["length"] / float(count), item.building.height - 0.5, Vector3(0.18, 0.36, 0.26), look.trim)
-
-
-## Vertical ribs between window columns, over the full height.
-static func _add_piers(item: RefCounted, look: Look, walls: Array[Dictionary]) -> void:
-	for wall in walls:
-		var count := int(wall["length"] / 4.0)
-		for index in range(count + 1):
-			var x: float = clampf(float(index) * wall["length"] / float(maxi(count, 1)), 0.15, wall["length"] - 0.15)
-			if not _blocked(wall, x, 0.2, 0.0, item.building.height) and not (wall["door"].has_area() and absf(wall["door"].get_center().x - x) < 2.8):
-				_box(look, wall, x, -0.1, Vector3(0.28, item.building.height + 0.1, 0.16), look.wall_color.darkened(0.12) if look.wall != "panel" else look.trim)
 
 
 # --- Roofs
@@ -370,48 +457,61 @@ static func roof_shape(look: Look, footprint: PackedVector2Array) -> Dictionary:
 static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNumberGenerator) -> void:
 	var footprint: PackedVector2Array = item.building.footprint
 	if look.roof != &"flat":
-		if look.era in [VICTORIAN, INTERWAR, MIDCENTURY]:
-			var shape := roof_shape(look, footprint)
-			var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.2 if rng.randf() < 0.5 else 0.8)
-			_add(look, &"chimney", Transform3D(Basis.IDENTITY, Vector3(at.x, top + shape["rise"] - 0.7, at.y)))
+		var shape := roof_shape(look, footprint)
+		var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.2 if rng.randf() < 0.5 else 0.8)
+		_add(look, &"chimney_pair", Transform3D(Basis.IDENTITY, Vector3(at.x, top + shape["rise"] - 0.75, at.y)))
 		return
-	var wanted: Array[StringName] = []
+	var use := purpose(item)
 	var floors: int = item.building.floor_count
-	var old := look.era in [VICTORIAN, INTERWAR]
-	if look.zone == Region.INDUSTRIAL:
-		wanted.append_array([&"skylight_saw", &"skylight_saw", &"skylight_saw", &"roof_vent", &"roof_vent"] if old else [&"roof_vent", &"roof_vent", &"skylight", &"skylight", &"roof_unit_duct"])
-		if old:
-			wanted.push_front(&"smokestack")
-		elif rng.randf() < 0.35:
-			wanted.push_front(&"smokestack_steel")
-	elif old:
-		wanted.append_array([&"water_tank", &"chimney", &"roof_pipes", &"antenna"] if floors >= 4 else [&"chimney", &"roof_pipes"])
+	var wanted: Array[StringName] = []
+	for piece: String in Kit.PURPOSES[use]["roof"]:
+		wanted.append(StringName(piece))
+	if use == "works":
+		wanted.erase(&"smokestack")
+		if look.era == OLD or rng.randf() < 0.35:
+			wanted.push_front(&"smokestack_brick" if look.era == OLD else &"smokestack_steel")
+		if look.era != OLD:
+			wanted.erase(&"skylight_saw")
+			wanted.append_array([&"skylight_ridge", &"skylight_ridge"])
+		else:
+			wanted.append_array([&"skylight_saw", &"skylight_saw"])
+		wanted.append_array([&"roof_vent", &"rooftop_unit_duct"])
+	elif look.era == OLD:
+		wanted.append_array([&"water_tank_timber", &"chimney_pair", &"roof_pipes"] if floors >= 4 else [&"chimney_pair", &"roof_pipes"])
 	else:
-		wanted.append_array([&"roof_unit", &"roof_unit_duct", &"roof_pipes"])
+		wanted.append(&"roof_pipes")
 		if floors >= 3:
-			wanted.append_array([&"roof_unit", &"antenna_cell" if look.era == MODERN else &"antenna", &"skylight"])
-	var scales := {&"smokestack": Vector3(1.5, 2.6, 1.5), &"smokestack_steel": Vector3(0.9, 1.8, 0.9), &"skylight_saw": Vector3(2.0, 1.8, 1.8), &"water_tank": Vector3.ONE * 1.1}
+			wanted.append_array([&"rooftop_unit_fans", &"skylight_flat", &"water_tank_steel" if look.era == MID else &"solar_panels_low"])
+	if look.era == NEW:
+		wanted.append_array([&"solar_panels_low", &"solar_panels_low"])
+	if look.zone == Region.COMMERCIAL and look.era != OLD and floors in [2, 3] and rng.randf() < 0.3:
+		wanted.push_front(&"billboard_posts")
 	var taken: Array[PackedVector2Array] = []
 	var bounds: Rect2 = item.building.world_bounds
 	var inner := Geometry2D.offset_polygon(footprint, -0.7)
 	if inner.is_empty():
 		return
 	var yaw: float = -(footprint[1] - footprint[0]).angle()
-	for asset in wanted:
-		var scale: Vector3 = scales.get(asset, Vector3.ONE)
+	for name in wanted:
+		var asset := Kit.one_of(name, rng.randi())
 		for attempt in 10:
 			var at := bounds.position + Vector2(rng.randf(), rng.randf()) * bounds.size
 			var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, top, at.y))
-			var outline := Gen.box_corners_2d(frame, Kit.SIZES[asset] * scale, 0.2)
+			var outline := Gen.box_corners_2d(frame, Kit.SIZES[asset], 0.2)
 			if not Geometry2D.clip_polygons(outline, inner[0]).is_empty() or taken.any(func(other: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(outline, other).is_empty()):
 				continue
 			taken.append(outline)
-			_add(look, asset, frame, scale)
+			_add(look, asset, frame)
+			if asset in [&"billboard_posts_1", &"billboard_posts_2"]:
+				billboard_text(look.labels, asset, frame, rng)
 			break
 
 
-static func _pick(rng: RandomNumberGenerator, colors: Array) -> Color:
-	return Color(colors[rng.randi_range(0, colors.size() - 1)])
+const SLOGANS: PackedStringArray = ["FRESH EVERY DAY", "OPEN LATE", "CITY RADIO 98.4", "SUMMER SALE", "RIDE THE BUS", "NEW FLATS", "GOOD COFFEE", "SEE THE COAST"]
+
+
+static func billboard_text(labels: Array[Dictionary], asset: StringName, frame: Transform3D, rng: RandomNumberGenerator) -> void:
+	labels.append({"text": SLOGANS[rng.randi_range(0, SLOGANS.size() - 1)], "height": 0.52, "color": Color("fbf7ea"), "transform": frame.translated_local(Kit.anchor(asset, "sign_text") + Vector3(0.0, 0.0, 0.03))})
 
 
 static func _rng(result: Gen.AreaResult, item: RefCounted, key: String) -> RandomNumberGenerator:

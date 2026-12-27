@@ -90,9 +90,9 @@ const CENTER_GROUPS := {
 		[&"chair_dining", -0.5, 0.72, 180.0], [&"chair_dining", 0.5, 0.72, 180.0],
 		[&"chair_dining", -0.5, -0.72, 0.0], [&"chair_dining", 0.5, -0.72, 0.0],
 	],
-	&"pallets": [[&"yard_pallets", 0.0, 0.0, 0.0]],
-	&"drums": [[&"yard_drums", 0.0, 0.0, 0.0]],
-	&"crates": [[&"yard_crates", 0.0, 0.0, 0.0]],
+	&"pallets": [[&"pallets_sacks", 0.0, 0.0, 0.0]],
+	&"drums": [[&"pallets_drums", 0.0, 0.0, 0.0]],
+	&"crates": [[&"pallets_crates", 0.0, 0.0, 0.0]],
 	&"conference": [
 		[&"table_meeting", 0.0, 0.0, 0.0],
 		[&"office_chair", -1.1, 1.0, 180.0], [&"office_chair", 0.0, 1.0, 180.0], [&"office_chair", 1.1, 1.0, 180.0],

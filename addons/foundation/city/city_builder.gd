@@ -12,17 +12,18 @@ const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 const SurfaceDrape = preload("res://addons/foundation/runtime/surface_drape.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
-const WALLS: Array[String] = ["brick", "stone", "stucco", "siding", "panel", "metal", "glass", "far"]
+const FAR := "res://addons/foundation/city/kit/wall_far.png"
 const FLOOR := "res://addons/foundation/city/kit/floor.png"
 
 const WALL := Planner.WALL
 const PARTITION := Planner.PARTITION
 const CEILING_DROP := 0.2
 const TEXTURE_METERS := 4.0
+## Skirting and door linings indoors.
 const TRIM := Color(0.25, 0.37, 0.38)
-const ROOF := Color(0.36, 0.38, 0.41)
 const PLASTER := Color(0.93, 0.9, 0.82)
 const SIDEWALK := Color(0.56, 0.56, 0.54)
+const WALK := "ground_paving"
 const KERB_OVERLAP := 0.12
 ## Rooms have no baked lighting, so indoor art keeps this much of its own colour in the shade.
 const INDOOR_GLOW := 0.45
@@ -39,10 +40,13 @@ const INDOOR_RANGE := 35.0
 ## Small outdoor pieces are grouped by cells of this size and drawn from closer by.
 const DETAIL_CELL := 64.0
 const DETAIL_RANGE := {
-	&"flower_bed": 80.0, &"shrub_ball": 110.0, &"shrub_flowering": 90.0, &"shrub_loose": 90.0, &"wall_lantern": 70.0, &"wall_cage": 70.0,
-	&"hedge": 170.0, &"fence_picket": 130.0, &"fence_iron": 130.0, &"fence_chain": 130.0, &"fence_board": 180.0, &"balcony_bars": 170.0,
-	&"balcony_glass": 170.0, &"fire_escape": 200.0, &"car_sedan": 220.0, &"car_hatch": 220.0, &"car_wagon": 220.0, &"car_van": 220.0, &"car_pickup": 220.0,
+	"flower_bed": 80.0, "grass_tuft": 60.0, "shrub": 100.0, "hedge": 170.0, "fence": 130.0, "garden_wall": 150.0, "gate": 130.0, "car": 220.0,
+	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
+	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
+	"parking_gear": 90.0, "utility_pole": 330.0, "shop_sign": 110.0, "storefront": 230.0, "entrance": 170.0, "door": 170.0,
 }
+## Trim too shallow for its shadow to be missed.
+const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed"]
 
 
 ## Triangle buffers for one material.
@@ -66,6 +70,23 @@ class Surface:
 				uvs.append(Vector2(point.x, point.z) / TEXTURE_METERS)
 			else:
 				uvs.append(Vector2(point.dot(Vector3(-normal.z, 0.0, normal.x).normalized()), -point.y) / TEXTURE_METERS)
+
+	## Ground triangles that already wind the right way, many at once.
+	func ground(points: PackedVector3Array, color: Color) -> void:
+		var up := PackedVector3Array()
+		up.resize(points.size())
+		up.fill(Vector3.UP)
+		var tone := PackedColorArray()
+		tone.resize(points.size())
+		tone.fill(color)
+		var flat := PackedVector2Array()
+		flat.resize(points.size())
+		for index in points.size():
+			flat[index] = Vector2(points[index].x, points[index].z) / TEXTURE_METERS
+		vertices.append_array(points)
+		normals.append_array(up)
+		colors.append_array(tone)
+		uvs.append_array(flat)
 
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, color: Color) -> void:
 		triangle(a, b, c, normal, color)
@@ -105,7 +126,6 @@ class Assets:
 	var kit := Kit.new()
 	var walls: Dictionary = {}
 	var paint := _surface_material("")
-	var roof := _surface_material("res://addons/foundation/city/kit/wall_roof.png")
 	var ground := _surface_material("")
 	var indoor := _surface_material("")
 	var indoor_floor := _surface_material(FLOOR)
@@ -125,16 +145,24 @@ class Assets:
 		terrain.roughness = 0.95
 		terrain.albedo_texture = AreaBuilder._debug_terrain_detail()
 		terrain.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-		for wall in WALLS:
-			walls[wall] = _surface_material("res://addons/foundation/city/kit/wall_%s.png" % wall)
+		walls["far"] = _surface_material(FAR)
+		for name: String in Kit.TONES:
+			walls[name] = _surface_material("")
+			walls[name].albedo_texture = kit.surface(name)
+			if walls[name].albedo_texture == null:
+				walls[name].albedo_color = Color(Kit.TONES[name])
 
 	func warm() -> void:
 		kit.warm()
 		for asset: StringName in Kit.SIZES:
 			piece_material(asset, true)
-			piece_material(asset, false)
+			if not Kit.PIECES.has(asset):
+				piece_material(asset, false)
 
 	func piece_material(asset: StringName, outdoors: bool) -> Material:
+		# Pieces of the exterior kit share materials, which are ready to use as they are.
+		if outdoors and Kit.PIECES.has(asset):
+			return kit.mesh(asset).surface_get_material(0)
 		var key := [asset, outdoors]
 		if not _pieces.has(key):
 			_pieces[key] = _kit_material(kit.mesh(asset), outdoors)
@@ -179,9 +207,14 @@ class Context:
 
 	func place(asset: StringName, transform: Transform3D, scale := Vector3.ONE) -> void:
 		var cell := Vector2i.ZERO
-		if DETAIL_RANGE.has(asset) or Kit.SIZES[asset].y < 1.6:
+		if _range(asset) > 0.0:
 			cell = Vector2i.ONE + Vector2i(((Vector2(transform.origin.x, transform.origin.z) - result.rect.position) / DETAIL_CELL).floor())
 		instances.get_or_add([cell, asset], []).append(transform * Transform3D(Basis.from_scale(scale), Vector3.ZERO))
+
+	## How far away a small piece is drawn, or zero for pieces drawn at any distance.
+	static func _range(asset: StringName) -> float:
+		var type: String = Kit.PIECES[asset]["type"] if Kit.PIECES.has(asset) else ""
+		return DETAIL_RANGE.get(type, 110.0 if Kit.SIZES[asset].y < 1.6 and type != "window" else 0.0)
 
 	func surface(name: String) -> Surface:
 		if not surfaces.has(name):
@@ -326,23 +359,64 @@ static func _build_street_details(result: Gen.AreaResult, plan: Planner.CityPlan
 				if not _crosses_other_road(dash, own, pavement):
 					SurfaceDrape.append(dashes, result.sampler, result.terrain_origin, dash, 0.1)
 				distance += step
-	var surface := Surface.new()
-	for entry: Array in [[walk, SIDEWALK], [dashes, PAINT]]:
+	var surfaces := {"ground": Surface.new(), WALK: Surface.new()}
+	for entry: Array in [[walk, Color.WHITE, WALK], [dashes, PAINT, "ground"]]:
 		var points: PackedVector3Array = entry[0]
 		for index in range(0, points.size(), 3):
-			surface.triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, entry[1])
+			surfaces[entry[2]].triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, entry[1])
 	for patch in plan.paint:
 		var points := PackedVector3Array()
-		SurfaceDrape.append(points, plan.ground.sampler, result.terrain_origin, patch["polygon"], patch["lift"])
+		var surface: Surface = surfaces.get_or_add(patch["surface"], Surface.new())
+		surface.ground(_drape(points, plan.ground, patch["polygon"], patch["lift"]), patch["color"])
 		for index in range(0, points.size(), 3):
 			surface.triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, patch["color"])
 	var mesh := ArrayMesh.new()
-	surface.add_to(mesh, assets.ground)
+	for key: String in surfaces:
+		surfaces[key].add_to(mesh, assets.walls.get(key, assets.ground))
 	var instance := MeshInstance3D.new()
 	instance.name = "StreetDetails"
 	instance.mesh = mesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(instance)
+
+
+## Like SurfaceDrape.append(), but takes squares that lie wholly inside straight from the grid, which
+## makes covering a plot many times faster. Returns their triangles, wound to face up; the clipped ones
+## along the edge go to `points`.
+static func _drape(points: PackedVector3Array, area: Gen.AreaResult, polygon: PackedVector2Array, lift: float) -> PackedVector3Array:
+	var whole := PackedVector3Array()
+	var data := area.terrain
+	var cell := data.cell_size
+	var origin := area.terrain_origin
+	var bounds := FoundationBlockRecord._bounds_for_boundary(polygon)
+	if bounds.get_area() < 16.0:
+		SurfaceDrape.append(points, area.sampler, origin, polygon, lift)
+		return whole
+	var limit := data.grid_cells - Vector2i.ONE
+	var first := Vector2i(((bounds.position - origin) / cell).floor()).clamp(Vector2i.ZERO, limit)
+	var last := Vector2i(((bounds.end - origin) / cell).floor()).clamp(first, limit)
+	var inside: Dictionary = {}
+	for y in range(first.y, last.y + 2):
+		for x in range(first.x, last.x + 2):
+			if Geometry2D.is_point_in_polygon(origin + Vector2(x, y) * cell, polygon):
+				inside[Vector2i(x, y)] = true
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var corners: Array[Vector2i] = [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x + 1, y + 1), Vector2i(x, y + 1)]
+			if inside.has(corners[0]) and inside.has(corners[1]) and inside.has(corners[2]) and inside.has(corners[3]):
+				var p: Array[Vector3] = []
+				for corner in corners:
+					var at := origin + Vector2(corner) * cell
+					p.append(Vector3(at.x, data.get_vertex_height(corner) + lift, at.y))
+				if data.get_cell_diagonal(corners[0]) == FoundationTerrainData.TriangleDiagonal.NORTHWEST_SOUTHEAST:
+					whole.append_array([p[0], p[1], p[2], p[0], p[2], p[3]])
+				else:
+					whole.append_array([p[0], p[1], p[3], p[1], p[2], p[3]])
+				continue
+			var a := origin + Vector2(x, y) * cell
+			for piece in Geometry2D.intersect_polygons(polygon, PackedVector2Array([a, a + Vector2(cell, 0.0), a + Vector2(cell, cell), a + Vector2(0.0, cell)])):
+				SurfaceDrape.append(points, area.sampler, origin, piece, lift)
+	return whole
 
 
 static func _outside(polygon: PackedVector2Array, blockers: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
@@ -403,26 +477,22 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		var door: Rect2 = wall["door"]
 		var openings: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
 		for rect in openings:
-			context.place(look.window, Transform3D(facing, point.call(rect.get_center().x, rect.position.y, 0.1)))
+			if door.has_area() and rect.position.y < building.floor_height * 0.9 and look.fronts.any(func(front: Vector2) -> bool: return front.x < rect.end.x and front.y > rect.position.x):
+				continue
+			context.place(StringName(look.pieces["window"]), Transform3D(facing, point.call(rect.get_center().x, rect.position.y, 0.0)))
 		if door.has_area():
-			if item.enterable:
-				openings.append(door)
-			else:
-				_door_leaf(paint, Transform3D(facing, point.call(door.get_center().x, 0.0, -0.04)), door.size, look)
+			openings.append(door)
+		if not item.enterable:
+			_curtains(paint, wall, point)
+			if door.has_area():
+				context.place(StringName(look.pieces["door"]), Transform3D(facing, point.call(door.get_center().x, 0.0, 0.0)), Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0))
 		_wall_face(walls, point, openings, length, top - base, 0.0, normal, look.wall_color)
-		# Plinth below the floor, a band at every storey line, and a coping or eaves board on top.
-		paint.quad(point.call(0.0, ground - base, 0.0), point.call(length, ground - base, 0.0), point.call(length, 0.0, 0.0), point.call(0.0, 0.0, 0.0), normal, look.wall_color.darkened(0.35))
-		if look.wall != "glass":
-			for storey in range(1, building.floor_count):
-				paint.box(Transform3D(facing, point.call(length * 0.5, float(storey) * building.floor_height, 0.0)), Vector3(length + 0.1, 0.14, 0.1), look.trim)
-		if look.roof == &"flat":
-			var high := look.parapet
-			paint.box(Transform3D(facing, point.call(length * 0.5, top - base + high * 0.5, 0.12)), Vector3(length, high, 0.24), look.wall_color.darkened(0.06))
-			paint.box(Transform3D(facing, point.call(length * 0.5, top - base + high, 0.1)), Vector3(length + 0.2, 0.12, 0.4), look.trim)
-			paint.box(Transform3D(facing, point.call(length * 0.5, top - base, 0.0)), Vector3(length + 0.16, 0.2, 0.2), look.trim)
+		# Foundation wall below the ground floor.
+		context.surface(look.cladding).quad(point.call(0.0, ground - base, 0.0), point.call(length, ground - base, 0.0), point.call(length, 0.0, 0.0), point.call(0.0, 0.0, 0.0), normal, look.wall_color.darkened(0.12))
+	var covering := context.surface(look.covering)
 	var indices := Geometry2D.triangulate_polygon(footprint)
 	for index in range(0, indices.size(), 3):
-		_flat(paint, [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]] as Array[Vector2], top, Vector3.UP, ROOF)
+		_flat(covering, [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]] as Array[Vector2], top, Vector3.UP, Color.WHITE)
 	if look.roof != &"flat":
 		_pitched_roof(context, item, top)
 	if item.enterable:
@@ -439,12 +509,13 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		paint.box(box["frame"], box["size"], box["color"])
 
 
-static func _door_leaf(surface: Surface, at: Transform3D, size: Vector2, look: Style.Look) -> void:
-	var color := Color.from_hsv(look.wall_color.h + 0.45, 0.45, 0.42) if look.era != Style.MODERN else Color("2f3438")
-	surface.box(at.translated_local(Vector3(0.0, size.y * 0.5, 0.0)), Vector3(size.x, size.y, 0.08), color)
-	surface.box(at.translated_local(Vector3(0.0, size.y * 0.68, 0.0)), Vector3(size.x * 0.66, size.y * 0.42, 0.11), Color("8fb4c4"))
-	surface.box(at.translated_local(Vector3(0.0, size.y * 0.22, 0.0)), Vector3(size.x * 0.66, size.y * 0.2, 0.11), color.lightened(0.12))
-	surface.box(at.translated_local(Vector3(size.x * 0.4, size.y * 0.44, 0.0)), Vector3(0.05, 0.16, 0.2), STEEL)
+## Dark rooms or drawn curtains behind the windows of a wall.
+static func _curtains(surface: Surface, wall: Dictionary, point: Callable) -> void:
+	for rect: Rect2 in wall["openings"]:
+		var x0 := rect.position.x - 0.1
+		var x1 := rect.end.x + 0.1
+		var tone := Color("37506a") if posmod(hash(rect.position), 5) > 1 else Color("a89f8c")
+		surface.quad(point.call(x0, rect.position.y - 0.1, 0.24), point.call(x1, rect.position.y - 0.1, 0.24), point.call(x1, rect.end.y + 0.1, 0.24), point.call(x0, rect.end.y + 0.1, 0.24), Vector3(wall["out"].x, 0.0, wall["out"].y), tone)
 
 
 ## What an open building shows and collides with while its rooms are not there: a solid block, a
@@ -463,16 +534,16 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 			return Vector3(xz.x, base + height, xz.y)
 		var door: Rect2 = wall["door"]
 		if door.has_area():
-			_door_leaf(surface, Transform3D(facing, point.call(door.get_center().x, 0.0, 0.12)), door.size, item.look)
-		for rect: Rect2 in wall["openings"]:
-			var x0 := rect.position.x - 0.1
-			var x1 := rect.end.x + 0.1
-			var tone := Color("2b3440") if posmod(hash(rect.position), 5) > 1 else Color("a89f8c")
-			surface.quad(point.call(x0, rect.position.y - 0.1, 0.24), point.call(x1, rect.position.y - 0.1, 0.24), point.call(x1, rect.end.y + 0.1, 0.24), point.call(x0, rect.end.y + 0.1, 0.24), Vector3(out.x, 0.0, out.y), tone)
+			var leaf := MeshInstance3D.new()
+			leaf.name = "Leaf"
+			leaf.mesh = assets.kit.mesh(StringName(item.look.pieces["door"]))
+			leaf.transform = Transform3D(facing.scaled_local(Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0)), point.call(door.get_center().x, 0.0, 0.0))
+			shut.add_child(leaf)
+		_curtains(surface, wall, point)
 	var mesh := ArrayMesh.new()
 	surface.add_to(mesh, assets.paint)
 	var instance := MeshInstance3D.new()
-	instance.name = "Door"
+	instance.name = "Curtains"
 	instance.mesh = mesh
 	shut.add_child(instance)
 	return shut
@@ -490,9 +561,9 @@ static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: flo
 	var to: Vector2 = shape["ridge"][1]
 	var r0 := Vector3(from.x, top + shape["rise"], from.y)
 	var r1 := Vector3(to.x, top + shape["rise"], to.y)
-	var roof := context.surface("roof")
-	var ends := roof if look.roof == &"hip" else context.surface(look.wall)
-	var end_color := look.roof_color.darkened(0.08) if look.roof == &"hip" else look.wall_color
+	var roof := context.surface(look.covering)
+	var ends := roof if look.roof == &"hip" else context.surface(look.cladding)
+	var end_color := Color.WHITE.darkened(0.06) if look.roof == &"hip" else look.wall_color
 	var slope := func(surface: Surface, points: Array[Vector3], color: Color) -> void:
 		var normal := (points[1] - points[0]).cross(points[2] - points[0]).normalized()
 		var middle := (points[0] + points[1] + points[2]) / 3.0
@@ -503,8 +574,8 @@ static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: flo
 			surface.quad(points[0], points[1], points[2], points[3], normal, color)
 		else:
 			surface.triangle(points[0], points[1], points[2], normal, color)
-	slope.call(roof, [corners[0], corners[1], r1, r0] as Array[Vector3], look.roof_color)
-	slope.call(roof, [corners[2], corners[3], r0, r1] as Array[Vector3], look.roof_color.lightened(0.06))
+	slope.call(roof, [corners[0], corners[1], r1, r0] as Array[Vector3], Color.WHITE)
+	slope.call(roof, [corners[2], corners[3], r0, r1] as Array[Vector3], Color.WHITE)
 	slope.call(ends, [corners[3], corners[0], r0] as Array[Vector3], end_color)
 	slope.call(ends, [corners[1], corners[2], r1] as Array[Vector3], end_color)
 	# Underside of the overhang and a board along the eaves.
@@ -890,7 +961,9 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			instance.visibility_range_end = INDOOR_RANGE
 		elif key[0] != Vector2i.ZERO:
-			instance.visibility_range_end = DETAIL_RANGE.get(asset, 110.0)
+			instance.visibility_range_end = Context._range(asset)
+		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] in NO_SHADOW:
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kit.add_child(instance)
 
 
@@ -961,22 +1034,47 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 	var wide := deck.x + Grounds.RAMP
 	var gray := Color(0.5, 0.49, 0.47)
 	var basis := Basis(Vector3.UP, atan2(frame.basis.z.x, frame.basis.z.z))
+	# A clear colour makes a solid that kit pieces already show.
 	var block := func(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, color: Color, solid := true) -> void:
 		var at := Transform3D(basis, frame * Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5))
 		var size := Vector3(x1 - x0, y1 - y0, z1 - z0)
-		paint.box(at, size, color)
+		if color.a > 0.0:
+			paint.box(at, size, color)
 		if solid:
 			_add_box(body, at, size)
 	var low: float = plot["low"] - frame.origin.y
 	block.call(0.0, wide, low, 0.0, 0.0, deck.y, gray.darkened(0.2))
+	var pick := posmod(hash(Vector2i(frame.origin.x, frame.origin.z)), 100)
+	var front := Kit.one_of(&"garage_bay", pick)
+	var bay: Vector3 = Kit.SIZES[front]
+	var lane: Vector3 = Kit.SIZES[&"garage_ramp_walls"]
+	# Bays of the kit face the front, the back and the side away from the ramp. They stop short of the
+	# ramp's opening, and sit a little low so that their decks stay under the garage's own.
+	var face := func(x: float, y: float, z: float, turn: float, length: float) -> void:
+		context.place(front, Transform3D(basis * Basis(Vector3.UP, turn), frame * Vector3(x, y - 0.27, z)), Vector3(length / 5.0, 1.0, 4.9 / bay.z))
 	for level in range(levels):
 		var y := float(level) * storey
+		var clad := level < levels - 1
+		if clad:
+			for index in 4:
+				var x := (float(index) + 0.5) * wide / 4.0
+				if level > 0 or absf(x - deck.x * 0.5) > 3.2 + wide / 8.0:
+					face.call(x, y, 2.45, PI, wide / 4.0)
+				face.call(x, y, deck.y - 2.45, 0.0, wide / 4.0)
+			for index in 4:
+				# The corners belong to the front and the back.
+				face.call(2.45, y, 4.9 + (float(index) + 0.5) * (deck.y - 9.8) / 4.0, -PI * 0.5 if frame.basis.determinant() > 0.0 else PI * 0.5, (deck.y - 9.8) / 4.0)
+			context.place(Kit.one_of(&"garage_ramp", pick), Transform3D(basis * Basis(Vector3.UP, PI), frame * Vector3(deck.x + Grounds.RAMP * 0.5, y, (Grounds.RAMP_FROM + Grounds.RAMP_TO) * 0.5)), Vector3((Grounds.RAMP - 0.3) / lane.x, 1.0, (Grounds.RAMP_TO - Grounds.RAMP_FROM) / lane.z))
+		var guard := Color.TRANSPARENT if clad else gray.lightened(0.12)
 		if level > 0:
 			block.call(0.0, deck.x, y - 0.25, y, 0.0, deck.y, gray)
 			block.call(deck.x, wide, y - 0.25, y, 0.0, Grounds.RAMP_FROM, gray)
 			block.call(deck.x, wide, y - 0.25, y, Grounds.RAMP_TO, deck.y, gray)
 			# Edge beams, open between floors.
-			block.call(0.0, wide, y - 0.55, y + 1.0, -0.15, 0.0, gray.lightened(0.12))
+			block.call(0.0, wide, y - 0.55, y + 1.0, -0.15, 0.0, guard)
+		if level == levels - 1:
+			for z: float in [deck.y * 0.3, deck.y * 0.7]:
+				context.place(&"parking_gear_lamp", Transform3D(basis * Basis(Vector3.UP, PI * 0.5), frame * Vector3(0.4, y, z)))
 		if level < levels - 1:
 			var corners := PackedVector3Array()
 			for x: float in [deck.x + 0.15, wide - 0.15]:
@@ -984,18 +1082,15 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 					corners.append(frame * Vector3(x, y - drop, Grounds.RAMP_FROM))
 					corners.append(frame * Vector3(x, y + storey - drop, Grounds.RAMP_TO))
 			_add_convex(body, corners)
-			var up: Vector3 = (corners[5] - corners[4]).cross(corners[0] - corners[4]).normalized()
-			paint.quad(corners[0], corners[1], corners[5], corners[4], up * signf(up.y), gray.darkened(0.12))
-			paint.quad(corners[2], corners[3], corners[7], corners[6], -up * signf(up.y), gray.darkened(0.3))
 			block.call(deck.x, deck.x + 0.15, y, y + storey, Grounds.RAMP_FROM + 1.5, Grounds.RAMP_TO - 1.5, gray)
 		if level > 0:
 			# Rail around the opening at the top of the ramp below.
 			block.call(deck.x, wide, y, y + 1.0, Grounds.RAMP_FROM - 0.1, Grounds.RAMP_FROM, gray, level == levels - 1)
 		for x: float in [-0.15, wide]:
-			block.call(x, x + 0.15, y - 0.55 if level > 0 else low, y + 1.0, 0.0, deck.y, gray.lightened(0.12))
-		block.call(0.0, wide, y - 0.55 if level > 0 else low, y + 1.0, deck.y, deck.y + 0.15, gray.lightened(0.12))
+			block.call(x, x + 0.15, y - 0.55 if level > 0 else low, y + 1.0, 0.0, deck.y, guard if x < 0.0 else gray.lightened(0.12))
+		block.call(0.0, wide, y - 0.55 if level > 0 else low, y + 1.0, deck.y, deck.y + 0.15, guard)
 		if level < levels - 1:
-			for x: float in [0.2, deck.x - 0.2]:
+			for x: float in [deck.x - 0.2]:
 				for step in 5:
 					var z := 0.25 + float(step) * (deck.y - 0.5) / 4.0
 					block.call(x - 0.18, x + 0.18, y, y + storey, z - 0.18, z + 0.18, gray.darkened(0.08))
@@ -1011,6 +1106,7 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 	for car: Dictionary in plot["cars"]:
 		context.place(car["asset"], car["transform"])
 		_add_piece(body, car)
+	block.call(deck.x * 0.5 - 1.9, deck.x * 0.5 + 1.9, storey - 0.15, storey + 0.6, -0.42, -0.34, Color("f1f0ea"), false)
 	var label := Label3D.new()
 	label.text = "PARKING"
 	label.font_size = 64
@@ -1019,7 +1115,7 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 	label.modulate = Color("2f5f9e")
 	label.outline_size = 0
 	var out := -frame.basis.z
-	label.transform = Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), frame * Vector3(deck.x * 0.5, storey + 0.22, -0.18))
+	label.transform = Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), frame * Vector3(deck.x * 0.5, storey + 0.22, -0.44))
 	body.add_child(label)
 
 
@@ -1037,9 +1133,10 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 			var b := footprint[(index + 1) % footprint.size()]
 			if a.distance_to(b) > 0.01:
 				var out := -Planner._inward(footprint, a, b)
-				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), look.wall_color.darkened(0.04))
+				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), look.tone.lightened(0.1))
 		var paint: Surface = surfaces["paint"]
-		_flat_polygon(paint, footprint, top, Vector3.UP, ROOF if look.roof == &"flat" else look.roof_color)
+		var covering := Color(Kit.TONES[look.covering])
+		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
 		if look.roof != &"flat":
 			var shape := Style.roof_shape(look, footprint)
 			var p: PackedVector2Array = shape["corners"]
@@ -1048,7 +1145,7 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 			var c := Array(p).map(func(point: Vector2) -> Vector3: return Vector3(point.x, top, point.y))
 			for face: Array in [[c[0], c[1], r1], [c[0], r1, r0], [c[2], c[3], r0], [c[2], r0, r1], [c[3], c[0], r0], [c[1], c[2], r1]]:
 				var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0]).normalized()
-				paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, look.roof_color)
+				paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, covering)
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			var outline: PackedVector2Array = plot["outline"]
