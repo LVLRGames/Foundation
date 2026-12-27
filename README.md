@@ -2,9 +2,9 @@
 
 Foundation is LVLR Studios' deterministic, data-first world and city generation addon for Godot 4.7.
 
-The completed Phase 0–13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata. A renderer-dependent playable-city adapter now turns that data into a disposable greybox city with terrain, primitive streets, solid building massing, and a capsule character. The furnished-city layer goes further: a textured, walkable neighbourhood with real doorways and furnished ground floors.
+The completed Phase 0–13 baseline combines chunked terrain, the renderer-independent spatial model and city anchors, deterministic terrain-aware road planning, frontage-led parcel subdivision with at most four opposing street-facing rows per block, compact primitive building massing, modular facade grammar, deterministic district/land-use policy, reversible terrain grading, parking demand/layouts, public-feature placement, chunk streaming with terrain visual LOD, deterministic typed authoring overrides, opt-in room/portal topology, and derived lane cross-sections plus intersection movement/control metadata. A renderer-dependent playable-city adapter now turns that data into a disposable greybox city with terrain, primitive streets, solid building massing, and a capsule character. The furnished-city layer goes further: a textured, walkable neighbourhood with purpose-built floor plans, stairs, elevators, furnished rooms and street furniture.
 
-Addresses, prefabs, production road/bridge/parking/public-space assets, final materials, stairs and upper-floor interiors, retaining-wall/foundation geometry, structural bridge supports, navigation, traffic simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented. The runtime meshes and collision are greybox presentation only; Foundation's Phase 0–13 records remain Node-free authority.
+Addresses, prefabs, production road/bridge/parking/public-space assets, final materials, retaining-wall/foundation geometry, structural bridge supports, navigation, traffic simulation, runtime vehicles, utilities, and vegetation are intentionally not implemented. The runtime meshes and collision are greybox presentation only; Foundation's Phase 0–13 records remain Node-free authority.
 
 ## Walk the furnished city
 
@@ -13,7 +13,7 @@ Addresses, prefabs, production road/bridge/parking/public-space assets, final ma
 3. Go through any open doorway. Rooms have furniture, interior walls and collision, and the label at the top left names the room you are in.
 4. **N** jumps to the next open building, **F** switches between flying and walking, **F2** generates the next city, **F6** loads the area saved by the World-to-Chair demo, **H** hides the help.
 
-Roughly two thirds of the buildings are open; the rest have a closed door because their entrance is too steep or blocked. Only ground floors can be entered.
+Roughly two thirds of the buildings are open; the rest have a closed door because their entrance is too steep or blocked. Every open building has a purpose (house, apartments, shop, café, offices, clinic) and a floor plan to match. Multistorey buildings have stairs, and taller ones an elevator: **E** calls it or rides one floor up, **1-9** picks a floor.
 
 See [docs/furnished_city.md](docs/furnished_city.md) for how it is built, its limits and how to use it from code.
 

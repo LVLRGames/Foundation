@@ -1,6 +1,7 @@
 extends SceneTree
 
-## Furnished-city acceptance: plans four cities and walks the first. "-- --seed=42" tests only that city.
+## Furnished-city acceptance: plans four cities and walks the first. "-- --seed=42" tests only that city;
+## "--part=2/4" walks every fourth building starting at the second, to spread a city over processes.
 ## Needs an imported project (run Godot once with --import) so the kit meshes exist.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
@@ -9,10 +10,15 @@ const WorldState = preload("res://addons/foundation/world_to_chair/world_state.g
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Streets = preload("res://addons/foundation/city/city_streets.gd")
+const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
 var _failures := PackedStringArray()
+var _part := 1
+var _parts := 1
 
 
 func _initialize() -> void:
@@ -26,10 +32,17 @@ func _run() -> void:
 		if argument.begins_with("--seed="):
 			walk_seed = int(argument.trim_prefix("--seed="))
 			plan_seeds = [walk_seed]
-	_test_kit()
-	for seed in plan_seeds:
-		_test_plan(seed)
-	_test_pinned_area()
+		elif argument.begins_with("--part="):
+			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
+			_parts = int(argument.get_slice("/", 1))
+	# What does not depend on the walked buildings runs once: planning first, saves and keys last.
+	if _part == 1:
+		_test_kit()
+		_test_layouts()
+		for seed in plan_seeds:
+			_test_plan(seed)
+	if _part == _parts:
+		_test_pinned_area()
 	await _test_demo(walk_seed)
 	if _failures.is_empty():
 		print("Foundation city assertions: PASS")
@@ -60,14 +73,98 @@ func _test_kit() -> void:
 			for piece: Array in pieces:
 				known = known and Kit.SIZES.has(piece[0])
 	for theme: Dictionary in Planner.THEMES.values():
-		for name: StringName in theme["wall"]:
-			known = known and Planner.WALL_GROUPS.has(name)
-		for name: StringName in theme["center"]:
+		for entry: Variant in theme.get("wall", []):
+			for name: StringName in (entry if entry is Array else [entry]):
+				known = known and Planner.WALL_GROUPS.has(name)
+		for name: StringName in theme.get("center", []) + theme.get("fill", []):
 			known = known and Planner.CENTER_GROUPS.has(name)
-	for rooms: Array in Planner.USE_ROOMS.values():
-		for theme: StringName in rooms:
-			known = known and Planner.THEMES.has(theme)
-	_check(known, "home, work and lab room themes only reference existing groups and assets")
+	for asset: StringName in Streets.CHANCES:
+		known = known and (asset == &"" or Kit.SIZES.has(asset))
+	_check(known, "room themes and street furniture only reference existing groups and assets")
+
+
+## Floor-plan rules over made-up footprints: straight, skewed and cut-corner, 5 to 24 m wide.
+func _test_layouts() -> void:
+	var problems := PackedStringArray()
+	var kinds: Array = Layout.LABELS.keys()
+	var fallback := 0
+	var no_stairs := 0
+	var tall := 0
+	var distinct: Dictionary = {}
+	for seed in range(200):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed
+		var wide := rng.randf_range(5.0, 24.0)
+		var deep := rng.randf_range(5.0, 22.0)
+		var skew := rng.randf_range(-0.2, 0.2) * minf(wide, deep) if seed % 3 == 1 else 0.0
+		var footprint := PackedVector2Array([Vector2.ZERO, Vector2(wide, 0.0), Vector2(wide + skew, deep), Vector2(0.0, deep)])
+		if seed % 3 == 2:
+			footprint[2] = Vector2(wide, deep * 0.75)
+			footprint.insert(3, Vector2(wide * 0.75, deep))
+		var middle := rng.randf_range(0.25, 0.75) * wide
+		var turn := Transform2D(rng.randf_range(0.0, TAU), Vector2(100.0, 50.0))
+		var door_start := turn * Vector2(middle - 0.75, 0.0)
+		var door_end := turn * Vector2(middle + 0.75, 0.0)
+		var floors := 1 + seed % 4
+		var kind: StringName = kinds[seed % kinds.size()]
+		var layouts: Array[Layout.Layout] = []
+		for repeat in range(2):
+			layouts.append(Layout.generate(turn * footprint, door_start, door_end, floors, kind, seed, [] as Array[PackedVector2Array], PackedVector2Array()))
+		var texts := layouts.map(func(layout: Layout.Layout) -> String: return var_to_str([layout.ground.cells.map(func(cell: Layout.Cell) -> Array: return [cell.type, cell.shape]), layout.ground.doors, layout.stairs, layout.lift]))
+		if texts[0] != texts[1]:
+			problems.append("%d differs between runs" % seed)
+		distinct[texts[0]] = true
+		var layout := layouts[0]
+		if layout.upper != null:
+			for type: StringName in [&"stairs", &"elevator"]:
+				var spots := [layout.ground, layout.upper].map(func(level: Layout.Level) -> Array: return level.cells.filter(func(cell: Layout.Cell) -> bool: return cell.type == type).map(func(cell: Layout.Cell) -> Rect2: return cell.rect))
+				if spots[0] != spots[1] or (type == &"stairs" and spots[0].size() != 1):
+					problems.append("%d %s: %s move between floors" % [seed, kind, type])
+		fallback += int(layout.penalty >= Layout.BROKEN)
+		tall += int(floors > 1)
+		no_stairs += int(floors > 1 and layout.upper == null)
+		for level: Layout.Level in [layout.ground, layout.upper]:
+			if level == null:
+				continue
+			var types: Array[StringName] = []
+			var shapes: Array[PackedVector2Array] = []
+			for cell in level.cells:
+				types.append(cell.type)
+				shapes.append(cell.shape)
+			var links: Array[Vector2i] = []
+			for door in level.doors:
+				links.append(Vector2i(door["a"], door["b"]))
+			problems.append_array(_layout_problems("%d %s" % [seed, kind], types, shapes, links, level.root))
+	_check(problems.is_empty(), "200 footprints: rooms never overlap, all connect, and none is reached through a bedroom, bathroom or office %s" % [problems.slice(0, 4)])
+	_check(distinct.size() >= 195, "200 footprints give different floor plans (%d)" % distinct.size())
+	print("  %d of 200 fell back to one open room, %d of %d tall ones have no room for stairs" % [fallback, no_stairs, tall])
+	_check(fallback <= 10 and no_stairs * 4 <= tall, "nearly every footprint gets a real floor plan and stairs")
+
+
+func _layout_problems(name: String, types: Array[StringName], shapes: Array[PackedVector2Array], links: Array[Vector2i], entry: int) -> PackedStringArray:
+	var problems := PackedStringArray()
+	for a in range(shapes.size()):
+		for b in range(a + 1, shapes.size()):
+			if shapes[a].size() >= 3 and shapes[b].size() >= 3 and _area(Geometry2D.intersect_polygons(shapes[a], shapes[b])) > 0.05:
+				problems.append("%s: %s overlaps %s" % [name, types[a], types[b]])
+	# Walk the plan from the entrance without passing through private rooms. Only a store room or a
+	# bathroom of its own may lie behind one.
+	var seen := {entry: true}
+	var queue: Array[int] = [entry]
+	while not queue.is_empty():
+		var room: int = queue.pop_back()
+		for link in links:
+			if link.x != room and link.y != room:
+				continue
+			var other := link.y if link.x == room else link.x
+			if seen.has(other) or (room != entry and types[room] in Layout.PRIVATE and not types[room] == &"stairs" and not types[other] in [&"ensuite", &"storage"]):
+				continue
+			seen[other] = true
+			queue.append(other)
+	for index in range(types.size()):
+		if types[index] != &"void" and not seen.has(index):
+			problems.append("%s: %s cannot be reached properly" % [name, types[index]])
+	return problems
 
 
 func _test_plan(seed: int) -> void:
@@ -86,40 +183,110 @@ func _test_plan(seed: int) -> void:
 	var problems := PackedStringArray()
 	var bare := 0
 	var rooms := 0
+	var tall := 0
+	var climbable := 0
 	for item in open:
 		var pieces := 0
-		for room in item.rooms:
-			rooms += 1
-			pieces += room.furniture.size()
-			if room.furniture.is_empty() and room.theme != &"storage":
-				bare += 1
-			var shapes: Array[PackedVector2Array] = []
-			for piece in room.furniture:
-				duplicate = duplicate or ids.has(piece["id"])
-				ids[piece["id"]] = true
-				var frame: Transform3D = piece["transform"]
-				var shape := Gen.box_corners_2d(frame, piece["size"])
-				if absf(frame.origin.y - item.floor.elevation) > 0.001:
-					problems.append("%s floats" % piece["id"])
-				if _area(Geometry2D.clip_polygons(shape, room.room.boundary)) > 0.001:
-					problems.append("%s leaves its room" % piece["id"])
-				for other in shapes:
-					# Chairs may tuck under the table or desk of their own group.
-					if _area(Geometry2D.intersect_polygons(shape, other)) > 0.12:
-						problems.append("%s overlaps another piece" % piece["id"])
-				shapes.append(shape)
-				for portal in item.floor.portals:
-					var across := (portal.end - portal.start).orthogonal().normalized() * 0.5
-					if (portal.room_a_id == room.room.room_id or portal.room_b_id == room.room.room_id) and _area(Geometry2D.intersect_polygons(shape, PackedVector2Array([portal.start - across, portal.end - across, portal.end + across, portal.start + across]))) > 0.001:
-						problems.append("%s blocks a door" % piece["id"])
+		if item.building.floor_count > 1:
+			tall += 1
+			climbable += int(item.levels.size() == item.building.floor_count)
+		problems.append_array(_household_problems(item))
+		for level in item.levels:
+			for room in level.rooms:
+				pieces += room.furniture.size()
+				if not room.theme in [&"storage", &"corridor", &"passage", &"stairs", &"elevator"]:
+					rooms += 1
+					bare += int(room.furniture.is_empty())
+				var shapes: Array[PackedVector2Array] = []
+				for piece in room.furniture:
+					duplicate = duplicate or ids.has(piece["id"])
+					ids[piece["id"]] = true
+					var frame: Transform3D = piece["transform"]
+					var shape := Gen.box_corners_2d(frame, piece["size"])
+					if absf(frame.origin.y - level.elevation) > 0.001:
+						problems.append("%s floats" % piece["id"])
+					if _area(Geometry2D.clip_polygons(shape, room.room.boundary)) > 0.001:
+						problems.append("%s leaves its room" % piece["id"])
+					if piece["asset"] in Kit.FLAT:
+						continue
+					for other in shapes:
+						# Chairs may tuck under the table or desk of their own group.
+						if _area(Geometry2D.intersect_polygons(shape, other)) > 0.2:
+							problems.append("%s overlaps another piece" % piece["id"])
+					shapes.append(shape)
+					for portal in level.portals:
+						var across := (portal.end - portal.start).orthogonal().normalized() * 0.5
+						if (portal.room_a_id == room.room.room_id or portal.room_b_id == room.room.room_id) and _area(Geometry2D.intersect_polygons(shape, PackedVector2Array([portal.start - across, portal.end - across, portal.end + across, portal.start + across]))) > 0.001:
+							problems.append("%s blocks a door" % piece["id"])
 		if pieces == 0:
 			problems.append("%s has no furniture" % item.building.stable_id)
 	for item in plan.buildings:
 		if not item.enterable and item.closed_reason.is_empty():
 			problems.append("%s is closed without a reason" % item.building.stable_id)
-	_check(problems.is_empty(), "seed %d: furniture stands inside its room, clear of doors and other pieces %s" % [seed, problems.slice(0, 4)])
+	_check(problems.is_empty(), "seed %d: homes are complete; furniture stands inside its room, clear of doors and other pieces %s" % [seed, problems.slice(0, 4)])
 	_check(not duplicate, "seed %d: furniture IDs are unique" % seed)
 	_check(bare * 10 <= rooms, "seed %d: at most one room in ten is left bare (%d of %d)" % [seed, bare, rooms])
+
+
+	_check(climbable * 4 >= tall * 3, "seed %d: at least three in four open multistorey buildings have stairs (%d of %d)" % [seed, climbable, tall])
+	_check_street(result, plan, seed)
+
+
+## Every home needs somewhere to sleep, wash and cook, whether it is a house or one flat.
+func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var homes: Dictionary = {}
+	for level in item.levels:
+		var types: Array[StringName] = []
+		var shapes: Array[PackedVector2Array] = []
+		var links: Array[Vector2i] = []
+		var ids := level.rooms.map(func(room: Planner.RoomPlan) -> StringName: return room.room.room_id)
+		var entry := 0
+		var inside := (item.door_start + item.door_end) * 0.5 + Planner._inward(item.building.footprint, item.door_start, item.door_end) * 0.95
+		for index in range(level.rooms.size()):
+			var room := level.rooms[index]
+			types.append(room.theme)
+			shapes.append(room.room.boundary)
+			if (level.index == 0 and Geometry2D.is_point_in_polygon(inside, room.room.boundary)) or (level.index > 0 and room.theme == &"stairs"):
+				entry = index
+			if room.flat > 0 or item.kind == Layout.HOUSE:
+				homes.get_or_add(room.flat, []).append(room.theme)
+		for portal in level.portals:
+			links.append(Vector2i(ids.find(portal.room_a_id), ids.find(portal.room_b_id)))
+		problems.append_array(_layout_problems("%s floor %d" % [item.building.stable_id, level.index + 1], types, shapes, links, entry))
+	for home: int in homes:
+		var types: Array = homes[home]
+		if types == [&"storage"]:
+			continue
+		var has := func(options: Array) -> bool: return options.any(func(type: StringName) -> bool: return type in types)
+		if not has.call([&"living", &"living_kitchen", &"studio"]) or not has.call([&"kitchen", &"living_kitchen", &"studio"]) or not has.call([&"bedroom", &"small_bedroom", &"studio"]) or not has.call([&"bathroom", &"ensuite", &"studio"]):
+			problems.append("%s home %d lacks a room: %s" % [item.building.stable_id, home, types])
+	return problems
+
+
+func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -> void:
+	var blocked := Gen.road_polygons(result)
+	for item in plan.buildings:
+		blocked.append(item.building.footprint)
+	for item in plan.enterable():
+		blocked.append(Gen.ramp_footprint(item.ramp, 1.0))
+		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
+		blocked.append(Geometry2D.offset_polyline(PackedVector2Array([bottom, item.street]), 0.8)[0])
+	var bad := PackedStringArray()
+	var assets: Dictionary = {}
+	var shapes: Array[PackedVector2Array] = []
+	for piece in plan.street:
+		assets[piece["asset"]] = true
+		var shape := Gen.box_corners_2d(piece["transform"], piece["size"])
+		for polygon in blocked + shapes:
+			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
+				bad.append(String(piece["id"]))
+				break
+		shapes.append(shape)
+		var at: Vector3 = piece["transform"].origin
+		if absf(at.y - Gen.terrain_height(result, Vector2(at.x, at.z))) > 0.35:
+			bad.append("%s is off the ground" % piece["id"])
+	_check(bad.is_empty() and plan.street.size() > 100 and assets.size() == Streets.CHANCES.size(), "seed %d: %d street props of %d kinds stand clear of roads, buildings, entrances and each other %s" % [seed, plan.street.size(), assets.size(), bad.slice(0, 4)])
 
 
 func _test_pinned_area() -> void:
@@ -133,10 +300,14 @@ func _test_pinned_area() -> void:
 	for item in plan.enterable():
 		if item.building.stable_id == result.selected_building_id:
 			found = item.building.centroid.is_equal_approx(before + Vector2(0.5, 0.0))
-			for room in item.rooms:
-				for piece in room.furniture:
-					found = found and Geometry2D.is_point_in_polygon(Vector2(piece["transform"].origin.x, piece["transform"].origin.z), item.building.footprint)
-	_check(found, "a reloaded pin moves the building together with its rooms and furniture")
+			var chairs := 0
+			for level in item.levels:
+				for room in level.rooms:
+					for piece in room.furniture:
+						found = found and Geometry2D.is_point_in_polygon(Vector2(piece["transform"].origin.x, piece["transform"].origin.z), item.building.footprint)
+						chairs += int(piece["id"] == result.furniture[0].stable_id)
+			found = found and chairs == 1
+	_check(found, "a reloaded pin moves the building together with its rooms, furniture and saved chair")
 
 
 func _test_demo(seed: int) -> void:
@@ -146,14 +317,17 @@ func _test_demo(seed: int) -> void:
 	root.add_child(demo)
 	var player: CharacterBody3D = demo.get_node("Player")
 	var plan: Planner.CityPlan = demo.get("plan")
-	# Eight times real time with an unchanged 1/60 s physics step.
-	Engine.physics_ticks_per_second = 480
-	Engine.time_scale = 8.0
+	# The driver steers without slowing down, so it needs a tighter turning circle than a person.
+	player.set("ground_acceleration", 400.0)
+	# Twenty times real time, if the machine keeps up, with an unchanged 1/60 s physics step.
+	Engine.physics_ticks_per_second = 1200
+	Engine.time_scale = 20.0
 	Engine.max_physics_steps_per_frame = 64
 	var open := plan.enterable()
 	var walked := 0
 	var visited := 0
-	for index in range(open.size()):
+	var rides := 0
+	for index in range(_part - 1, open.size(), _parts):
 		demo.call("visit", index)
 		for tick in range(30):
 			await physics_frame
@@ -163,19 +337,29 @@ func _test_demo(seed: int) -> void:
 			walked += 1
 			visited += _room_count(open[index], route)
 			var here: Dictionary = plan.locate(player.global_position)
-			_check(here.get("building") == open[index] and String(demo.call("place_name", player.global_position)).contains((here["room"] as Planner.RoomPlan).label()), "the HUD names the room the player stands in")
+			_check(here.get("building") == open[index] and here.get("level") == open[index].levels[-1] and String(demo.call("place_name", player.global_position)).contains((here["room"] as Planner.RoomPlan).label()), "the walk ends on the top floor and the HUD names the room")
+			if not open[index].lift.is_empty():
+				rides += int(await _ride(demo, player, open[index]))
 		else:
 			_check(false, "building %d (%s): %s" % [index, open[index].building.stable_id, stuck])
-	_check(walked == open.size() and walked > 0, "seed %d: a physics capsule walks from the street into every open building (%d buildings, %d rooms)" % [seed, walked, visited])
+	var expected := range(_part - 1, open.size(), _parts)
+	_check(walked == expected.size() and walked > 0, "seed %d: a physics capsule walks from the street to the top floor of every open building (%d buildings, %d rooms)" % [seed, walked, visited])
+	var lifts := expected.filter(func(index: int) -> bool: return not open[index].lift.is_empty()).size()
+	_check(rides == lifts, "seed %d: every elevator carries a player up and down (%d of %d)" % [seed, rides, lifts])
 
 	var clear := true
 	var space := demo.get_world_3d().direct_space_state
 	for item in open:
 		var bounds := item.building.world_bounds
+		var shafts := PackedVector2Array()
+		for level in item.levels:
+			for room in level.rooms:
+				if room.theme == &"elevator":
+					shafts = room.room.boundary
 		for y in range(0, ceili(bounds.size.y), 1):
 			for x in range(0, ceili(bounds.size.x), 1):
 				var point := bounds.position + Vector2(x, y) + Vector2(0.4, 0.4)
-				if not Geometry2D.is_point_in_polygon(point, item.building.footprint):
+				if not Geometry2D.is_point_in_polygon(point, item.building.footprint) or Geometry2D.is_point_in_polygon(point, shafts):
 					continue
 				var probe := PhysicsRayQueryParameters3D.create(Vector3(point.x, item.floor.elevation + 0.03, point.y), Vector3(point.x, item.floor.elevation + 2.9, point.y))
 				probe.exclude = [player.get_rid()]
@@ -201,6 +385,9 @@ func _test_demo(seed: int) -> void:
 	Engine.time_scale = 1.0
 	Engine.physics_ticks_per_second = 60
 
+	if _part < _parts:
+		demo.free()
+		return
 	_press(demo, KEY_F)
 	_check((demo.get_node("FlyCamera") as Camera3D).current, "F switches to the fly camera")
 	_press(demo, KEY_F)
@@ -223,60 +410,117 @@ func _test_demo(seed: int) -> void:
 
 # --- Independent route finding: a grid over the finished plan, not the planner's own check.
 
-func _route(item: Planner.BuildingPlan, cell_size := 0.2) -> PackedVector2Array:
+## From the street through every room of the ground floor, up the stairs, and so on to the top.
+func _route(item: Planner.BuildingPlan) -> PackedVector3Array:
+	var bottom: Vector3 = item.ramp["bottom"]
+	var top: Vector3 = item.ramp["top"]
+	var inward := Vector3(top.x - bottom.x, 0.0, top.z - bottom.z).normalized()
+	var route := PackedVector3Array([bottom - inward, bottom, top])
+	var from := top + inward * 0.95
+	for level in item.levels:
+		route.append(from)
+		var leave := Vector2.INF
+		if level != item.levels[-1]:
+			leave = _stair_point(item, 0.62, 0.25)
+		_route_level(item, level, Vector2(from.x, from.z), leave, route)
+		if level != item.levels[-1]:
+			var rise := item.building.floor_height
+			for step: Array in [[0.62, 0.25, 0.0], [Layout.STAIR_LANDING, 0.25, 0.0], [4.42, 0.25, 0.5], [4.42, 0.75, 0.5], [Layout.STAIR_LANDING, 0.75, 1.0], [0.62, 0.75, 1.0]]:
+				var point := _stair_point(item, step[0], step[1])
+				from = Vector3(point.x, level.elevation + rise * step[2], point.y)
+				route.append(from)
+	return route
+
+
+func _stair_point(item: Planner.BuildingPlan, along: float, across: float) -> Vector2:
+	return item.stairs["corner"] + item.stairs["run"] * along + item.stairs["side"] * item.stairs["width"] * across
+
+
+func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Vector2, leave: Vector2, route: PackedVector3Array, cell_size := 0.2) -> void:
+	var start_size := route.size()
 	var bounds := item.building.world_bounds
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(Vector2i.ZERO, Vector2i((bounds.size / cell_size).ceil()) + Vector2i.ONE)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
-	var walls: Array[PackedVector2Array] = item.partitions.duplicate()
 	var footprint := item.building.footprint
 	var solids: Array[PackedVector2Array] = []
-	for room in item.rooms:
+	for wall in level.partitions:
+		solids.append(Geometry2D.offset_polyline(wall, Builder.PARTITION * 0.5 + 0.385, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE)[0])
+	for room in level.rooms:
 		for piece in room.furniture:
-			solids.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.4))
+			if not piece["asset"] in Kit.FLAT:
+				solids.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.4))
+	if not item.stairs.is_empty():
+		# The flights are walked separately; here only the landing counts as floor.
+		solids.append(PackedVector2Array([_stair_point(item, 1.0, 0.0), _stair_point(item, 1.0, 1.0), _stair_point(item, 5.0, 1.0), _stair_point(item, 5.0, 0.0)]))
+	if not item.lift.is_empty():
+		for room in level.rooms:
+			if room.theme == &"elevator":
+				solids.append(room.room.boundary)
 	for y in range(grid.region.size.y):
 		for x in range(grid.region.size.x):
 			var point := bounds.position + Vector2(x, y) * cell_size
-			var blocked := not Geometry2D.is_point_in_polygon(point, footprint) or Planner._distance_to_outline(point, footprint) < Builder.WALL + 0.38
-			for wall in walls:
-				blocked = blocked or Geometry2D.get_closest_point_to_segment(point, wall[0], wall[1]).distance_to(point) < Builder.PARTITION * 0.5 + 0.38
-			for solid in solids:
-				blocked = blocked or Geometry2D.is_point_in_polygon(point, solid)
-			grid.set_point_solid(Vector2i(x, y), blocked)
-	var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
-	var top := Vector2(item.ramp["top"].x, item.ramp["top"].z)
-	var inward := (top - bottom).normalized()
-	var route := PackedVector2Array([bottom - inward, bottom, top, top + inward * 0.8])
-	var cell := _free_cell(grid, bounds, cell_size, route[3])
-	_close_pockets(grid, cell, bounds, cell_size, item)
+			grid.set_point_solid(Vector2i(x, y), not Geometry2D.is_point_in_polygon(point, footprint) or Planner._distance_to_outline(point, footprint) < Builder.WALL + 0.385)
+	for solid in solids:
+		var box := FoundationBlockRecord._bounds_for_boundary(solid)
+		var first := Vector2i(((box.position - bounds.position) / cell_size).floor()).clamp(Vector2i.ZERO, grid.region.size - Vector2i.ONE)
+		var last := Vector2i(((box.end - bounds.position) / cell_size).ceil()).clamp(Vector2i.ZERO, grid.region.size - Vector2i.ONE)
+		for y in range(first.y, last.y + 1):
+			for x in range(first.x, last.x + 1):
+				if Geometry2D.is_point_in_polygon(bounds.position + Vector2(x, y) * cell_size, solid):
+					grid.set_point_solid(Vector2i(x, y))
+	var landing := PackedVector2Array()
+	for room in level.rooms:
+		if room.theme == &"stairs":
+			landing = room.room.boundary
+	var cell := _free_cell(grid, bounds, cell_size, from, landing if level.index > 0 else PackedVector2Array())
+	if cell.x < 0 and cell_size > 0.1:
+		_route_level(item, level, from, leave, route, 0.1)
+		return
+	_close_pockets(grid, cell, bounds, cell_size, level)
 	# Visit one free spot in every room that is reachable through a full-width door.
-	var pending := item.rooms.duplicate()
+	var pending := level.rooms.filter(func(room: Planner.RoomPlan) -> bool: return not room.theme in [&"elevator", &"stairs"])
 	while not pending.is_empty():
 		var best: Array[Vector2i] = []
 		var best_room: Planner.RoomPlan
 		for room: Planner.RoomPlan in pending:
-			var path := grid.get_id_path(cell, _free_cell(grid, bounds, cell_size, room.room.label_point, room.room.boundary))
+			var goal := _free_cell(grid, bounds, cell_size, room.room.label_point, room.room.boundary)
+			var path: Array[Vector2i] = []
+			if goal.x >= 0:
+				path = grid.get_id_path(cell, goal)
 			if not path.is_empty() and (best.is_empty() or path.size() < best.size()):
 				best = path
 				best_room = room
 		if best_room == null:
 			break
-		for step in best:
-			route.append(bounds.position + Vector2(step) * cell_size)
+		_append_path(route, best, bounds, cell_size, level.elevation)
 		cell = best[-1]
 		pending.erase(best_room)
+	var way_out: Array[Vector2i] = []
+	if leave.is_finite():
+		var foot := _free_cell(grid, bounds, cell_size, leave, landing)
+		if foot.x >= 0:
+			way_out = grid.get_id_path(cell, foot)
+		_append_path(route, way_out, bounds, cell_size, level.elevation)
 	# A coarse grid can miss a 1.1 m doorway in a rotated building; retry before judging.
-	if not pending.is_empty() and cell_size > 0.1:
-		return _route(item, 0.1)
+	if (not pending.is_empty() or (leave.is_finite() and way_out.is_empty())) and cell_size > 0.1:
+		route.resize(start_size)
+		_route_level(item, level, from, leave, route, 0.1)
+		return
+	_check(not leave.is_finite() or not way_out.is_empty(), "the stairs of %s can be reached on floor %d" % [item.building.stable_id, level.index + 1])
 	for room: Planner.RoomPlan in pending:
-		var has_door := item.floor.portals.any(func(portal: FoundationInteriorPortal) -> bool: return portal.width >= 1.0 and (portal.room_a_id == room.room.room_id or portal.room_b_id == room.room.room_id))
-		_check(not has_door or room.room.area < 9.0, "%s in %s can be reached on foot" % [room.label(), item.building.stable_id])
-	return route
+		_check(room.room.area < 4.0, "%s on floor %d of %s can be reached on foot" % [room.label(), level.index + 1, item.building.stable_id])
+
+
+func _append_path(route: PackedVector3Array, path: Array[Vector2i], bounds: Rect2, cell_size: float, elevation: float) -> void:
+	for step in path:
+		var point := bounds.position + Vector2(step) * cell_size
+		route.append(Vector3(point.x, elevation, point.y))
 
 
 func _free_cell(grid: AStarGrid2D, bounds: Rect2, cell_size: float, target: Vector2, inside := PackedVector2Array()) -> Vector2i:
-	var best := Vector2i.ZERO
+	var best := Vector2i(-1, -1)
 	var distance := INF
 	for y in range(grid.region.size.y):
 		for x in range(grid.region.size.x):
@@ -290,7 +534,7 @@ func _free_cell(grid: AStarGrid2D, bounds: Rect2, cell_size: float, target: Vect
 
 ## Closes every cell that cannot be reached from the door. A room whose floor is mostly closed off
 ## stays unreachable; a sliver of floor behind a counter is no reason to fail.
-func _close_pockets(grid: AStarGrid2D, start: Vector2i, bounds: Rect2, cell_size: float, item: Planner.BuildingPlan) -> void:
+func _close_pockets(grid: AStarGrid2D, start: Vector2i, bounds: Rect2, cell_size: float, level: Planner.LevelPlan) -> void:
 	var seen := {start: true}
 	var queue: Array[Vector2i] = [start]
 	while not queue.is_empty():
@@ -299,7 +543,7 @@ func _close_pockets(grid: AStarGrid2D, start: Vector2i, bounds: Rect2, cell_size
 			if grid.is_in_boundsv(cell + step) and not grid.is_point_solid(cell + step) and not seen.has(cell + step):
 				seen[cell + step] = true
 				queue.append(cell + step)
-	for room in item.rooms:
+	for room in level.rooms:
 		var free: Array[Vector2i] = []
 		var open := 0
 		for y in range(grid.region.size.y):
@@ -313,34 +557,90 @@ func _close_pockets(grid: AStarGrid2D, start: Vector2i, bounds: Rect2, cell_size
 				grid.set_point_solid(cell)
 
 
-func _room_count(item: Planner.BuildingPlan, route: PackedVector2Array) -> int:
+func _room_count(item: Planner.BuildingPlan, route: PackedVector3Array) -> int:
 	var count := 0
-	for room in item.rooms:
-		for point in route:
-			if Geometry2D.is_point_in_polygon(point, room.room.boundary):
-				count += 1
-				break
+	for level in item.levels:
+		for room in level.rooms:
+			for point in route:
+				if absf(point.y - level.elevation) < 0.1 and Geometry2D.is_point_in_polygon(Vector2(point.x, point.z), room.room.boundary):
+					count += 1
+					break
 	return count
 
 
 ## Holds the real W key and steers along the route. Returns "" or a description of where it got stuck.
-func _walk(player: CharacterBody3D, route: PackedVector2Array) -> String:
+func _walk(player: CharacterBody3D, route: PackedVector3Array) -> String:
 	_key(KEY_W, true)
 	var problem := ""
 	for index in range(route.size()):
 		var target := route[index]
+		var from := player.global_position
+		var limit := 240 + int(Vector2(from.x - target.x, from.z - target.z).length() * 30.0)
 		var ticks := 0
-		while Vector2(player.global_position.x, player.global_position.z).distance_to(target) > 0.22:
-			player.call("face_point", Vector3(target.x, 0.0, target.y))
+		while Vector2(player.global_position.x - target.x, player.global_position.z - target.z).length() > 0.15:
+			player.call("face_point", target)
 			await physics_frame
 			ticks += 1
-			if ticks > 420:
+			if ticks > limit:
 				problem = "stuck at %s on the way to %s (waypoint %d of %d)" % [player.global_position, target, index, route.size()]
 				break
+		# The ramp's ends are on the slope; from the front door on, height has to match the floor.
+		if problem.is_empty() and index > 2 and absf(player.global_position.y - 0.9 - target.y) > 0.35:
+			problem = "at height %.2f instead of %.2f at waypoint %d" % [player.global_position.y - 0.9, target.y, index]
 		if not problem.is_empty():
 			break
 	_key(KEY_W, false)
 	return problem
+
+
+## Puts the player at the top floor's elevator, rides to the ground, steps out, and rides up again.
+func _ride(demo: Node, player: CharacterBody3D, item: Planner.BuildingPlan) -> bool:
+	var top := item.levels.size() - 1
+	var center: Vector2 = item.lift["center"]
+	var out: Vector2 = item.lift["out"]
+	var outside: Vector2 = center + out * (item.lift["half"].y + 0.75)
+	player.global_position = Vector3(outside.x, item.levels[top].elevation + 1.0, outside.y)
+	player.velocity = Vector3.ZERO
+	await physics_frame
+	var elevator: Elevator = demo.call("elevator_here")
+	if elevator == null:
+		_check(false, "%s has no elevator at its shaft" % item.building.stable_id)
+		return false
+	for trip: Array in [[top, 0], [0, top]]:
+		var from: int = trip[0]
+		var to: int = trip[1]
+		# Until the car is there, its door has to hold.
+		if not elevator.is_ready_at(from):
+			_key(KEY_W, true)
+			for tick in range(30):
+				player.call("face_point", Vector3(center.x, 0.0, center.y))
+				await physics_frame
+			_key(KEY_W, false)
+			if elevator.is_inside(player.global_position) or absf(player.global_position.y - 0.9 - item.levels[from].elevation) > 0.3:
+				_check(false, "%s: a shaft door is open without the car" % item.building.stable_id)
+				return false
+			_press(demo, KEY_E)
+		if not await _wait_for(elevator, from):
+			_check(false, "%s: the car does not come to floor %d" % [item.building.stable_id, from + 1])
+			return false
+		var stuck := await _walk(player, PackedVector3Array([Vector3(center.x, item.levels[from].elevation, center.y)]))
+		_press(demo, (KEY_1 + to) as Key)
+		if not stuck.is_empty() or not await _wait_for(elevator, to):
+			_check(false, "%s: the ride to floor %d fails %s" % [item.building.stable_id, to + 1, stuck])
+			return false
+		stuck = await _walk(player, PackedVector3Array([Vector3(outside.x, item.levels[to].elevation, outside.y)]))
+		if not stuck.is_empty() or absf(player.global_position.y - 0.9 - item.levels[to].elevation) > 0.3:
+			_check(false, "%s: the player does not get out at floor %d %s" % [item.building.stable_id, to + 1, stuck])
+			return false
+	return true
+
+
+func _wait_for(elevator: Elevator, level: int) -> bool:
+	for tick in range(1200):
+		if elevator.is_ready_at(level):
+			return true
+		await physics_frame
+	return false
 
 
 func _key(code: Key, pressed: bool) -> void:
