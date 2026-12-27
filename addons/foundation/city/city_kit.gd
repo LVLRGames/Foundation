@@ -1,6 +1,6 @@
 extends RefCounted
 
-## The ArtBench furniture and window pieces used by the furnished city.
+## The ArtBench furniture, window and street pieces used by the furnished city.
 ## Contract: 1 unit = 1 m, Y up, +Z front, origin at the bottom centre. Sizes are part of the
 ## plan data, so planning never loads a mesh and collision matches even when art is missing.
 
@@ -38,6 +38,54 @@ const SIZES := {
 	&"lab_storage_cart": Vector3(0.75, 0.96875, 0.5),
 	&"lab_storage_locker": Vector3(0.75, 1.875, 0.5625),
 	&"lab_storage_display": Vector3(1.375, 2.0, 0.5625),
+	&"bath_basin": Vector3(0.7031, 1.1515, 0.5313),
+	&"bath_shower": Vector3(0.8906, 2.0781, 1.1094),
+	&"bath_toilet": Vector3(0.4688, 0.8599, 0.6594),
+	&"bath_tub": Vector3(1.6094, 0.6719, 0.8219),
+	&"cafe_bar": Vector3(2.6406, 1.1938, 0.8281),
+	&"cafe_booth": Vector3(1.3594, 1.0697, 0.6844),
+	&"clinic_bed": Vector3(0.6719, 0.8319, 1.7568),
+	&"clinic_cart": Vector3(0.7706, 0.9063, 0.4755),
+	&"clinic_screen": Vector3(1.8219, 1.6094, 0.1875),
+	&"floor_lamp": Vector3(0.483, 1.4562, 0.483),
+	&"kitchen_counter": Vector3(1.6406, 0.9906, 0.7625),
+	&"kitchen_fridge": Vector3(0.7969, 1.7813, 0.7422),
+	&"kitchen_sink": Vector3(1.3281, 1.125, 0.7406),
+	&"kitchen_stove": Vector3(0.8906, 0.9484, 0.7547),
+	&"office_chair": Vector3(0.6406, 1.092, 0.6676),
+	&"office_cooler": Vector3(0.4034, 1.3594, 0.4031),
+	&"office_copier": Vector3(1.2814, 1.0003, 0.8178),
+	&"office_desk": Vector3(1.5781, 0.7563, 0.8438),
+	&"office_waiting": Vector3(1.6469, 0.89, 0.6024),
+	&"office_whiteboard": Vector3(1.425, 1.7188, 0.4688),
+	&"plant_tall": Vector3(0.5442, 1.1563, 0.5273),
+	&"rug_large": Vector3(2.1719, 0.0188, 1.5781),
+	&"shop_case": Vector3(1.4562, 1.0712, 0.6313),
+	&"shop_checkout": Vector3(1.9219, 1.6094, 0.75),
+	&"shop_fridge": Vector3(0.7813, 2.0156, 0.7172),
+	&"shop_rack": Vector3(1.5342, 1.8125, 0.5342),
+	&"shop_rail": Vector3(1.4219, 1.4688, 0.4688),
+	&"shop_shelving": Vector3(1.3125, 1.6563, 0.875),
+	&"street_bench": Vector3(1.8125, 0.9015, 0.5813),
+	&"street_bikes": Vector3(1.7781, 0.8719, 0.625),
+	&"street_bin": Vector3(0.4709, 0.9219, 0.4709),
+	&"street_hydrant": Vector3(0.4219, 0.7813, 0.3662),
+	&"street_lamp": Vector3(0.6754, 3.4688, 0.2264),
+	&"street_newsbox": Vector3(0.4688, 1.2656, 0.4453),
+	&"street_picnic": Vector3(1.7813, 0.6909, 1.5906),
+	&"street_planter": Vector3(1.2031, 0.7, 0.5469),
+	&"street_postbox": Vector3(0.5469, 1.25, 0.5125),
+	&"street_shelter": Vector3(3.2969, 2.6658, 1.375),
+	&"table_meeting": Vector3(3.375, 0.7563, 1.375),
+	&"tv_set": Vector3(1.2969, 0.8594, 0.5437),
+}
+
+## Pieces to walk over.
+const FLAT: Array[StringName] = [&"rug_large"]
+## Pieces whose solid part is smaller than their outline: [centre, size].
+const SOLID := {
+	&"street_lamp": [Vector3(-0.25, 1.7, 0.0), Vector3(0.2, 3.4, 0.2)],
+	&"street_shelter": [Vector3(0.0, 1.3, -0.42), Vector3(3.2, 2.6, 0.5)],
 }
 
 var _meshes: Dictionary = {}

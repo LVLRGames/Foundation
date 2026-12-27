@@ -6,10 +6,11 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
+const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   F fly / walk   F2 new city   F6 load saved area   H hide help"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   F fly / walk   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Written by the World-to-Chair demo's F5 export; F6 opens it here with its pinned building.
@@ -93,13 +94,41 @@ func _physics_process(_delta: float) -> void:
 	if not _flying and _player.global_position.y < Gen.terrain_height(result, Vector2(_player.global_position.x, _player.global_position.z)) - 5.0:
 		visit(_visit)
 	_place.text = place_name(_player.global_position if not _flying else _fly.global_position)
+	var elevator := elevator_here() if not _flying else null
+	if elevator != null:
+		_place.text += "\n" + ("E next floor, or press 1-%d" % elevator.heights.size() if elevator.is_inside(_player.global_position) else "E call elevator")
 
 
 func place_name(point: Vector3) -> String:
 	var found := plan.locate(point)
 	if found.is_empty() or found["room"] == null:
 		return "Seed %d   Outside   %d of %d buildings open" % [area_seed, plan.enterable().size(), plan.buildings.size()]
-	return "Seed %d   %s" % [area_seed, (found["room"] as Planner.RoomPlan).label()]
+	return "Seed %d   %s   Floor %d of %d   %s" % [
+		area_seed, (found["building"] as Planner.BuildingPlan).label(), (found["level"] as Planner.LevelPlan).index + 1,
+		(found["building"] as Planner.BuildingPlan).building.floor_count, (found["room"] as Planner.RoomPlan).label(),
+	]
+
+
+## The elevator the player stands in or in front of, or null.
+func elevator_here() -> Elevator:
+	for node in get_tree().get_nodes_in_group(&"foundation_elevators"):
+		var elevator := node as Elevator
+		if _city.is_ancestor_of(elevator) and (elevator.is_inside(_player.global_position) or elevator.level_at_door(_player.global_position) >= 0):
+			return elevator
+	return null
+
+
+## E calls the car or rides one floor up; a number rides to that floor.
+func use_elevator(floor_number := 0) -> void:
+	var elevator := elevator_here()
+	if elevator == null or _flying:
+		return
+	if not elevator.is_inside(_player.global_position):
+		elevator.call_to(elevator.level_at_door(_player.global_position))
+	elif floor_number > 0:
+		elevator.call_to(floor_number - 1)
+	else:
+		elevator.call_to((elevator.target + 1) % elevator.heights.size())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -108,7 +137,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _busy or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
+	if event.keycode >= KEY_1 and event.keycode <= KEY_9:
+		use_elevator(event.keycode - KEY_0)
+		return
 	match event.keycode:
+		KEY_E:
+			use_elevator()
 		KEY_F:
 			_set_flying(not _flying)
 		KEY_N:

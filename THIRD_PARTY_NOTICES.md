@@ -1,8 +1,8 @@
 # Third-party notices
 
-## Furniture and window kit
+## Furniture, window and street kit
 
-The models in `addons/foundation/city/kit/` were copied unchanged from the project's ArtBench workspace. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
+The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace: the first set was copied unchanged, and the bathroom, kitchen, office, shop, clinic and `street_*` pieces were exported with its Workshop generator. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
 
 ## gd-retroterrain
 
