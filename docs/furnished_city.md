@@ -83,7 +83,7 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 Kit.use(&"western")     # before planning or building anything; also modern, primitive, tribal, wasteland, future
 ```
 
-One period is in use at a time, for the whole program. Free the old city before changing it, because its worker threads read the same tables. In the demo set `period`, or press P.
+One period is in use at a time, for the whole program. Call `await streamer.leave()` and free the old city before changing it, because its worker threads read the same tables. In the demo set `period`, or press P.
 
 - **Modern** mixes three ages in every district: before 1940, 1940 to 1979 and since 1980, each with its own facades, street furniture and furniture inside.
 - Every other period has one look per district. The Old West, Stone Age and Tribal cities have dirt roads and no motor traffic; wagons stand at the kerb.
@@ -128,4 +128,4 @@ The city ends in ground too steep to climb or a wall of trees, with an invisible
 
 Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, and climbs its parking garage.
 
-`tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. `-- --only=streets` and `--only=stream` run one half. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.
+`tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.

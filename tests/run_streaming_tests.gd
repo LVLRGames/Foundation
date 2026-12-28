@@ -35,11 +35,13 @@ func _run() -> void:
 		elif argument.begins_with("--part="):
 			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
 			_parts = int(argument.get_slice("/", 1))
-	if only != "stream":
+	if only in ["", "streets"]:
 		_test_region()
 		_test_tiles()
-	if only != "streets":
+	if only in ["", "stream"]:
 		await _test_streaming()
+	if only in ["", "periods"]:
+		await _test_periods()
 	if _failures.is_empty():
 		print("Foundation streaming assertions: PASS")
 		quit(0)
@@ -236,6 +238,32 @@ func _shape(plan: Planner.CityPlan) -> String:
 
 func _nodes(node: Node) -> int:
 	return node.find_children("*", "", true, false).size()
+
+
+## P and F2 while worker threads are still building: the old city must be gone before the next one starts.
+func _test_periods() -> void:
+	var demo: Node3D = (load("res://demo/city_demo.tscn") as PackedScene).instantiate()
+	demo.set("period", "western")
+	root.add_child(demo)
+	var home := Vector2(128.0, 128.0)
+	_check(await _settle(demo, home), "the demo starts in another period")
+	for key: Key in [KEY_P, KEY_F2]:
+		var old: Streamer = demo.get("streamer")
+		while old._tasks.is_empty():
+			await process_frame
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		demo.call("_unhandled_input", event)
+		var mixed := false
+		while is_instance_valid(old) and not old.is_queued_for_deletion() and demo.streamer == old:
+			mixed = mixed or (Kit.period != &"western" and key == KEY_P)
+			await process_frame
+		var arrived := await _settle(demo, home)
+		var cities := demo.get_children().filter(func(child: Node) -> bool: return child is Streamer)
+		_check(arrived and not mixed and not is_instance_valid(old) and cities.size() == 1 and Kit.period == &"primitive", "%s replaces the city while it is still being built" % OS.get_keycode_string(key))
+	demo.queue_free()
+	await process_frame
 
 
 func _test_streaming() -> void:

@@ -61,7 +61,7 @@ func _ready() -> void:
 ## Starts a streamed city and puts the player in its centre as soon as that stands.
 func show_city(seed: int) -> void:
 	area_seed = seed
-	_clear()
+	await _clear()
 	Kit.use(StringName(period))
 	streamer = Streamer.new()
 	streamer.name = "City"
@@ -117,6 +117,11 @@ func _arrive(index: int) -> void:
 
 
 func _clear() -> void:
+	if streamer != null:
+		_busy = true
+		_player.process_mode = Node.PROCESS_MODE_DISABLED
+		_street.text = "Leaving the city..."
+		await streamer.leave()
 	if _city != null:
 		_city.free()
 	_city = null
@@ -154,7 +159,7 @@ func _generate_later(seed: int) -> void:
 func show_area(area: Gen.AreaResult) -> void:
 	result = area
 	area_seed = int(result.inputs.get("seed", area_seed))
-	_clear()
+	await _clear()
 	_busy = false
 	plan = Planner.plan(result)
 	_city = Builder.build(result, plan)
