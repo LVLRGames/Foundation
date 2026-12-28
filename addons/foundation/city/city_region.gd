@@ -8,19 +8,17 @@ extends RefCounted
 ## streets run inside. A tile is one district block, as in most cities where big roads divide
 ## neighbourhoods.
 
+const District = preload("res://addons/foundation/city/city_district.gd")
+
 const TILE := 256.0
 const STEP := 64.0
 
-const COMMERCIAL := &"commercial"
-const ADMINISTRATIVE := &"administrative"
-const RESIDENTIAL := &"residential"
-const INDUSTRIAL := &"industrial"
+const COMMERCIAL := District.COMMERCIAL
+const ADMINISTRATIVE := District.ADMINISTRATIVE
+const RESIDENTIAL := District.RESIDENTIAL
+const INDUSTRIAL := District.INDUSTRIAL
 ## Outside the city.
 const WILD := &"wild"
-const ZONE_LABELS := {
-	COMMERCIAL: "Commercial district", ADMINISTRATIVE: "Administrative district",
-	RESIDENTIAL: "Residential district", INDUSTRIAL: "Industrial district", WILD: "City limits",
-}
 
 const MOUNTAINS := &"mountains"
 const CLIFFS := &"cliffs"
@@ -57,6 +55,8 @@ var seed := 1337
 var radius := 3
 var border := MOUNTAINS
 
+## District of every tile of a city with an end.
+var _districts: Dictionary = {}
 var _noise := FastNoiseLite.new()
 var _peaks := FastNoiseLite.new()
 var _avenues := PackedStringArray()
@@ -77,6 +77,13 @@ func _init(p_seed := 1337, p_radius := 3, p_border: StringName = &"") -> void:
 	_peaks.fractal_octaves = 3
 	_avenues = _shuffled(AVENUES, &"city_avenues")
 	_streets = _shuffled(STREETS, &"city_streets")
+	# Taking turns through each list puts every district on the map before any comes twice.
+	var turns: Dictionary = {}
+	for tile in city_tiles():
+		var list := _choices(tile)
+		var turn: int = turns.get(list, 0)
+		turns[list] = turn + 1
+		_districts[tile] = list[turn % list.size()]
 
 
 func rng_for(key: String) -> RandomNumberGenerator:
@@ -146,21 +153,40 @@ func density(tile: Vector2i) -> float:
 	return clampf(1.0 - (Vector2(tile) - center_near(tile)).length() / (_reach() + 0.5), 0.0, 1.0)
 
 
+## One of the four kinds the district of a tile is planned as, or WILD.
 func zone(tile: Vector2i) -> StringName:
+	return District.DISTRICTS[district(tile)]["zone"] if is_city(tile) else WILD
+
+
+func district(tile: Vector2i) -> StringName:
 	if not is_city(tile):
 		return WILD
+	if _districts.has(tile):
+		return _districts[tile]
+	var list := _choices(tile)
+	return list[posmod(hash([seed, tile.x, tile.y, "district"]), list.size())]
+
+
+func label(tile: Vector2i) -> String:
+	return District.label(district(tile)) if is_city(tile) else "City limits"
+
+
+## The districts that suit a tile.
+func _choices(tile: Vector2i) -> Array[StringName]:
 	var center := center_near(tile)
 	var offset := Vector2(tile) - center
 	var turn := posmod(hash([seed, center]), 4)
 	if offset == Vector2.ZERO:
-		return COMMERCIAL
+		return [COMMERCIAL]
 	# The town hall quarter borders the centre on one side, industry fills a wedge on another.
 	if offset == Vector2.from_angle(float(turn) * PI * 0.5).round():
-		return ADMINISTRATIVE
+		return [ADMINISTRATIVE]
 	var bearing := absf(angle_difference(offset.angle(), float(turn) * PI * 0.5 + PI * 0.75))
 	if offset.length() >= 1.4 and bearing < 0.62:
-		return INDUSTRIAL
-	return COMMERCIAL if offset.length() < 1.2 else RESIDENTIAL
+		return District.WORKING
+	if offset.length() < 1.2:
+		return District.BESIDE
+	return District.INNER if offset.length() < 2.5 else District.OUTER
 
 
 ## Year of construction. The middle is oldest, but much of it has been rebuilt since.

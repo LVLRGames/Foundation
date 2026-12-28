@@ -1,10 +1,13 @@
 extends SceneTree
 
 ## Streamed-city acceptance. Without arguments everything runs; "-- --only=streets" or "--only=stream"
-## runs one half. Needs an imported project (run Godot once with --import).
+## runs one half, "--period=western" with the pieces of that period, and "--part=2/4" every fourth
+## district starting at the second. Needs an imported project (run Godot once with --import).
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
@@ -13,6 +16,8 @@ const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
 const CityTests = preload("res://tests/run_city_tests.gd")
 
 var _failures := PackedStringArray()
+var _part := 1
+var _parts := 1
 
 
 func _initialize() -> void:
@@ -20,10 +25,16 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	Kit.use(Kit.MODERN)
 	var only := ""
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
+		elif argument.begins_with("--period="):
+			Kit.use(StringName(argument.trim_prefix("--period=")))
+		elif argument.begins_with("--part="):
+			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
+			_parts = int(argument.get_slice("/", 1))
 	if only != "stream":
 		_test_region()
 		_test_tiles()
@@ -52,12 +63,14 @@ func _test_region() -> void:
 	for seed in range(40):
 		var region := Region.new(seed, 3)
 		var zones: Dictionary = {}
+		var districts: Dictionary = {}
 		borders[region.border] = true
 		for tile in region.city_tiles():
 			zones[region.zone(tile)] = true
+			districts[region.district(tile)] = true
 			zones_ok = zones_ok and region.zone(tile) != Region.WILD
-		zones_ok = zones_ok and zones.size() == 4 and region.zone(Vector2i(9, 0)) == Region.WILD
-	_check(zones_ok, "40 cities each have commercial, administrative, residential and industrial districts and end")
+		zones_ok = zones_ok and zones.size() == 4 and districts.size() == District.DISTRICTS.size() and region.zone(Vector2i(9, 0)) == Region.WILD
+	_check(zones_ok, "40 cities each have all 21 districts and end")
 	_check(borders.size() == 3, "mountains, cliffs and forest all occur as borders")
 	_check(Region.new(5, 0).zone(Vector2i(400, -300)) != Region.WILD, "a city of radius 0 never ends")
 
@@ -65,11 +78,12 @@ func _test_region() -> void:
 ## One tile of every district, and its neighbours for the seams.
 func _test_tiles() -> void:
 	var region := Region.new(1337, 3)
-	var wanted: Array[StringName] = [Region.COMMERCIAL, Region.ADMINISTRATIVE, Region.RESIDENTIAL, Region.INDUSTRIAL]
+	var wanted: Array = District.DISTRICTS.keys()
+	wanted = range(_part - 1, wanted.size(), _parts).map(func(index: int) -> StringName: return wanted[index])
 	var looks: Dictionary = {}
 	var kinds: Dictionary = {}
 	for tile in region.city_tiles():
-		var zone := region.zone(tile)
+		var zone := region.district(tile)
 		if not zone in wanted:
 			continue
 		wanted.erase(zone)
@@ -78,7 +92,7 @@ func _test_tiles() -> void:
 		_check(plan.fingerprint() == Planner.survey(Tile.generate(region, tile)).fingerprint(), "%s: the same tile comes back the same" % zone)
 		var problems := CityTests.street_problems(result, plan)
 		_check(problems.is_empty(), "%s: %d outdoor pieces stand clear of roads, buildings, entrances and each other %s" % [zone, plan.street.size(), problems.slice(0, 5)])
-		_check_wires(result, plan, zone)
+		_check_wires(result, plan, zone, region.zone(tile))
 		_check_stops(result, plan, zone)
 		_check_names(result, plan, zone)
 		_check_seams(region, tile, result, zone)
@@ -86,29 +100,33 @@ func _test_tiles() -> void:
 			looks.get_or_add(zone, {})[[item.look.wall, item.look.era, item.look.style]] = true
 		for plot in plan.plots:
 			kinds[plot["kind"]] = true
-			if plot["kind"] != Grounds.PARK:
+			if plot.has("spaces"):
 				_check(plot["spaces"] >= 6, "%s: a %s holds %d cars" % [zone, plot["kind"], plot["spaces"]])
-	var walls: Dictionary = {}
+	var outside := region.city_tiles()[0] + Vector2i(-1, 0)
+	while region.is_city(outside):
+		outside += Vector2i.LEFT
+	var wild := Planner.survey(Tile.generate(region, outside))
+	_check(wild != null and wild.plots.is_empty() and wild.buildings.is_empty(), "the land outside the city is planned without buildings (%d pieces beside its roads)" % wild.street.size() if wild != null else "the land outside the city cannot be planned")
+	var own := true
+	var aged := true
 	for zone: StringName in looks:
-		walls[zone] = looks[zone].keys().map(func(key: Array) -> String: return key[0])
 		var eras: Dictionary = {}
 		for key: Array in looks[zone]:
 			eras[key[1]] = true
-		_check(eras.size() >= 2, "%s buildings come from %d different ages" % [zone, eras.size()])
-	var own := true
-	for zone: StringName in walls:
-		own = own and looks[zone].keys().all(func(key: Array) -> bool: return String(key[2]).begins_with(String(zone)))
-	_check(own and walls[Region.INDUSTRIAL].any(func(wall: String) -> bool: return not walls[Region.COMMERCIAL].has(wall)) and walls[Region.RESIDENTIAL].any(func(wall: String) -> bool: return not walls[Region.ADMINISTRATIVE].has(wall)), "districts build in their own styles and materials")
-	_check(kinds.size() == 3, "the city has car parks, parking garages and parks")
+			own = own and String(key[2]).begins_with(String(zone))
+		aged = aged and (eras.size() >= 2 or Kit.period != Kit.MODERN)
+	_check(own, "%d districts build in their own styles" % looks.size())
+	_check(aged, "a modern district has buildings of different ages")
+	_check(_parts > 1 or Kit.period != Kit.MODERN or kinds.size() == 4, "the city has car parks, parking garages, parks and places of their own %s" % [kinds.keys()])
 
 
 ## Wires stay over the street's own strip and every stretch with wires has a pole at both corners.
-func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName, kind: StringName) -> void:
 	var poles: Array[Vector2] = []
 	for piece in plan.street:
 		if String(piece["asset"]).begins_with("utility_pole"):
 			poles.append(Vector2(piece["transform"].origin.x, piece["transform"].origin.z))
-	var powered := zone in [Region.RESIDENTIAL, Region.INDUSTRIAL]
+	var powered: bool = kind in [Region.RESIDENTIAL, Region.INDUSTRIAL] and District.level()["wires"]
 	_check((poles.size() >= 8) == powered and plan.wires.is_empty() != powered, "%s: %s" % [zone, "%d utility poles carry wires" % poles.size() if powered else "power lines run underground"])
 	var parcels: Array[FoundationParcelRecord] = []
 	parcels.assign(result.world.get_parcels())

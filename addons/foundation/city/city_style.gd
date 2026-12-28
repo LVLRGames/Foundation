@@ -1,12 +1,12 @@
 extends RefCounted
 
 ## What a building looks like from the street. Its district and year of construction choose one of the
-## exterior kit's twelve styles, each in two looks: a 1910 terrace is brick with bay windows under a
-## slate roof, a 1920 town hall is pale stone with a balustrade, a 1995 works is corrugated steel. Its purpose
+## kit's styles, some in several looks: a 1910 terrace is brick with bay windows under a slate roof, a 1920 town hall is pale stone with a balustrade, a 1995 works is corrugated steel. Its purpose
 ## adds shop fronts, roller doors, balconies, a hanging sign and what stands on the roof.
 ## Node-free; the builder turns a Look into meshes.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
@@ -27,6 +27,10 @@ const KIT_STOREY := 3.2
 const KIT_DOOR := Vector2(1.5, 2.4)
 ## A shop front is one bay wide.
 const BAY := 3.1
+## Height of the boards of a porch above the ground it stands on.
+const PORCH_FLOOR := 0.38
+## Middle of the name board of each mall front.
+const MALL_SIGNS := {"mall_front_arcade_front": 4.3, "mall_front_glass_mall": 3.3, "mall_front_strip_mall": 4.3, "mall_front_market_hall": 3.7}
 
 const SHOP_NAMES := {
 	Layout.SHOP: ["Corner Grocery", "Paper & Ink", "Blue Door Books", "The Shoe Bench", "Lantern Antiques", "Tick Tock Clocks", "Needle & Thread", "Green Thumb", "Sunday Records", "Hardware & Paint", "Little Fox Toys", "Harvest Market"],
@@ -36,16 +40,29 @@ const SHOP_NAMES := {
 	Layout.WAREHOUSE: ["Ironworks", "Cold Storage", "Freight Depot", "Timber Yard", "Machine Shop", "Print Works", "Cooperage", "Pump Works", "Packing House", "Tool & Die"],
 	Layout.FLATS_OVER_SHOP: ["Corner Shop", "Launderette", "Sweet Shop", "Bakery", "Barber", "Flower Shop", "Second Hand", "Bicycle Shop"],
 }
+## Outside the modern city people name their houses more plainly.
+const PERIOD_NAMES := {
+	&"western": {Layout.SHOP: ["General Store", "Saddlery", "Gunsmith", "Dry Goods", "Barber & Bath", "Assay Office", "Undertaker", "Feed & Seed"], Layout.CAFE: ["Silver Spur", "Long Branch", "Red Garter", "Chuck House"], Layout.CLINIC: ["Doctor", "Apothecary"], Layout.OFFICE: ["Stage Line", "Land Office", "Telegraph", "Cattle Company"], Layout.WAREHOUSE: ["Stamp Mill", "Livery", "Freight Barn", "Blacksmith", "Sawmill"], Layout.FLATS_OVER_SHOP: ["Boarding House", "Tailor", "Laundry", "Bakery"]},
+	&"primitive": {Layout.SHOP: ["Flint", "Furs", "Shells", "Roots", "Ochre"], Layout.CAFE: ["Big Fire", "Roast", "Bone Broth"], Layout.CLINIC: ["Healer"], Layout.OFFICE: ["Elders", "Star Watchers", "Marks"], Layout.WAREHOUSE: ["Knappers", "Tanners", "Smoke House"], Layout.FLATS_OVER_SHOP: ["Furs", "Flint"]},
+	&"tribal": {Layout.SHOP: ["Weavers", "Beads", "Potters", "Spices", "Carvers"], Layout.CAFE: ["Long Table", "Hearth Hall", "Drum House"], Layout.CLINIC: ["Healer's Hut"], Layout.OFFICE: ["Elders' House", "Speakers' House", "Story House"], Layout.WAREHOUSE: ["Boat Builders", "Dye House", "Grain Store"], Layout.FLATS_OVER_SHOP: ["Weavers", "Potters"]},
+	&"wasteland": {Layout.SHOP: ["Scrap & Parts", "Ammo", "Clean Water", "Tins", "Last Stop"], Layout.CAFE: ["The Rusty Tap", "Roach Bar", "Stew Pot"], Layout.CLINIC: ["Bone Saw", "Meds"], Layout.OFFICE: ["Ration Board", "Trade Council", "The Overseer"], Layout.WAREHOUSE: ["Smelter", "Fuel Dump", "Chop Shop", "Still House"], Layout.FLATS_OVER_SHOP: ["Traders", "Tinker", "Barter"]},
+	&"future": {Layout.SHOP: ["Nano Goods", "Mech & Mod", "Synth Wear", "Holo Hut", "Star Supply"], Layout.CAFE: ["Zero G", "Nebula Bar", "Protein Bar", "Orbit Lounge"], Layout.CLINIC: ["Med Pod", "Gene Clinic"], Layout.OFFICE: ["Helix Corp", "Titan Systems", "Vega Group", "Ion Works"], Layout.WAREHOUSE: ["Drone Works", "Reactor 7", "Cargo Hub", "Fab Plant"], Layout.FLATS_OVER_SHOP: ["Ramen 24", "Data Den", "Chrome Shop"]},
+}
 ## The largest civic building of a tile is the first of these, and so on down.
 const CIVIC: PackedStringArray = ["Town Hall", "Court House", "Public Library", "Police Station", "Post Office", "Records Office", "Tax Office", "Fire Department", "Planning Office", "Archive", "Museum", "Education Office"]
 
 
 class Look:
 	extends RefCounted
+	## One of the 21 districts, and which of the four zones it is planned as.
+	var district: StringName
 	var zone: StringName
 	var year := 0
 	var era: StringName
-	## Key of the kit's style, "<district>_<era>", and which of its two looks this is.
+	## Style of the furniture inside, and rooms that differ from the floor plan's, as {type: theme}.
+	var inside := ""
+	var rooms: Dictionary = {}
+	## Key of the kit's style, "<district>_<era>", and which of its looks this is.
 	var style := ""
 	var letter := "a"
 	## Proper name, or empty for ordinary homes.
@@ -73,7 +90,7 @@ class Look:
 	var dressed := false
 
 	func fingerprint() -> String:
-		return var_to_str([zone, year, title, wall, wall_color, roof, parts, boxes, labels])
+		return var_to_str([district, zone, year, style, inside, rooms, title, wall, wall_color, roof, parts, boxes, labels])
 
 
 static func era_for(year: int) -> StringName:
@@ -84,18 +101,21 @@ static func era_for(year: int) -> StringName:
 
 
 ## District of a building: the tile's own, or whatever its land use suggests.
-static func zone_for(result: Gen.AreaResult, item: RefCounted) -> StringName:
-	if result.inputs.has("zone"):
-		return StringName(result.inputs["zone"])
+static func district_for(result: Gen.AreaResult, item: RefCounted) -> StringName:
+	if result.inputs.has("district"):
+		return StringName(result.inputs["district"])
 	if item.kind in [Layout.HOUSE, Layout.APARTMENTS, &""]:
 		return Region.RESIDENTIAL
 	return Region.COMMERCIAL
 
 
-static func kind_for(zone: StringName, building: FoundationBuildingRecord, roll: float) -> StringName:
+static func kind_for(district: StringName, building: FoundationBuildingRecord, roll: float) -> StringName:
 	var tall := building.floor_count >= 3
+	var special := District.kind_for(district, tall, roll)
+	if not special.is_empty():
+		return special
 	var table := []
-	match zone:
+	match District.DISTRICTS[district]["zone"]:
 		Region.COMMERCIAL:
 			table = [[Layout.OFFICE, 0.42], [Layout.FLATS_OVER_SHOP, 0.38], [Layout.CLINIC, 0.08], [Layout.SHOP, 0.12]] if tall else [[Layout.SHOP, 0.5], [Layout.CAFE, 0.25], [Layout.OFFICE, 0.13], [Layout.CLINIC, 0.12]]
 		Region.ADMINISTRATIVE:
@@ -131,33 +151,51 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		var look := Look.new()
 		item.look = look
 		var rng := _rng(result, item, "look")
-		look.zone = zone_for(result, item)
+		look.district = district_for(result, item)
+		look.zone = District.DISTRICTS[look.district]["zone"]
 		look.year = region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
-		look.era = era_for(look.year)
-		look.style = "%s_%s" % [look.zone, look.era]
-		look.letter = "a" if rng.randf() < 0.5 else "b"
+		var level := District.level()
+		look.era = level.get("age", era_for(look.year))
+		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
 		var style: Dictionary = Kit.STYLES[look.style]
+		look.letter = style["looks"].keys()[rng.randi_range(0, style["looks"].size() - 1)]
+		look.inside = style["inside"]
+		look.rooms = level.get("rooms", {}).duplicate()
 		var chosen: Dictionary = style["looks"][look.letter]
-		look.wall = String(chosen["wall"]).get_file().get_basename()
-		look.cladding = String(chosen["cladding"]).get_file().get_basename()
-		look.covering = String(style["roof"]).get_file().get_basename()
+		look.wall = chosen["wall"]
+		look.cladding = chosen["cladding"]
+		look.covering = style["roof"]
 		look.pieces = chosen["pieces"]
 		look.wall_color = Color(TINTS[rng.randi_range(0, TINTS.size() - 1)])
 		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
 		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
 		var home: bool = item.kind == Layout.HOUSE or (item.kind == Layout.APARTMENTS and look.zone == Region.RESIDENTIAL and item.building.floor_count < 3)
-		if home and item.building.footprint.size() == 4 and style["pitched_roof"]:
+		if home and item.building.footprint.size() == 4 and style["pitched"]:
 			look.roof = &"hip" if look.era == MID and rng.randf() < 0.5 else &"gable"
-			look.rise = {OLD: rng.randf_range(0.8, 1.0), MID: rng.randf_range(0.45, 0.7)}[look.era]
+			look.rise = {OLD: rng.randf_range(0.8, 1.0), MID: rng.randf_range(0.45, 0.7), NEW: rng.randf_range(0.6, 0.8)}[look.era]
+		var venue := _venue(look, item.kind, rng)
+		if not venue.is_empty():
+			for room: StringName in venue[3]:
+				look.rooms[room] = level.get("rooms", {}).get(venue[3][room], venue[3][room])
 		if item.kind == &"" or home or item.kind == Layout.APARTMENTS:
 			continue
-		var names: Array = Array(CIVIC) if look.zone == Region.ADMINISTRATIVE and item.kind == Layout.OFFICE else SHOP_NAMES[item.kind]
+		var names: Array = Array(CIVIC) if look.zone == Region.ADMINISTRATIVE and item.kind == Layout.OFFICE else PERIOD_NAMES.get(Kit.period, SHOP_NAMES)[item.kind]
+		if not venue.is_empty() and Kit.period == Kit.MODERN:
+			names = venue[2]
 		var first := 0 if look.zone == Region.ADMINISTRATIVE else rng.randi_range(0, names.size() - 1)
 		for step in names.size():
 			look.title = names[(first + step) % names.size()]
 			if not used.has(look.title):
 				break
 		used[look.title] = true
+
+
+## An entry of District.VENUES, or an empty array for an ordinary building of its kind.
+static func _venue(look: Look, kind: StringName, rng: RandomNumberGenerator) -> Array:
+	for entry: Array in District.VENUES:
+		if (entry[0] == look.district or entry[0] == &"") and entry[1] == kind and rng.randf() < entry[4]:
+			return entry
+	return []
 
 
 ## Fixes trim, doors, signs, balconies, roof equipment and so on to a building whose windows are final.
@@ -176,7 +214,7 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		else:
 			_dress_side(item, look, wall, storey, rng)
 		_trim(item, look, wall, storey)
-	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and look.era == OLD:
+	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and (look.era == OLD or look.district in [&"innercity", &"rundown", &"projects"]):
 		_add_fire_escape(item, look, walls, storey)
 	_dress_roof(item, look, base + item.building.height, rng)
 
@@ -191,6 +229,9 @@ static func _hang(look: Look, asset: StringName, wall: Dictionary, distance: flo
 
 
 static func _add(look: Look, asset: StringName, frame: Transform3D, scale := Vector3.ONE) -> void:
+	asset = Kit.one_of(asset, hash(Vector3i(frame.origin)), look.era)
+	if asset.is_empty():
+		return
 	look.parts.append({"asset": asset, "transform": frame, "scale": scale, "size": Kit.SIZES[asset] * scale, "id": StringName("part_%d" % look.parts.size())})
 
 
@@ -266,10 +307,19 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 	var use := purpose(item)
 	var entrance := StringName(look.pieces["entrance"])
 	var fit := Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, minf(1.2, room / Kit.SIZES[entrance].x)), minf(1.0, (top - 0.1) / Kit.SIZES[entrance].y), 1.0)
-	if use == "civic" and look.era == OLD and room > 5.4:
+	if use == "civic" and look.era == OLD and room > 5.4 and Kit.period == Kit.MODERN:
 		_portico(item, look, wall, middle)
+	elif look.district == &"shopping" and use in ["shop", "cafe"] and room > 11.2:
+		_mall_front(look, wall, middle, rng)
+		return
 	else:
 		_hang(look, entrance, wall, middle, 0.0, fit)
+	var porch := Kit.one_of(&"porch", rng.randi(), look.era)
+	if use == "house" and look.district != &"trailer" and room > Kit.SIZES[porch].x + 0.4 and rng.randf() < 0.45:
+		_hang(look, porch, wall, middle, -PORCH_FLOOR)
+	if look.district == &"entertainment" and use in ["shop", "cafe"] and room > 5.2 and not _blocked(wall, middle, 2.4, 3.0, 5.9):
+		var marquee := Kit.one_of(&"marquee", rng.randi(), look.era)
+		_hang(look, marquee, wall, middle, 3.05 - minf(0.0, Kit.PIECES[marquee]["min"][1]))
 	if use in ["house", "apartments", "works", "clinic"]:
 		_add_lamps(look, wall, middle, Kit.SIZES[entrance].x * fit.x * 0.5 + 0.25)
 	var half: float = Kit.SIZES[entrance].x * fit.x * 0.5 + 0.12
@@ -296,9 +346,15 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 
 ## The sign that tells the purpose of a building from down the street.
 static func _add_sign(item: RefCounted, look: Look, wall: Dictionary, storey: float, middle: float, half: float, icon: String) -> void:
-	# A house needs none; a district without this icon borrows the shopping street's.
-	var sign: String = Kit.STYLES[look.style]["signs"].get(icon, "sign_%s_commercial_%s" % [icon, look.era])
-	if icon == "house" or not Kit.SIZES.has(StringName(sign)):
+	if icon == "house":
+		return
+	# A district without this icon borrows it from another of the same age.
+	var age := look.style.trim_prefix(look.district)
+	var sign := ""
+	for district: String in [String(look.district), "commercial", "administrative", "industrial", "residential"]:
+		for look_of: Dictionary in Kit.STYLES[district + age]["looks"].values():
+			sign = look_of["signs"].get(icon, sign) if sign.is_empty() else sign
+	if sign.is_empty():
 		return
 	var level: float = storey if item.building.floor_count > 1 else item.building.height - 1.0
 	for reach: float in [half + 0.45, half + 1.2, half + 2.2]:
@@ -307,6 +363,16 @@ static func _add_sign(item: RefCounted, look: Look, wall: Dictionary, storey: fl
 			if spot > 0.6 and spot < wall["length"] - 0.6 and not _blocked(wall, spot, 0.45, level, level + 0.9):
 				_hang(look, StringName(sign), wall, spot, level + 0.02)
 				return
+
+
+## A shopping centre's false front, wider and taller than the building needs, around its door.
+static func _mall_front(look: Look, wall: Dictionary, middle: float, rng: RandomNumberGenerator) -> void:
+	var asset := Kit.one_of(&"mall_front", rng.randi(), look.era)
+	var half: float = Kit.SIZES[asset].x * 0.5
+	_hang(look, asset, wall, middle, 0.0)
+	wall["fronts"] = [Vector2(middle - half, middle + half)]
+	look.fronts.assign(wall["fronts"])
+	_text(look, look.title, wall, middle, MALL_SIGNS.get(String(asset).get_slice("@", 0), 4.2), 0.42, Color("f7edd4"), float(Kit.PIECES[asset]["max"][2]) + 0.03, 4.4)
 
 
 static func _portico(item: RefCounted, look: Look, wall: Dictionary, middle: float) -> void:
@@ -405,6 +471,9 @@ static func _add_balconies(look: Look, wall: Dictionary, storey: float) -> void:
 
 static func _add_roller_doors(item: RefCounted, look: Look, wall: Dictionary, rng: RandomNumberGenerator) -> void:
 	var asset := {OLD: &"roller_door_boards", MID: &"roller_door_roller", NEW: &"roller_door_sectional"}[look.era] as StringName
+	asset = Kit.one_of(asset, rng.randi(), look.era)
+	if asset.is_empty():
+		return
 	var size: Vector3 = Kit.SIZES[asset]
 	var doors: Array[Vector2] = []
 	var x := size.x * 0.5 + 0.5
@@ -416,7 +485,7 @@ static func _add_roller_doors(item: RefCounted, look: Look, wall: Dictionary, rn
 		# Lorries back up to a raised door with a dock below it, where there is height for one.
 		var dock: bool = not door.has_area() and wall["length"] > 12.0 and item.building.height > 4.7 and doors.is_empty() and rng.randf() < 0.6 and not _blocked(wall, x, 2.8, 0.0, 4.5)
 		if dock:
-			_hang(look, Kit.one_of(&"loading_dock", rng.randi()), wall, x, 0.0)
+			_hang(look, &"loading_dock", wall, x, 0.0)
 		_hang(look, asset, wall, x, 1.12 if dock else 0.0)
 		doors.append(Vector2(x - size.x * 0.5 - 0.3, x + size.x * 0.5 + (1.4 if dock else 0.3)))
 		x += size.x + rng.randf_range(1.6, 4.0)
@@ -424,7 +493,10 @@ static func _add_roller_doors(item: RefCounted, look: Look, wall: Dictionary, rn
 
 
 static func _add_fire_escape(item: RefCounted, look: Look, walls: Array[Dictionary], storey: float) -> void:
-	var wide: float = Kit.SIZES[&"fire_escape_stair"].x * 0.5 + 0.1
+	var stair := Kit.one_of(&"fire_escape_stair", 0, look.era)
+	if stair.is_empty():
+		return
+	var wide: float = Kit.SIZES[stair].x * 0.5 + 0.1
 	for wall in walls:
 		if wall["door"].has_area():
 			continue
@@ -482,7 +554,7 @@ static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNum
 		wanted.append(&"roof_pipes")
 		if floors >= 3:
 			wanted.append_array([&"rooftop_unit_fans", &"skylight_flat", &"water_tank_steel" if look.era == MID else &"solar_panels_low"])
-	if look.era == NEW:
+	if look.era == NEW or Kit.period == &"wasteland":
 		wanted.append_array([&"solar_panels_low", &"solar_panels_low"])
 	if look.zone == Region.COMMERCIAL and look.era != OLD and floors in [2, 3] and rng.randf() < 0.3:
 		wanted.push_front(&"billboard_posts")
@@ -493,7 +565,9 @@ static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNum
 		return
 	var yaw: float = -(footprint[1] - footprint[0]).angle()
 	for name in wanted:
-		var asset := Kit.one_of(name, rng.randi())
+		var asset := Kit.one_of(name, rng.randi(), look.era)
+		if asset.is_empty():
+			continue
 		for attempt in 10:
 			var at := bounds.position + Vector2(rng.randf(), rng.randf()) * bounds.size
 			var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, top, at.y))
@@ -502,16 +576,22 @@ static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNum
 				continue
 			taken.append(outline)
 			_add(look, asset, frame)
-			if asset in [&"billboard_posts_1", &"billboard_posts_2"]:
+			if Kit.type_of(asset) == "billboard":
 				billboard_text(look.labels, asset, frame, rng)
 			break
 
 
-const SLOGANS: PackedStringArray = ["FRESH EVERY DAY", "OPEN LATE", "CITY RADIO 98.4", "SUMMER SALE", "RIDE THE BUS", "NEW FLATS", "GOOD COFFEE", "SEE THE COAST"]
+const SLOGANS := {
+	Kit.MODERN: ["FRESH EVERY DAY", "OPEN LATE", "CITY RADIO 98.4", "SUMMER SALE", "RIDE THE BUS", "NEW FLATS", "GOOD COFFEE", "SEE THE COAST"],
+	&"western": ["FEED AND SEED", "BATHS 5 CENTS", "HATS AND BOOTS", "STAGE AT NOON"],
+	&"wasteland": ["CLEAN WATER", "WE BUY SCRAP", "NO RAIDERS", "FUEL AHEAD", "SAFE BEDS"],
+	&"future": ["FLY TODAY", "NEW BODIES", "ORBIT HOMES", "DREAM MORE", "MARS IS OPEN"],
+}
 
 
 static func billboard_text(labels: Array[Dictionary], asset: StringName, frame: Transform3D, rng: RandomNumberGenerator) -> void:
-	labels.append({"text": SLOGANS[rng.randi_range(0, SLOGANS.size() - 1)], "height": 0.52, "color": Color("fbf7ea"), "transform": frame.translated_local(Kit.anchor(asset, "sign_text") + Vector3(0.0, 0.0, 0.03))})
+	var slogans: Array = SLOGANS.get(Kit.period, SLOGANS[Kit.MODERN])
+	labels.append({"text": slogans[rng.randi_range(0, slogans.size() - 1)], "height": 0.52, "color": Color("fbf7ea"), "transform": frame.translated_local(Kit.anchor(asset, "sign_text") + Vector3(0.0, 0.0, 0.03))})
 
 
 static func _rng(result: Gen.AreaResult, item: RefCounted, key: String) -> RandomNumberGenerator:

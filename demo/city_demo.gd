@@ -5,6 +5,8 @@ extends Node3D
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const WorldState = preload("res://addons/foundation/world_to_chair/world_state.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
@@ -13,7 +15,7 @@ const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
 const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   F fly / walk   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   F fly / walk   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -21,6 +23,8 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 ## City radius in tiles of 256 m; 0 never ends.
 @export_range(0, 8) var city_radius := 3
 @export_enum("by seed", "mountains", "cliffs", "forest") var border := "by seed"
+## The time the city belongs to. P goes through them.
+@export_enum("modern", "western", "primitive", "tribal", "wasteland", "future") var period := "modern"
 ## Written by the World-to-Chair demo's F5 export; F6 opens it here with its pinned building.
 @export var saved_state_path := "user://world_to_chair_export/area_state.json"
 
@@ -58,6 +62,7 @@ func _ready() -> void:
 func show_city(seed: int) -> void:
 	area_seed = seed
 	_clear()
+	Kit.use(StringName(period))
 	streamer = Streamer.new()
 	streamer.name = "City"
 	_city = streamer
@@ -122,14 +127,14 @@ func _clear() -> void:
 ## To the nearest tile of the district after this one in the list.
 func next_district() -> void:
 	var here := Region.tile_at(Vector2(_player.global_position.x, _player.global_position.z))
-	var order: Array[StringName] = [Region.COMMERCIAL, Region.ADMINISTRATIVE, Region.RESIDENTIAL, Region.INDUSTRIAL]
-	var from := order.find(streamer.region.zone(here))
-	for step in range(1, 5):
-		var wanted := order[(from + step) % 4]
+	var order: Array = District.DISTRICTS.keys()
+	var from := order.find(streamer.region.district(here))
+	for step in range(1, order.size() + 1):
+		var wanted: StringName = order[(from + step) % order.size()]
 		for ring in range(0, 7):
 			for y in range(-ring, ring + 1):
 				for x in range(-ring, ring + 1):
-					if maxi(absi(x), absi(y)) == ring and streamer.region.zone(here + Vector2i(x, y)) == wanted:
+					if maxi(absi(x), absi(y)) == ring and streamer.region.district(here + Vector2i(x, y)) == wanted:
 						travel(Region.tile_rect(here + Vector2i(x, y)).get_center())
 						return
 
@@ -222,7 +227,7 @@ func place_name(point: Vector3) -> String:
 	if found.is_empty() or found["room"] == null:
 		var district := "Seed %d" % area_seed
 		if streamer != null:
-			district += "   " + String(Region.ZONE_LABELS[streamer.region.zone(Region.tile_at(at))])
+			district += "   %s   %s" % [District.level()["label"], streamer.region.label(Region.tile_at(at))]
 		for plot in plan.plots:
 			if Geometry2D.is_point_in_polygon(at, plot["polygon"]):
 				return "%s   %s%s" % [district, plot["name"], ", %d spaces" % plot["spaces"] if plot.has("spaces") else ""]
@@ -234,11 +239,16 @@ func place_name(point: Vector3) -> String:
 			if away < distance:
 				distance = away
 				nearest = item
-		return "%s   Outside" % district if nearest == null else "%s   %s, built %d" % [district, nearest.label(), nearest.look.year]
-	return "Seed %d   %s, built %d   Floor %d of %d   %s" % [
-		area_seed, (found["building"] as Planner.BuildingPlan).label(), (found["building"] as Planner.BuildingPlan).look.year, (found["level"] as Planner.LevelPlan).index + 1,
+		return "%s   Outside" % district if nearest == null else "%s   %s" % [district, building_name(nearest)]
+	return "Seed %d   %s   Floor %d of %d   %s" % [
+		area_seed, building_name(found["building"]), (found["level"] as Planner.LevelPlan).index + 1,
 		(found["building"] as Planner.BuildingPlan).building.floor_count, (found["room"] as Planner.RoomPlan).label(),
 	]
+
+
+## Only the modern city has buildings of different ages.
+func building_name(item: Planner.BuildingPlan) -> String:
+	return "%s, built %d" % [item.label(), item.look.year] if Kit.period == Kit.MODERN else item.label()
 
 
 ## The elevator the player stands in or in front of, or null.
@@ -286,6 +296,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_T:
 			if streamer != null:
 				next_district()
+		KEY_P:
+			period = Kit.PERIODS[(Kit.PERIODS.find(Kit.period) + 1) % Kit.PERIODS.size()]
+			if streamer != null:
+				show_city(area_seed)
 		KEY_H:
 			_help.visible = not _help.visible
 		KEY_F2:

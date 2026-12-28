@@ -7,6 +7,7 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
+const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
@@ -31,126 +32,17 @@ const AISLE := 1.0
 ## Built thickness of outer walls and of partitions; the builder uses the same values.
 const WALL := 0.25
 const PARTITION := 0.15
+## Thickness of a floor, taken off the height of the rooms under it.
+const CEILING := 0.2
 ## Wider than the 0.35 m player capsule, so furniture never leaves a hair-width aisle.
 const WALK_RADIUS := 0.45
-
-## A group is a list of [asset, x, z, yaw in degrees] pieces around a wall point (z = 0 is the wall
-## and +z points into the room) or around the room centre.
-const WALL_GROUPS := {
-	&"bench": [[&"bench_entry", 0.0, 0.22, 0.0]],
-	&"sofa": [[&"bench_settle", 0.0, 0.33, 0.0], [&"table_coffee", 0.0, 1.45, 0.0], [&"rug_large", 0.0, 1.2, 0.0]],
-	&"small_sofa": [[&"bench_settle", 0.0, 0.33, 0.0]],
-	&"armchair": [[&"chair_lounge", 0.0, 0.35, 0.0]],
-	&"tv": [[&"tv_set", 0.0, 0.28, 0.0]],
-	&"lamp": [[&"floor_lamp", 0.0, 0.26, 0.0]],
-	&"plant": [[&"plant_tall", 0.0, 0.28, 0.0]],
-	&"library": [[&"shelf_library", 0.0, 0.22, 0.0]],
-	&"tower": [[&"shelf_tower", 0.0, 0.19, 0.0]],
-	&"low_shelf": [[&"shelf_low", 0.0, 0.18, 0.0]],
-	&"dresser": [[&"cabinet_dresser", 0.0, 0.29, 0.0]],
-	&"wardrobe": [[&"cabinet_wardrobe", 0.0, 0.35, 0.0]],
-	&"bed_single": [[&"bed_single", 0.0, 0.97, 0.0], [&"cabinet_nightstand", 0.8, 0.25, 0.0]],
-	&"bed_double": [[&"bed_double", 0.0, 1.04, 0.0], [&"cabinet_nightstand", 1.15, 0.25, 0.0]],
-	&"bed_king": [[&"bed_king", 0.0, 1.1, 0.0], [&"cabinet_nightstand", -1.34, 0.25, 0.0], [&"cabinet_nightstand", 1.34, 0.25, 0.0]],
-	&"kitchen_long": [[&"kitchen_counter", -1.13, 0.39, 0.0], [&"kitchen_sink", 0.37, 0.38, 0.0], [&"kitchen_stove", 1.5, 0.38, 0.0]],
-	&"kitchen_short": [[&"kitchen_sink", -0.45, 0.38, 0.0], [&"kitchen_stove", 0.68, 0.38, 0.0]],
-	&"kitchen_counter": [[&"kitchen_counter", 0.0, 0.39, 0.0]],
-	&"fridge": [[&"kitchen_fridge", 0.0, 0.38, 0.0]],
-	&"toilet": [[&"bath_toilet", 0.0, 0.33, 0.0]],
-	&"basin": [[&"bath_basin", 0.0, 0.27, 0.0]],
-	&"tub": [[&"bath_tub", 0.0, 0.42, 0.0]],
-	&"shower": [[&"bath_shower", 0.0, 0.56, 0.0]],
-	&"wash_sink": [[&"kitchen_sink", 0.0, 0.38, 0.0]],
-	&"desk": [[&"office_writing", 0.0, 0.38, 0.0], [&"chair_dining", 0.0, 1.05, 180.0]],
-	&"computer": [[&"office_computer", 0.0, 0.38, 0.0], [&"office_chair", -0.15, 1.1, 180.0]],
-	&"files": [[&"office_storage_files", 0.0, 0.35, 0.0]],
-	&"credenza": [[&"office_storage_credenza", 0.0, 0.32, 0.0]],
-	&"archive": [[&"office_storage_archive", 0.0, 0.21, 0.0]],
-	&"copier": [[&"office_copier", 0.0, 0.42, 0.0]],
-	&"cooler": [[&"office_cooler", 0.0, 0.21, 0.0]],
-	&"whiteboard": [[&"office_whiteboard", 0.0, 0.24, 0.0]],
-	&"waiting_row": [[&"office_waiting", 0.0, 0.31, 0.0]],
-	&"workbench": [[&"lab_workbench", 0.0, 0.41, 0.0]],
-	&"sink": [[&"lab_sink", 0.0, 0.41, 0.0]],
-	&"cart": [[&"lab_storage_cart", 0.0, 0.26, 0.0]],
-	&"locker": [[&"lab_storage_locker", 0.0, 0.29, 0.0]],
-	&"display": [[&"lab_storage_display", 0.0, 0.29, 0.0]],
-	&"exam_bed": [[&"clinic_bed", 0.0, 0.89, 0.0]],
-	&"clinic_cart": [[&"clinic_cart", 0.0, 0.25, 0.0]],
-	&"clinic_screen": [[&"clinic_screen", 0.0, 0.12, 0.0]],
-	&"checkout": [[&"shop_checkout", 0.0, 1.35, 0.0]],
-	&"case": [[&"shop_case", 0.0, 0.33, 0.0]],
-	&"drinks": [[&"shop_fridge", 0.0, 0.37, 0.0]],
-	&"rack": [[&"shop_rack", 0.0, 0.28, 0.0]],
-	&"bar": [[&"cafe_bar", 0.0, 1.4, 0.0], [&"shelf_low", 0.0, 0.18, 0.0]],
-}
-const CENTER_GROUPS := {
-	&"dining": [
-		[&"table_dining", 0.0, 0.0, 0.0],
-		[&"chair_dining", -0.5, 0.72, 180.0], [&"chair_dining", 0.5, 0.72, 180.0],
-		[&"chair_dining", -0.5, -0.72, 0.0], [&"chair_dining", 0.5, -0.72, 0.0],
-	],
-	&"pallets": [[&"pallets_sacks", 0.0, 0.0, 0.0]],
-	&"drums": [[&"pallets_drums", 0.0, 0.0, 0.0]],
-	&"crates": [[&"pallets_crates", 0.0, 0.0, 0.0]],
-	&"conference": [
-		[&"table_meeting", 0.0, 0.0, 0.0],
-		[&"office_chair", -1.1, 1.0, 180.0], [&"office_chair", 0.0, 1.0, 180.0], [&"office_chair", 1.1, 1.0, 180.0],
-		[&"office_chair", -1.1, -1.0, 0.0], [&"office_chair", 0.0, -1.0, 0.0], [&"office_chair", 1.1, -1.0, 0.0],
-	],
-	&"bistro": [[&"table_bistro", 0.0, 0.0, 0.0], [&"chair_dining", 0.0, 0.72, 180.0], [&"chair_dining", 0.0, -0.72, 0.0]],
-	&"booths": [[&"table_bistro", 0.0, 0.0, 0.0], [&"cafe_booth", 0.0, 0.88, 180.0], [&"cafe_booth", 0.0, -0.88, 0.0]],
-	&"island": [[&"counter_island", 0.0, 0.0, 0.0]],
-	&"reception": [[&"office_reception", 0.0, 0.0, 0.0]],
-	&"lab_island": [[&"lab_island", 0.0, 0.0, 0.0]],
-	&"desk_pair": [
-		[&"office_desk", 0.0, -0.43, 180.0], [&"office_desk", 0.0, 0.43, 0.0],
-		[&"office_chair", 0.0, -1.1, 0.0], [&"office_chair", 0.0, 1.1, 180.0],
-	],
-	&"shelving": [[&"shop_shelving", 0.0, 0.0, 0.0]],
-	&"clothes": [[&"shop_rail", 0.0, 0.0, 0.0]],
-}
-## `center` takes the first group that fits. `wall` places every entry; a list is a choice between
-## sizes. `fill` repeats groups over the rest of a large room.
-const THEMES := {
-	&"hall": {"label": "Hall", "wall": [&"bench", &"low_shelf", &"plant"]},
-	&"lobby": {"label": "Lobby", "wall": [&"bench", &"plant", &"low_shelf", &"plant"]},
-	&"reception": {"label": "Reception", "center": [&"reception"], "wall": [&"waiting_row", &"plant", &"bench"]},
-	&"corridor": {"label": "Corridor"},
-	&"passage": {"label": "Passage"},
-	&"stairs": {"label": "Stairs"},
-	&"elevator": {"label": "Elevator"},
-	&"living": {"label": "Living room", "wall": [&"sofa", &"tv", &"library", &"armchair", &"lamp", &"plant", &"low_shelf"]},
-	&"living_kitchen": {"label": "Living room and kitchen", "center": [&"bistro"], "wall": [[&"kitchen_long", &"kitchen_short"], &"fridge", [&"sofa", &"small_sofa"], &"tv", &"plant", &"lamp"]},
-	&"studio": {"label": "Studio", "wall": [&"bed_double", &"kitchen_short", &"fridge", &"wardrobe", &"armchair", &"tv", &"low_shelf"]},
-	&"dining": {"label": "Dining room", "center": [&"dining", &"bistro"], "wall": [&"dresser", &"plant", &"low_shelf"]},
-	&"kitchen": {"label": "Kitchen", "center": [&"island"], "wall": [[&"kitchen_long", &"kitchen_short"], &"fridge", &"kitchen_counter", &"tower"]},
-	&"bedroom": {"label": "Bedroom", "wall": [[&"bed_king", &"bed_double"], &"wardrobe", &"dresser", &"armchair", &"lamp"]},
-	&"small_bedroom": {"label": "Bedroom", "wall": [[&"bed_double", &"bed_single"], &"wardrobe", &"desk", &"low_shelf"]},
-	&"guest_room": {"label": "Guest room", "wall": [&"bed_single", &"dresser", &"tower", &"plant"]},
-	&"study": {"label": "Study", "wall": [&"computer", &"library", &"files", &"armchair"]},
-	&"bathroom": {"label": "Bathroom", "wall": [&"toilet", &"basin", [&"tub", &"shower"]]},
-	&"ensuite": {"label": "Bathroom", "wall": [&"toilet", &"basin", &"shower"]},
-	&"wc": {"label": "Toilet", "wall": [&"toilet", &"basin"]},
-	&"laundry": {"label": "Laundry", "wall": [&"wash_sink", &"low_shelf", &"tower"]},
-	&"storage": {"label": "Storage", "wall": [&"tower", &"locker"]},
-	&"open_office": {"label": "Open office", "wall": [&"copier", &"whiteboard", &"files", &"plant", &"cooler", &"plant"], "fill": [&"desk_pair"]},
-	&"office": {"label": "Office", "wall": [&"computer", &"files", &"archive", &"credenza", &"plant"]},
-	&"meeting": {"label": "Meeting room", "center": [&"conference", &"dining", &"bistro"], "wall": [&"whiteboard", &"credenza", &"plant"]},
-	&"break_room": {"label": "Break room", "center": [&"dining", &"bistro"], "wall": [&"kitchen_short", &"fridge", &"cooler", &"small_sofa"]},
-	&"waiting": {"label": "Waiting room", "wall": [&"waiting_row", &"waiting_row", &"cooler", &"plant", &"waiting_row"]},
-	&"exam": {"label": "Examination room", "wall": [&"exam_bed", &"sink", &"desk", &"clinic_cart", &"clinic_screen"]},
-	&"lab": {"label": "Laboratory", "center": [&"lab_island"], "wall": [&"workbench", &"sink", &"display", &"locker", &"cart"]},
-	&"shop": {"label": "Shop floor", "wall": [&"checkout", &"drinks", &"rack", &"drinks", &"rack", &"case"], "fill": [&"shelving", &"clothes"]},
-	&"cafe": {"label": "Café", "wall": [&"bar", &"drinks", &"plant", &"case", &"plant"], "fill": [&"bistro", &"booths"]},
-	&"stock": {"label": "Stock room", "wall": [&"rack", &"rack", &"rack", &"locker"]},
-	&"warehouse": {"label": "Warehouse floor", "wall": [&"rack", &"workbench", &"rack", &"locker", &"rack"], "fill": [&"pallets", &"drums", &"crates"]},
-}
 
 
 class RoomPlan:
 	extends RefCounted
 	var room: FoundationInteriorRoom
+	## The room of the floor plan, and what this building or period makes of it.
+	var type: StringName
 	var theme: StringName
 	## Flat number, such as 203, or 0 when the room belongs to the whole building.
 	var flat := 0
@@ -158,7 +50,7 @@ class RoomPlan:
 	var furniture: Array[Dictionary] = []
 
 	func label() -> String:
-		var text := String(THEMES[theme]["label"])
+		var text := String(Furniture.THEMES[theme]["label"])
 		return "Flat %d, %s" % [flat, text.to_lower()] if flat > 0 else text
 
 
@@ -373,8 +265,8 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 	var allows_shops := district != null and (FoundationDistrictRecord.USE_COMMERCIAL in district.allowed_uses or FoundationDistrictRecord.USE_MIXED in district.allowed_uses)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed_for(result, building)
-	if result.inputs.has("zone"):
-		item.kind = Style.kind_for(StringName(result.inputs["zone"]), building, rng.randf())
+	if result.inputs.has("district"):
+		item.kind = Style.kind_for(StringName(result.inputs["district"]), building, rng.randf())
 	else:
 		item.kind = Layout.kind_for(building, interior.primary_use, allows_shops, rng.randf())
 	for portal in item.floor.portals:
@@ -510,7 +402,8 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 			continue
 		var plan := RoomPlan.new()
 		plan.room = FoundationInteriorRoom.new(ids[number], index, shapes[number])
-		plan.theme = cell.type
+		plan.type = cell.type
+		plan.theme = item.look.rooms.get(cell.type, cell.type)
 		plan.flat = (index + 1) * 100 + cell.unit if cell.unit > 0 else 0
 		level.rooms.append(plan)
 	for door in source.doors:
@@ -703,7 +596,13 @@ static func _furnish(
 		var at: Vector3 = piece["transform"].origin
 		if Geometry2D.is_point_in_polygon(Vector2(at.x, at.z), room.boundary):
 			groups.append({"pieces": [piece], "shapes": [Gen.box_corners_2d(piece["transform"], piece["size"])], "flat": [], "keep": true})
-	var theme: Dictionary = THEMES[plan.theme]
+	var theme: Dictionary = Furniture.THEMES[plan.theme]
+	var style: String = item.look.inside
+	# One number for the whole building, so that its pieces match.
+	var pick := hash(String(item.building.stable_id))
+	var room_height := item.building.floor_height - CEILING - 0.03
+	var wall_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.WALL_GROUPS[name], style, pick, room_height)
+	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height)
 	var grid: AStarGrid2D
 	if not stops.is_empty() and (theme.has("center") or theme.has("wall")):
 		grid = _walk_grid(room.boundary)
@@ -711,9 +610,10 @@ static func _furnish(
 			stops[index] = _standing_room(grid, stops[index])
 	for name: StringName in theme.get("center", []):
 		var placed := false
-		for turn in [0.0, PI * 0.5]:
+		var pieces: Array[Array] = center_group.call(name)
+		for turn in ([0.0, PI * 0.5] if not pieces.is_empty() else []):
 			var frame := Transform3D(Basis(Vector3.UP, -angle + turn), Vector3(room.label_point.x, elevation, room.label_point.y))
-			var group := _make_group(CENTER_GROUPS[name], frame)
+			var group := _make_group(pieces, frame)
 			if _fits(group, room.boundary, doors, groups, 0.7):
 				groups.append(group)
 				placed = grid == null or _connected(grid, stops, groups)
@@ -722,12 +622,16 @@ static func _furnish(
 				groups.pop_back()
 		if placed:
 			break
-	for entry: Variant in theme.get("wall", []):
+	var along_walls: Array = theme.get("wall", []).duplicate()
+	var some: Array = theme.get("some", []).duplicate()
+	for count in mini(3, some.size()):
+		along_walls.append(some.pop_at(rng.randi_range(0, some.size() - 1)))
+	for entry: Variant in along_walls:
 		for name: StringName in (entry if entry is Array else [entry]):
-			if _place_on_wall(WALL_GROUPS[name], room.boundary, elevation, doors, windows, groups, rng):
+			if _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, windows, groups, rng):
 				break
 	if theme.has("fill"):
-		_fill(theme["fill"], room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), doors, groups)
+		_fill(theme["fill"].map(center_group).filter(func(pieces: Array) -> bool: return not pieces.is_empty()), room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), doors, groups)
 	# When a walker cannot use the furnished room, put the groups back one at a time and leave out
 	# those in the way. A room too tight for any of them stays empty.
 	if grid != null and not _connected(grid, stops, groups):
@@ -744,23 +648,26 @@ static func _furnish(
 			plan.furniture.append(piece)
 
 
-static func _make_group(pieces: Array, frame: Transform3D) -> Dictionary:
+## `pieces` come from Furniture.arrange(). What hangs, lies flat or stands on something else is no obstacle.
+static func _make_group(pieces: Array[Array], frame: Transform3D) -> Dictionary:
 	var group := {"pieces": [], "shapes": [], "flat": []}
-	for piece: Array in pieces:
-		var size: Vector3 = Kit.SIZES[piece[0]]
-		var transform := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(piece[3])), Vector3(piece[1], 0.0, piece[2]))
-		group["pieces"].append({"asset": piece[0], "transform": transform, "size": size, "id": &""})
-		group["flat" if piece[0] in Kit.FLAT else "shapes"].append(Gen.box_corners_2d(transform, size))
+	for piece in pieces:
+		var size: Vector3 = Kit.SIZES[piece[0]] * piece[5]
+		var transform := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(piece[3])), Vector3(piece[1], piece[4], piece[2]))
+		group["pieces"].append({"asset": piece[0], "transform": transform, "scale": Vector3.ONE * piece[5], "size": size, "id": &""})
+		group["shapes" if piece[6] else "flat"].append(Gen.box_corners_2d(transform, size))
 	return group
 
 
 static func _place_on_wall(
-	pieces: Array, boundary: PackedVector2Array, elevation: float, doors: Array[PackedVector2Array],
+	pieces: Array[Array], boundary: PackedVector2Array, elevation: float, doors: Array[PackedVector2Array],
 	windows: Array[PackedVector2Array], groups: Array[Dictionary], rng: RandomNumberGenerator
 ) -> bool:
+	if pieces.is_empty():
+		return false
 	var blocked := doors.duplicate()
-	for piece: Array in pieces:
-		if (Kit.SIZES[piece[0]] as Vector3).y > TALL:
+	for piece in pieces:
+		if Kit.SIZES[piece[0]].y * piece[5] + piece[4] > TALL:
 			blocked.append_array(windows)
 			break
 	var count := boundary.size()
@@ -777,20 +684,25 @@ static func _place_on_wall(
 			var point := a.lerp(b, (float((slot + offset) % slots) + 0.5) / float(slots)) + inward * WALL_GAP
 			var group := _make_group(pieces, Transform3D(basis, Vector3(point.x, elevation, point.y)))
 			if _fits(group, boundary, blocked, groups, 0.0):
+				if pieces[0][4] > 1.0:
+					# Pictures hang clear of the furniture, and nobody walks into them.
+					group["shapes"] = []
 				groups.append(group)
 				return true
 	return false
 
 
 ## Repeats groups over a lattice, with an aisle all round each of them.
-static func _fill(names: Array, boundary: PackedVector2Array, frame: Transform3D, doors: Array[PackedVector2Array], groups: Array[Dictionary]) -> void:
+static func _fill(choices: Array, boundary: PackedVector2Array, frame: Transform3D, doors: Array[PackedVector2Array], groups: Array[Dictionary]) -> void:
+	if choices.is_empty():
+		return
 	var bounds := FoundationBlockRecord._bounds_for_boundary(boundary)
 	var reach := ceili(bounds.size.length() * 0.5 / FILL_STEP)
 	var placed := 0
 	for x in range(-reach, reach + 1):
 		for z in range(-reach, reach + 1):
-			for option in range(names.size()):
-				var group := _make_group(CENTER_GROUPS[names[(placed + option) % names.size()]], frame.translated_local(Vector3(x, 0.0, z) * FILL_STEP))
+			for option in range(choices.size()):
+				var group := _make_group(choices[(placed + option) % choices.size()], frame.translated_local(Vector3(x, 0.0, z) * FILL_STEP))
 				if _fits(group, boundary, doors, groups, AISLE):
 					groups.append(group)
 					placed += 1

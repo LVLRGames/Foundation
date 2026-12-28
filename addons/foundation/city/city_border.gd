@@ -103,7 +103,7 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 	var root := Node3D.new()
 	root.name = "Wild"
 	Builder.build_terrain(result, root, assets)
-	AreaBuilder._build_roads(result, root, result.rect)
+	Builder.build_roads(result, root, assets)
 	var tile := Region.tile_at(result.rect.get_center())
 	var context := Builder.Context.new(result, assets)
 	var forest := region.border == Region.FOREST
@@ -146,7 +146,8 @@ static func _close(region: Region, result: Gen.AreaResult, context: Builder.Cont
 	var forest := region.border == Region.FOREST
 	var stand := func(asset: StringName, at: float, depth: float, sink: float, scale: Vector3) -> void:
 		var spot := edge + along * at + out * depth
-		if region.beyond(spot) >= depth - 0.5 and result.rect.has_point(spot):
+		asset = Kit.one_of(asset, hash(result.rect.position))
+		if not asset.is_empty() and region.beyond(spot) >= depth - 0.5 and result.rect.has_point(spot):
 			context.place(asset, Transform3D(facing, Vector3(spot.x, Gen.terrain_height(result, edge + along * at + out * minf(depth, Region.FOOT)) - sink, spot.y)), scale)
 	var tunnel := INF
 	if not forest:
@@ -182,6 +183,8 @@ static func _close(region: Region, result: Gen.AreaResult, context: Builder.Cont
 
 static func _plant(context: Builder.Context, name: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:
 	var asset := Kit.one_of(name, rng.randi())
+	if asset.is_empty():
+		return
 	context.place(asset, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(at.x, ground - 0.15, at.y)), Vector3.ONE * size * rng.randf_range(0.7, 1.4))
 
 

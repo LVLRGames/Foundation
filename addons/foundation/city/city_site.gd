@@ -4,13 +4,19 @@ extends RefCounted
 ## in a doorway or inside something else, and placing thousands of pieces stays quick.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const CELL := 8.0
 const STEEPEST := 0.3
+## Ground of periods that never paved a road.
+const UNPAVED := {"ground_asphalt": "ground_soil", "ground_concrete": "ground_gravel", "ground_paving": "ground_gravel", "ground_brick_paving": "ground_cobble"}
 
 var city: RefCounted
 var ground: Gen.AreaResult
+## Age of the pieces to choose, and the style of benches, lamps and other street furniture.
+var age := &""
+var style := ""
 var _cells: Dictionary = {}
 
 
@@ -51,10 +57,18 @@ static func _covered(polygon: PackedVector2Array) -> Array[Vector2i]:
 
 ## Stands a kit piece on the ground when the spot is free, level and inside the area. `facing` is
 ## where its front looks. `room` is extra space claimed all around it. The name of a group, such as
-## "tree_round", stands for one of its pieces. Poles, signs and trees stand with their foot at `at`.
+## "tree_round", stands for one of its pieces; false when the period has none. Poles, signs and trees stand with their foot at `at`.
 func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, room := 0.1, lift := 0.0, layer := 0) -> bool:
-	var asset := Kit.one_of(name, hash(Vector2i((at * 8.0).round())))
-	var type: String = Kit.PIECES[asset]["type"] if Kit.PIECES.has(asset) else ""
+	var asset := Kit.one_of(name, hash(Vector2i((at * 8.0).round())), age, style)
+	if asset.is_empty():
+		return false
+	var type := Kit.type_of(asset)
+	if type == "street_lamp" and Kit.anchor(asset, "foot").x > 0.05:
+		# Lamps reach over the road along +x, whichever way the kit has their arm.
+		facing = -facing
+	elif layer == 1 and String(name).begins_with("street_lamp"):
+		# What stands in for a lamp has no slender post to put at the kerb.
+		layer = 0
 	var size: Vector3 = Kit.SIZES[asset] * scale
 	var frame := Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.y)), Vector3(at.x, 0.0, at.y))
 	var claim := size
@@ -73,7 +87,7 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		var here := height(point)
 		low = minf(low, here)
 		high = maxf(high, here)
-	if high - low > STEEPEST * maxf(1.0, maxf(claim.x, claim.z) * 0.5) or not is_free(outline, layer):
+	if high - low > minf(STEEPEST * maxf(1.0, maxf(claim.x, claim.z) * 0.5), 0.9) or not is_free(outline, layer):
 		return false
 	# An arm or a crown may reach over the road, but the post itself stands beside it.
 	if layer == 1 and Kit.SOLID.has(asset):
@@ -89,4 +103,5 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 ## `surface` is a ground texture of the kit, or plain paint.
 func paint(polygon: PackedVector2Array, color: Color, lift := 0.05, surface := "ground") -> void:
 	if polygon.size() >= 3:
+		surface = surface if District.level()["motor"] else UNPAVED.get(surface, surface)
 		city.paint.append({"polygon": polygon, "color": color, "lift": lift, "surface": surface})

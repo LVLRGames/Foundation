@@ -6,18 +6,21 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 
 
 static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	var result := Gen.AreaResult.new()
 	var zone := region.zone(tile)
+	var district := region.district(tile)
+	var facts: Dictionary = District.DISTRICTS.get(district, {})
 	var density := region.density(tile)
 	result.rect = Region.tile_rect(tile)
 	result.terrain_origin = result.rect.position
 	result.inputs = {
 		"seed": FoundationSeed.derive(region.seed, StringName("city_tile:%d:%d" % [tile.x, tile.y])),
-		"city_seed": region.seed, "tile": [tile.x, tile.y], "zone": String(zone), "density": density,
+		"city_seed": region.seed, "tile": [tile.x, tile.y], "zone": String(zone), "district": String(district), "density": density,
 	}
 	var coordinates := Gen.coordinates_for_version(Gen.GENERATOR_VERSION)
 	var metadata := FoundationWorldMetadata.new()
@@ -38,11 +41,11 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	if zone == Region.WILD:
 		return result
 	FoundationBlockExtractor.generate(result.world)
-	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density))
+	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
 	Gen._reserve_parcel_right_of_way(result)
-	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density))
+	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Gen._settle_buildings(result)
-	result.set_meta(&"plots", Grounds.choose_plots(result, streets, zone, density))
+	result.set_meta(&"plots", Grounds.choose_plots(result, streets, zone, density, facts))
 	FoundationFacadeGenerator.generate(result.world, _facades(zone))
 	return result
 
@@ -75,7 +78,7 @@ static func _terrain(region: Region, rect: Rect2, coordinates: FoundationCoordin
 	return data
 
 
-static func _parcels(zone: StringName, density: float) -> FoundationParcelGenerationProfile:
+static func _parcels(zone: StringName, density: float, facts: Dictionary) -> FoundationParcelGenerationProfile:
 	var profile := FoundationParcelGenerationProfile.new()
 	match zone:
 		Region.RESIDENTIAL:
@@ -99,10 +102,15 @@ static func _parcels(zone: StringName, density: float) -> FoundationParcelGenera
 			profile.maximum_depth = 60.0
 			profile.target_parcel_area = 1500.0
 			profile.maximum_parcel_area = 3600.0
+	if facts.has("front"):
+		profile.target_parcel_area *= facts["front"] / profile.preferred_frontage
+		profile.maximum_parcel_area = maxf(profile.maximum_parcel_area, profile.target_parcel_area * 2.0)
+		profile.preferred_frontage = facts["front"]
+		profile.maximum_frontage = maxf(profile.maximum_frontage, facts["front"] * 1.4)
 	return profile
 
 
-static func _buildings(zone: StringName, density: float) -> FoundationBuildingGenerationProfile:
+static func _buildings(zone: StringName, density: float, facts: Dictionary) -> FoundationBuildingGenerationProfile:
 	var profile := FoundationBuildingGenerationProfile.new()
 	match zone:
 		Region.RESIDENTIAL:
@@ -129,6 +137,14 @@ static func _buildings(zone: StringName, density: float) -> FoundationBuildingGe
 			profile.minimum_coverage_ratio = 0.35
 			profile.maximum_coverage_ratio = 0.55
 			profile.minimum_floor_count = 2
+	if facts.has("cover"):
+		profile.minimum_coverage_ratio = facts["cover"][0]
+		profile.maximum_coverage_ratio = facts["cover"][1]
+	if facts.has("floors"):
+		profile.minimum_floor_count = facts["floors"][0]
+		profile.maximum_floor_count = facts["floors"][1]
+	profile.maximum_floor_count = mini(profile.maximum_floor_count, District.level()["floors"])
+	profile.minimum_floor_count = mini(profile.minimum_floor_count, profile.maximum_floor_count)
 	return profile
 
 
