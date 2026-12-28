@@ -30,7 +30,6 @@ const KERB_OVERLAP := 0.12
 const INDOOR_GLOW := 0.45
 const PAINT := Color(0.93, 0.9, 0.76)
 const TILE := Color(0.78, 0.85, 0.85)
-const SINK := 0.006
 const STEP := Color(0.62, 0.52, 0.42)
 const WATER := Color(0.2, 0.47, 0.58)
 const STEEL := Color(0.68, 0.71, 0.74)
@@ -828,8 +827,7 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 			if room.theme in TILED and not (room.theme == &"stairs" and level.index > 0):
 				_flat_polygon(indoor, room.room.boundary, level.elevation + 0.01, Vector3.UP, TILE)
 			for piece in room.furniture:
-				# Undersides lie just below the floor, or they would flicker with it.
-				context.place(piece["asset"], piece["transform"].translated(Vector3.DOWN * SINK), piece.get("scale", Vector3.ONE))
+				context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 				if piece["transform"].origin.y < level.elevation + 0.3:
 					_add_piece(body, piece)
 

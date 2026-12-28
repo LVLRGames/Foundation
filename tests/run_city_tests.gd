@@ -83,6 +83,15 @@ func _test_kit() -> void:
 			print("  %s: %s, expected size %s" % [asset, bounds, size])
 		exact = exact and ok
 	_check(exact, "%s: all %d kit meshes load, sit on their origin and match their planned size" % [_period, Kit.SIZES.size()])
+	var inside_out := PackedStringArray()
+	for asset: StringName in Kit.SIZES:
+		var arrays := kit.mesh(asset).surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array([0, 1, 2])
+		var a := points[order[0]]
+		if (points[order[2]] - a).cross(points[order[1]] - a).dot(arrays[Mesh.ARRAY_NORMAL][order[0]]) < 0.0:
+			inside_out.append(asset)
+	_check(inside_out.is_empty(), "%s: no model is inside out (%d are)" % [_period, inside_out.size()])
 	var piece: StringName = Kit.furniture("single_bed", Kit.FURNITURE.keys()[0], 0)
 	var fallback := Kit._fallback(piece).get_aabb()
 	_check(fallback.size.is_equal_approx(Kit.SIZES[piece]) and is_zero_approx(fallback.position.y), "a missing asset falls back to a box of the same size")

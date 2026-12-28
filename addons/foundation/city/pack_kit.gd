@@ -201,7 +201,8 @@ func _shape(index: int) -> void:
 		var area := (p[1] - p[0]).cross(p[2] - p[0]).length()
 		sum += Vector3(_tones[swatch].r, _tones[swatch].g, _tones[swatch].b) * area
 		weight += area
-		for step in 3:
+		# glTF lists the corners of a front face counterclockwise, Godot clockwise.
+		for step: int in [0, 2, 1]:
 			var corner := first + step
 			var normal := Vector3(normals[corner * 3], normals[corner * 3 + 1], normals[corner * 3 + 2])
 			var at := (uv[step] - cell).clamp(Vector2.ONE * INSET, Vector2.ONE * (1.0 - INSET))
