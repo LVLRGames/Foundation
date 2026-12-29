@@ -396,6 +396,15 @@ func plan_at(point: Vector2) -> Planner.CityPlan:
 	return state.plan if state != null and state.working != &"far" else null
 
 
+## The plans of all tiles known so far, by tile.
+func plans() -> Dictionary:
+	var out: Dictionary = {}
+	for state: TileState in tiles.values():
+		if state.plan != null and state.working != &"far":
+			out[state.tile] = state.plan
+	return out
+
+
 func height_at(point: Vector2) -> float:
 	var state: TileState = tiles.get(Region.tile_at(point))
 	return Gen.terrain_height(state.plan.ground, point) if state != null and state.near != null else region.height_at(point)

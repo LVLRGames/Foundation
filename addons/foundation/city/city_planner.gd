@@ -94,6 +94,14 @@ class BuildingPlan:
 	## Style.Look: age, materials, roof and everything fixed to the outside.
 	var look: RefCounted
 
+	## Height of the ground floor.
+	func base() -> float:
+		return floor.elevation if floor != null else building.base_elevation
+
+	## Height of the highest point of the roof.
+	func roof_top() -> float:
+		return base() + building.height + (0.0 if look.roof == &"flat" else float(Style.roof_shape(look, building.footprint)["rise"]))
+
 	## A building without a floor plan has no kind either.
 	func label() -> String:
 		return look.title if look != null and not look.title.is_empty() else String(Layout.LABELS.get(kind, "Building"))

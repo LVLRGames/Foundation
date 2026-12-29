@@ -248,6 +248,27 @@ func _test_periods() -> void:
 	root.add_child(demo)
 	var home := Vector2(128.0, 128.0)
 	_check(await _settle(demo, home), "the demo starts in another period")
+	# Stop flying two tiles away, then outside the city.
+	var fly: Camera3D = demo.get_node("FlyCamera")
+	var player: CharacterBody3D = demo.get_node("Player")
+	var goal := Region.tile_rect(Vector2i(2, 0)).position + Vector2(128.0, 0.0)
+	for at: Vector2 in [goal, Vector2(3000.0, 0.0)]:
+		demo.call("_set_flying", true)
+		fly.global_position = Vector3(at.x, demo.streamer.region.height_at(at) + 40.0, at.y)
+		for tick in 3:
+			await physics_frame
+		demo.call("_drop")
+		await _settle(demo, goal)
+		for tick in 400:
+			await physics_frame
+			if player.is_on_floor():
+				break
+		_check(player.is_on_floor() and Vector2(player.global_position.x, player.global_position.z).distance_to(goal) < 1.5, "the player drops where flying stops" if at == goal else "outside the city the player returns to where they took off")
+	for tick in 1200:
+		await physics_frame
+		if demo._map._sheets.size() > 1:
+			break
+	_check(demo._map._sheets.size() > 1 and demo._map.at.distance_to(goal) < 1.5, "the map shows the tiles around the player")
 	for key: Key in [KEY_P, KEY_F2]:
 		var old: Streamer = demo.get("streamer")
 		while old._tasks.is_empty():

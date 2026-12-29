@@ -438,6 +438,34 @@ func _test_pinned_area() -> void:
 	_check(found, "a reloaded pin moves the building together with its rooms, furniture and saved chair")
 
 
+## Stopping in the air above a street, a sloped roof and inside a solid building.
+func _test_drop(demo: Node3D, player: CharacterBody3D) -> void:
+	var plan: Planner.CityPlan = demo.get("plan")
+	var fly: Camera3D = demo.get_node("FlyCamera")
+	var spots := {"a street": [plan.enterable()[0].street, 25.0, null]}
+	for item in plan.buildings:
+		if item.look.roof != &"flat":
+			spots["a sloped roof"] = [item.building.label_point, 25.0, item]
+		elif not item.enterable:
+			spots["a solid building"] = [item.building.label_point, 1.0, item]
+	for name: String in spots:
+		var at: Vector2 = spots[name][0]
+		var item: Planner.BuildingPlan = spots[name][2]
+		_press(demo, KEY_F)
+		fly.global_position = Vector3(at.x, demo.call("_ground_height", at) + spots[name][1], at.y)
+		_press(demo, KEY_F)
+		var above := 0.0
+		for tick in 240:
+			await physics_frame
+			if player.is_on_floor():
+				break
+		var landed := Vector2(player.global_position.x, player.global_position.z)
+		above = player.global_position.y - 0.9 - (item.base() + item.building.height if item != null else float(demo.call("_ground_height", landed)))
+		_check(player.is_on_floor() and landed.distance_to(at) < 1.5 and above > -0.1 and above < 4.5, "stopping above or in %s drops the player there (%.1f m aside, %.2f m above it)" % [name, landed.distance_to(at), above])
+	var map: Control = demo.get("_map")
+	_check(map.at.distance_to(Vector2(player.global_position.x, player.global_position.z)) < 0.5 and map._sheets.size() == 1, "the map follows the player")
+
+
 func _test_demo(seed: int) -> void:
 	var demo: Node3D = (load("res://demo/city_demo.tscn") as PackedScene).instantiate()
 	demo.set("area_seed", seed)
@@ -514,7 +542,7 @@ func _test_demo(seed: int) -> void:
 		var building: FoundationBuildingRecord = closed[0].building
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(building.label_point.x, 200.0, building.label_point.y), Vector3(building.label_point.x, -50.0, building.label_point.y))
 		var hit := demo.get_world_3d().direct_space_state.intersect_ray(ray)
-		_check(not hit.is_empty() and absf(hit["position"].y - building.base_elevation - building.height) < 0.05, "closed buildings are solid up to the roof")
+		_check(not hit.is_empty() and hit["position"].y > building.base_elevation + building.height - 0.06 and hit["position"].y < closed[0].roof_top() + 0.05, "closed buildings are solid up to the roof")
 	var result: Gen.AreaResult = demo.get("result")
 	if _tile.is_empty():
 		await _test_map_edge(demo, player, result)
@@ -528,6 +556,7 @@ func _test_demo(seed: int) -> void:
 	_check((demo.get_node("FlyCamera") as Camera3D).current, "F switches to the fly camera")
 	_press(demo, KEY_F)
 	_check(player.call("get_view_camera").current, "F returns to walking")
+	await _test_drop(demo, player)
 	var first: Vector3 = player.global_position
 	_press(demo, KEY_N)
 	_check(player.global_position.distance_to(first) > 1.0, "N moves to the next open building")

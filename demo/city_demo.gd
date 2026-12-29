@@ -14,8 +14,9 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
 const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
+const Minimap = preload("res://demo/minimap.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   F fly / walk   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   F fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -39,6 +40,7 @@ var _visit := 0
 var _street: Label
 var _place: Label
 var _help: Label
+var _map: Minimap
 var _busy := false
 
 
@@ -101,9 +103,14 @@ func travel(at: Vector2) -> void:
 
 ## Streamed cities need the ground and rooms at the destination before the player lands there.
 func _arrive(index: int) -> void:
+	visit(index)
+	await _land()
+
+
+## Holds the player still until the city around them stands.
+func _land() -> void:
 	_busy = true
 	_player.process_mode = Node.PROCESS_MODE_DISABLED
-	visit(index)
 	var here := streamer
 	var at := Vector2(_player.global_position.x, _player.global_position.z)
 	here.focus = _player.global_position
@@ -208,6 +215,8 @@ func _physics_process(_delta: float) -> void:
 		visit(_visit)
 	_street.text = street_name(at)
 	_place.text = place_name(at)
+	_map.region = streamer.region if streamer != null else null
+	_map.follow(streamer.plans() if streamer != null else {Vector2i.ZERO: plan}, Vector2(at.x, at.z), (_fly if _flying else _player).rotation.y)
 	var elevator := elevator_here() if not _flying else null
 	if elevator != null:
 		_place.text += "\n" + ("E next floor, or press 1-%d" % elevator.heights.size() if elevator.is_inside(_player.global_position) else "E call elevator")
@@ -291,7 +300,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_E:
 			use_elevator()
 		KEY_F:
-			_set_flying(not _flying)
+			if _flying:
+				_drop()
+			else:
+				_set_flying(true)
+		KEY_M:
+			_map.large = not _map.large
 		KEY_N:
 			_set_flying(false)
 			if streamer != null:
@@ -323,11 +337,32 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_area(area)
 
 
+## Stops flying: the player falls from where the camera is. Out of reach of the city they go back to
+## where they took off.
+func _drop() -> void:
+	var spot := _fly.global_position
+	var at := Vector2(spot.x, spot.z)
+	var reachable := streamer.region.beyond(at) < Region.FOOT if streamer != null else result.rect.has_point(at)
+	if reachable:
+		spot.y = maxf(spot.y - 0.58, _ground_height(at) + 1.0)
+		for item in plan.buildings:
+			var eaves := item.base() + item.building.height
+			# Not into a solid block or a loft.
+			if (not item.enterable or spot.y > eaves - 1.0) and Geometry2D.is_point_in_polygon(at, item.building.footprint):
+				spot.y = maxf(spot.y, item.roof_top() + 1.0)
+		_player.global_position = spot
+		_player.align_view(_fly.rotation.y, _fly.rotation.x)
+	_player.velocity = Vector3.ZERO
+	_player.reset_physics_interpolation()
+	_set_flying(false)
+	_player.capture_mouse()
+	if streamer != null:
+		await _land()
+
+
 func _set_flying(flying: bool) -> void:
 	if flying and not _flying:
 		_fly.global_transform = _player.get_view_camera().global_transform
-	elif not flying and _flying:
-		visit(_visit)
 	_flying = flying
 	if not flying and _fly.is_look_active():
 		_fly.set_look_active(false)
@@ -377,6 +412,8 @@ func _build_hud() -> void:
 	_place = _hud_label(box, 18)
 	_help = _hud_label(box, 14)
 	_help.text = HELP
+	_map = Minimap.new()
+	layer.add_child(_map)
 
 
 func _hud_label(parent: Control, font_size: int) -> Label:

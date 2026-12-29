@@ -472,7 +472,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 	var building := item.building
 	var footprint := building.footprint
 	var look: Style.Look = item.look
-	var base := item.floor.elevation if item.floor != null else building.base_elevation
+	var base := item.base()
 	var top := base + building.height
 	var ground := AreaBuilder._ground_min(context.result, footprint) - AreaBuilder.PLINTH_DEPTH
 	var walls := context.surface(look.wall)
@@ -521,7 +521,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 	for index in range(0, indices.size(), 3):
 		_flat(covering, [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]] as Array[Vector2], top, Vector3.UP, Color.WHITE)
 	if look.roof != &"flat":
-		_pitched_roof(context, item, top)
+		_pitched_roof(context, item, top, node)
 	if item.enterable:
 		var step := StaticBody3D.new()
 		step.name = "Ramp"
@@ -576,7 +576,7 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 	return shut
 
 
-static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: float) -> void:
+static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: float, parent: Node3D) -> void:
 	var look: Style.Look = item.look
 	var shape := Style.roof_shape(look, item.building.footprint)
 	var p: PackedVector2Array = shape["corners"]
@@ -588,6 +588,14 @@ static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: flo
 	var to: Vector2 = shape["ridge"][1]
 	var r0 := Vector3(from.x, top + shape["rise"], from.y)
 	var r1 := Vector3(to.x, top + shape["rise"], to.y)
+	var body := StaticBody3D.new()
+	body.name = "Roof"
+	parent.add_child(body)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = PackedVector3Array(corners + ([r0, r1] as Array[Vector3]))
+	var collision := CollisionShape3D.new()
+	collision.shape = hull
+	body.add_child(collision)
 	var roof := context.surface(look.covering)
 	var ends := roof if look.roof == &"hip" else context.surface(look.cladding)
 	var end_color := Color.WHITE.darkened(0.06) if look.roof == &"hip" else look.wall_color
