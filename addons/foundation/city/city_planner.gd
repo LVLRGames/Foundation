@@ -94,8 +94,9 @@ class BuildingPlan:
 	## Style.Look: age, materials, roof and everything fixed to the outside.
 	var look: RefCounted
 
+	## A building without a floor plan has no kind either.
 	func label() -> String:
-		return look.title if look != null and not look.title.is_empty() else String(Layout.LABELS[kind])
+		return look.title if look != null and not look.title.is_empty() else String(Layout.LABELS.get(kind, "Building"))
 
 
 class CityPlan:

@@ -75,6 +75,7 @@ func _test_region() -> void:
 	_check(zones_ok, "40 cities each have all 21 districts and end")
 	_check(borders.size() == 3, "mountains, cliffs and forest all occur as borders")
 	_check(Region.new(5, 0).zone(Vector2i(400, -300)) != Region.WILD, "a city of radius 0 never ends")
+	_check(not str(Planner.BuildingPlan.new().label()).trim_prefix("<null>").is_empty(), "a building without a floor plan has a name")
 
 
 ## One tile of every district, and its neighbours for the seams.
