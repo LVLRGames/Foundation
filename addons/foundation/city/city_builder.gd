@@ -33,7 +33,7 @@ const TILE := Color(0.78, 0.85, 0.85)
 const STEP := Color(0.62, 0.52, 0.42)
 const WATER := Color(0.2, 0.47, 0.58)
 const STEEL := Color(0.68, 0.71, 0.74)
-const TILED: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"exam", &"lab", &"stairs", &"med_bay", &"laboratory"]
+const TILED: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"stairs", &"med_bay", &"laboratory"]
 const STEPS := 10
 const GUARD := 0.1
 const RAIL_HEIGHT := 1.0
@@ -854,6 +854,11 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 			_partition(indoor, body, segment, level.elevation, 0.0, ceiling)
 		for segment in level.lintels:
 			_partition(indoor, body, segment, level.elevation, Planner.DOOR_HEIGHT, ceiling)
+		for segment in level.hatches:
+			_partition(indoor, body, segment, level.elevation, 0.0, Planner.HATCH_SILL)
+			_partition(indoor, body, segment, level.elevation, Planner.HATCH_TOP, ceiling)
+			var middle := (segment[0] + segment[1]) * 0.5
+			indoor.box(Transform3D(Basis(Vector3.UP, -(segment[1] - segment[0]).angle()), Vector3(middle.x, level.elevation + Planner.HATCH_SILL + 0.03, middle.y)), Vector3(segment[0].distance_to(segment[1]), 0.06, 0.45), TRIM)
 		for room in level.rooms:
 			if room.theme in TILED and not (room.theme == &"stairs" and level.index > 0):
 				_flat_polygon(indoor, room.room.boundary, level.elevation + 0.01, Vector3.UP, TILE)
