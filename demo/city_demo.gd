@@ -16,7 +16,7 @@ const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 const Minimap = preload("res://demo/minimap.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   L day, dusk, night\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -25,10 +25,23 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 @export_range(0, 8) var city_radius := 3
 @export_enum("by seed", "mountains", "cliffs", "forest") var border := "by seed"
 ## The time the city belongs to. P goes through them.
-@export_enum("modern", "western", "primitive", "tribal", "wasteland", "future") var period := "modern"
+@export_enum("modern", "western", "primitive", "tribal", "wasteland", "future", "noir", "medieval") var period := "modern"
 ## Written by the World-to-Chair demo's F5 export; F6 opens it here with its pinned building.
 @export var saved_state_path := "user://world_to_chair_export/area_state.json"
 
+## The light. "by period" has night in the noir and cyberpunk cities. L goes through the hours.
+@export_enum("by period", "day", "dusk", "night") var hour := "by period"
+
+const HOURS := {
+	"day": {"sun_at": Vector3(-42, 35, 0), "sun": "ffe8c2", "sun_power": 0.8, "top": "4d65b4", "horizon": "8fd3ff", "shade": "ccccf0", "shade_power": 0.42, "shine": 0.3, "pools": 0.0, "glow": 0.4, "glow_from": 1.0},
+	"dusk": {"sun_at": Vector3(-17, 52, 0), "sun": "f79617", "sun_power": 1.0, "top": "484a77", "horizon": "fca790", "shade": "b3a2e8", "shade_power": 0.5, "shine": 0.9, "pools": 0.28, "glow": 0.7, "glow_from": 0.85},
+	"night": {"sun_at": Vector3(-38, -40, 0), "sun": "8fd3ff", "sun_power": 0.28, "top": "2e222f", "horizon": "323353", "shade": "7f8ae0", "shade_power": 0.42, "shine": 1.0, "pools": 0.5, "glow": 0.9, "glow_from": 0.75},
+}
+const HOUR_OF := {&"noir": "night", &"future": "night", &"wasteland": "dusk", &"medieval": "dusk"}
+
+var _sun: DirectionalLight3D
+var _sky: ProceduralSkyMaterial
+var _air: Environment
 var result: Gen.AreaResult
 var plan: Planner.CityPlan
 var streamer: Streamer
@@ -46,6 +59,7 @@ var _busy := false
 
 func _ready() -> void:
 	_build_environment()
+	_light_up()
 	_build_hud()
 	_player = Player.new()
 	_player.name = "Player"
@@ -70,6 +84,7 @@ func show_city(seed: int) -> void:
 	_city = streamer
 	add_child(streamer)
 	streamer.setup(Region.new(seed, city_radius, StringName(border)))
+	_light_up()
 	_visit = 0
 	travel(Region.tile_rect(Vector2i.ZERO).get_center())
 
@@ -315,6 +330,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_T:
 			if streamer != null:
 				next_district()
+		KEY_L:
+			var hours: Array = HOURS.keys()
+			hour = hours[(hours.find(hour if hour != "by period" else HOUR_OF.get(StringName(period), "day")) + 1) % hours.size()]
+			_light_up()
 		KEY_P:
 			period = Kit.PERIODS[(Kit.PERIODS.find(Kit.period) + 1) % Kit.PERIODS.size()]
 			if streamer != null:
@@ -372,34 +391,46 @@ func _set_flying(flying: bool) -> void:
 
 
 func _build_environment() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42.0, 35.0, 0.0)
-	sun.light_color = Color(1.0, 0.91, 0.76)
-	sun.light_energy = 0.78
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	add_child(sun)
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.25, 0.46, 0.75)
-	sky_material.sky_horizon_color = Color(0.72, 0.81, 0.89)
-	sky_material.ground_horizon_color = Color(0.72, 0.81, 0.89)
-	sky_material.ground_bottom_color = Color(0.66, 0.75, 0.83)
+	_sun = DirectionalLight3D.new()
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 140.0
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	add_child(_sun)
+	_sky = ProceduralSkyMaterial.new()
 	var sky := Sky.new()
-	sky.sky_material = sky_material
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.8, 0.8, 0.94)
-	environment.ambient_light_energy = 0.42
-	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.72, 0.81, 0.89)
-	environment.fog_density = 0.0012
-	environment.fog_sky_affect = 0.0
+	sky.sky_material = _sky
+	_air = Environment.new()
+	_air.background_mode = Environment.BG_SKY
+	_air.sky = sky
+	_air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_air.fog_enabled = true
+	_air.fog_density = 0.0008
+	_air.fog_sky_affect = 0.0
+	_air.glow_enabled = true
+	_air.glow_bloom = 0.0
+	_air.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	var world_environment := WorldEnvironment.new()
-	world_environment.environment = environment
+	world_environment.environment = _air
 	add_child(world_environment)
+
+
+## Sun, sky and lamps for the hour, or for the one that suits the period.
+func _light_up() -> void:
+	var now := hour if hour != "by period" else String(HOUR_OF.get(StringName(period), "day"))
+	var light: Dictionary = HOURS[now]
+	_sun.rotation_degrees = light["sun_at"]
+	_sun.light_color = Color(light["sun"])
+	_sun.light_energy = light["sun_power"]
+	_sky.sky_top_color = Color(light["top"])
+	for part in ["sky_horizon_color", "ground_horizon_color", "ground_bottom_color"]:
+		_sky.set(part, Color(light["horizon"]))
+	_air.fog_light_color = Color(light["horizon"])
+	_air.ambient_light_color = Color(light["shade"])
+	_air.ambient_light_energy = light["shade_power"]
+	_air.glow_intensity = light["glow"]
+	_air.glow_hdr_threshold = light["glow_from"]
+	if streamer != null:
+		streamer.assets.set_lights(light["shine"], light["pools"])
 
 
 func _build_hud() -> void:
@@ -421,7 +452,7 @@ func _hud_label(parent: Control, font_size: int) -> Label:
 	var label := Label.new()
 	label.add_theme_font_override("font", preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf"))
 	label.add_theme_font_size_override("font_size", 24 if font_size > 20 else 16)
-	label.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.1))
+	label.add_theme_color_override("font_outline_color", Color("2e222f"))
 	label.add_theme_constant_override("outline_size", 5)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)

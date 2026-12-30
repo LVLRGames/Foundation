@@ -6,6 +6,8 @@ uniform sampler2DArray patterns : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D palette : source_color, filter_linear, repeat_disable;
 // Rooms have no lamps of their own, so indoor things keep this much of their colour in the shade.
 uniform float glow = 0.0;
+uniform float shine_from = 1000.0;
+uniform float shine = 1.6;
 
 varying flat vec2 look;   // pattern, palette row
 varying vec4 rim;         // texels to the hard edge above, below, left and right
@@ -45,5 +47,6 @@ void fragment() {
 	}
 	ALBEDO = color * tint;
 	ROUGHNESS = 1.0;
-	EMISSION = ALBEDO * glow;
+	// Lamps, signs and lit windows are drawn brighter than any light makes them, so a glow effect can pick them up.
+	EMISSION = ALBEDO * (glow + step(shine_from, cell.x) * dot_.g * shine);
 }

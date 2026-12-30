@@ -1,13 +1,17 @@
 shader_type spatial;
-// Terrain and roads: their own vertex colours, broken up by a pixel pattern laid over the map.
+// Terrain and roads: a pixel pattern laid over the map, in the palette colour nearest to their own vertex colour.
 render_mode diffuse_lambert, specular_disabled;
 
 uniform sampler2DArray patterns : filter_nearest_mipmap, repeat_enable;
-uniform float grass = 37.0;
-uniform float bare = 22.0;
+uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
+// Number of the nearest of the 64 colours, as 32 slices of blue side by side.
+uniform sampler2D nearest : filter_nearest, repeat_disable;
+uniform float first_row = 0.0;
+uniform float grass = 0.0;
+uniform float bare = 0.0;
 uniform bool one_pattern = false;
 // Replaces the vertex colours when it is not transparent.
-uniform vec4 dye : source_color = vec4(0.0);
+uniform vec4 dye = vec4(0.0);
 
 varying vec2 at;
 
@@ -18,9 +22,11 @@ void vertex() {
 void fragment() {
 	float layer = !one_pattern && COLOR.g > COLOR.r ? grass : bare;
 	vec2 cell = texture(patterns, vec3(at, layer)).rg;
-	float tone = cell.r * 255.0 / 63.0 - 2.0;
-	// Shade towards violet, light towards yellow, like the palettes.
-	vec3 color = mix(COLOR.rgb, dye.rgb, dye.a) * (tone < 0.0 ? mix(vec3(1.0), vec3(0.5, 0.46, 0.62), -tone * 0.6) : mix(vec3(1.0), vec3(1.5, 1.45, 1.1), tone * 0.6));
-	ALBEDO = mix(color, vec3(0.87, 0.74, 0.16), cell.g);
+	float tone = clamp(cell.r * 255.0 / 63.0, 0.0, 4.0);
+	// The pattern decides which colour wins where two kinds of ground meet, so the border is made of pixels.
+	ivec3 want = ivec3(clamp(mix(COLOR.rgb, dye.rgb, dye.a) + (tone - 2.0) * 0.02, 0.0, 1.0) * 31.0 + 0.5);
+	float row = first_row + floor(texelFetch(nearest, ivec2(want.b * 32 + want.r, want.g), 0).r * 255.0 + 0.5);
+	vec2 spot = vec2((tone + 0.5) / 5.0, (mix(row, layer, step(0.5, cell.g)) + 0.5) / float(textureSize(palette, 0).y));
+	ALBEDO = textureLod(palette, spot, 0.0).rgb;
 	ROUGHNESS = 1.0;
 }

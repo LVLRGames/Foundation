@@ -89,6 +89,9 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		high = maxf(high, here)
 	if high - low > minf(STEEPEST * maxf(1.0, maxf(claim.x, claim.z) * 0.5), 0.9) or not is_free(outline, layer):
 		return false
+	# Nor may the ground rise through the middle of a long piece.
+	if height(at) - low > 0.55 + lift:
+		return false
 	# An arm or a crown may reach over the road, but the post itself stands beside it.
 	if layer == 1 and Kit.SOLID.has(asset):
 		var post: Array = Kit.SOLID[asset]
