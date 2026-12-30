@@ -104,6 +104,8 @@ To add a type of furniture, pack it, add a group in `city_furniture.gd` and name
 - **`ceiling_lamp`** hangs from its `ceiling` anchor. **`wall_sconce`** has its origin on the wall face.
 - **`interior_door`** fits a hole 1.3 m wide and 2.4 m high, names with `_double` one 2.4 m wide; names with `_open` have open leaves. `door_left` and `door_right` mark the clear opening.
 - **`hatch`** stands on the wall face towards the guests (z = 0), with y = 0 on the counter top. `open_left` (bottom) and `open_right` (top) are the corners of the hole: 2.6 m wide, or 1.6 m for `_narrow`, and 1.1 m high.
+- **`church_door`** with `_open` in its name goes round a hole 1.3 m wide and 2.4 m high in a whole wall, `door_left` and `door_right` mark it. Its leaves stand 0.8 m into the room. The shut ones are 2.2 m wide.
+- **`roundabout`** is the middle of a roundabout, about 12.5 m across, with a `foot` anchor.
 - **Stands:** `stands`, `stands_corner`, `stands_upper` and `stands_upper_corner` of one look share a name: `stands_seated`, `stands_seated_corner`, `stands_seated_upper`, `stands_seated_upper_corner`. Join them at `join_left` and `join_right`. The upper tier goes right behind a lower one.
 - **`crop_field`** is a seamless 8 x 8 m tile, **`tree_line`** an 8 m row.
 - **Landmarks** (`city_dome` for a roof, `great_arch`, `great_statue`, `ferris_wheel`, `water_tower`, `observatory`, `stone_circle`, `giant_totem`, `tall_idol`, `keep_tower`) have a `foot` anchor.
