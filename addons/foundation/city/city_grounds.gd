@@ -70,7 +70,7 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	var scenes: Array = []
 	for index in mini(facts.get("plots", 0), buildings.size() - 5):
 		scenes.append(facts["scene"])
-	if District.level().has("scene") and buildings.size() > scenes.size() + 5:
+	for index in mini(District.level().get("scenes", 1), buildings.size() - scenes.size() - 5) if District.level().has("scene") else 0:
 		scenes.append(District.level()["scene"])
 	var roomy: Array = buildings.filter(func(building: FoundationBuildingRecord) -> bool:
 		var front: Dictionary = building.get_meta(&"plot")
@@ -109,6 +109,8 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 		if front.is_empty() or front["width"] < 19.0 or front["depth"] < 20.0:
 			continue
 		if zone != Region.RESIDENTIAL or density > 0.35:
+			if _spaces(front, parcels[building.parent_id].boundary).size() < 6:
+				continue
 			take.call(building, LOT)
 			wanted -= front["width"] * front["depth"] / 32.0
 		most -= 1
@@ -358,6 +360,20 @@ static func stalls(width: float, depth: float, drive: float, half_drive: float) 
 	return out
 
 
+## The bays of a car park that lie wholly on its plot: x and y from the front corner, and which way the nose points.
+static func _spaces(front: Dictionary, polygon: PackedVector2Array) -> Array[Vector3]:
+	var margin := 1.3
+	var inner := Geometry2D.offset_polygon(polygon, -0.9, Geometry2D.JOIN_MITER)
+	var out: Array[Vector3] = []
+	for stall in stalls(front["width"] - margin * 2.0, front["depth"] - margin * 2.0, front["width"] * 0.5 - margin, DRIVE * 0.5):
+		var x := stall.x + margin
+		var y := stall.y + margin
+		var bay := _quad(front, x - STALL.x * 0.5, x + STALL.x * 0.5, y - STALL.y * 0.5, y + STALL.y * 0.5)
+		if not inner.is_empty() and Geometry2D.clip_polygons(bay, inner[0]).is_empty():
+			out.append(Vector3(x, y, stall.z))
+	return out
+
+
 static func _lot(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumberGenerator) -> void:
 	var front: Dictionary = plot["front"]
 	var inner := Geometry2D.offset_polygon(plot["polygon"], -0.9, Geometry2D.JOIN_MITER)
@@ -368,15 +384,11 @@ static func _lot(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumb
 	var entry := _quad(front, drive - DRIVE * 0.5, drive + DRIVE * 0.5, -front["gap"] + 0.05, 1.2)
 	site.paint(entry, Color.WHITE, 0.1, ASPHALT)
 	site.block(entry)
-	var margin := 1.3
 	var spaces := 0
 	var row: Array[Vector2] = []
-	for stall in stalls(front["width"] - margin * 2.0, front["depth"] - margin * 2.0, drive - margin, DRIVE * 0.5):
-		var x := stall.x + margin
-		var y := stall.y + margin
-		var bay := _quad(front, x - STALL.x * 0.5, x + STALL.x * 0.5, y - STALL.y * 0.5, y + STALL.y * 0.5)
-		if not Geometry2D.clip_polygons(bay, inner[0]).is_empty():
-			continue
+	for stall in _spaces(front, plot["polygon"]):
+		var x := stall.x
+		var y := stall.y
 		spaces += 1
 		# Three in a row take a piece of the kit; the lines are painted anyway, for slopes and odd ends.
 		if not row.is_empty() and (absf(row[-1].y - y) > 0.1 or absf(absf(row[-1].x - x) - STALL.x) > 0.1):

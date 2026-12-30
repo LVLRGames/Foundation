@@ -16,7 +16,7 @@ const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 
 const DOOR_HEIGHT := 2.4
 ## Share of the free floor that furniture may not cut off from the door.
-const OPEN_SHARE := 0.75
+const OPEN_SHARE := 0.85
 const DOOR_DEPTH := 1.2
 const WINDOW_SIZE := 1.5
 ## How far a window may slide along its wall to clear an inner wall, and the free width beside it.
@@ -28,14 +28,22 @@ const TALL := 1.13
 const WALK_CELL := 0.15
 ## Lattice for repeated groups and the free width kept around each.
 const FILL_STEP := 0.6
-const AISLE := 1.0
+const AISLE := 1.1
+## Free floor in front of whatever stands against a wall, in ordinary rooms and in small ones.
+const CLEAR := 0.9
+const CLEAR_SMALL := 0.55
+const SMALL_ROOM := 9.0
+const BIG_ROOM := 150.0
+## Kitchens and their guests see each other through an opening between these heights.
+const HATCH_SILL := 1.0
+const HATCH_TOP := 2.1
 ## Built thickness of outer walls and of partitions; the builder uses the same values.
 const WALL := 0.25
 const PARTITION := 0.15
 ## Thickness of a floor, taken off the height of the rooms under it.
 const CEILING := 0.2
 ## Wider than the 0.35 m player capsule, so furniture never leaves a hair-width aisle.
-const WALK_RADIUS := 0.45
+const WALK_RADIUS := 0.5
 
 
 class RoomPlan:
@@ -65,6 +73,8 @@ class LevelPlan:
 	var partitions: Array[PackedVector2Array] = []
 	## Spans above interior doors.
 	var lintels: Array[PackedVector2Array] = []
+	## Serving windows, as wall segments that are open between HATCH_SILL and HATCH_TOP.
+	var hatches: Array[PackedVector2Array] = []
 
 
 class BuildingPlan:
@@ -160,7 +170,7 @@ class CityPlan:
 			parts.append(var_to_str(item.windows))
 			parts.append(item.look.fingerprint())
 			for level in item.levels:
-				parts.append(var_to_str(level.partitions))
+				parts.append(var_to_str([level.partitions, level.hatches]))
 				for room in level.rooms:
 					parts.append("%s|%s|%d|%s" % [room.room.room_id, room.theme, room.flat, var_to_str(room.furniture)])
 		parts.append(var_to_str([street, paint, plots, wires, labels]))
@@ -383,7 +393,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 			var frame := Gen.furniture_world_transform(result, chair)
 			pinned.append({"asset": &"chair", "transform": frame, "size": Kit.SIZES[&"chair"], "id": chair.stable_id})
 			obstacles.append(Gen.box_corners_2d(frame, Kit.SIZES[&"chair"], 0.1))
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, item.kind, seed, obstacles, window_centers)
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW)
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -419,6 +429,8 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		var a: Vector2 = door["start"]
 		var b: Vector2 = door["end"]
 		level.portals.append(FoundationInteriorPortal.new(StringName("%s_f%d_d%d" % [item.building.stable_id, index, level.portals.size()]), index, ids[door["a"]], ids[door["b"]], layout.frame * a, layout.frame * b))
+	for hatch in source.hatches:
+		level.hatches.append(layout.frame * hatch)
 	_plan_partitions(item, level, shapes)
 	var windows := _fit_windows(item, level, facades)
 	var entry_point := Vector2.INF
@@ -536,15 +548,25 @@ static func _split_partition(item: BuildingPlan, level: LevelPlan, start: Vector
 	var length := start.distance_to(end)
 	var cursor := 0.0
 	var gaps: Array[Vector2] = []
+	var hatched: Array[Vector2] = []
 	for portal in level.portals:
 		var middle := (portal.start + portal.end) * 0.5
 		if Geometry2D.get_closest_point_to_segment(middle, start, end).distance_to(middle) > 0.05 or absf(direction.cross((portal.end - portal.start).normalized())) > 0.05:
 			continue
 		var center := (middle - start).dot(direction)
 		gaps.append(Vector2(maxf(0.0, center - portal.width * 0.5), minf(length, center + portal.width * 0.5)))
+	for hatch in level.hatches:
+		var middle := (hatch[0] + hatch[1]) * 0.5
+		if Geometry2D.get_closest_point_to_segment(middle, start, end).distance_to(middle) < 0.05 and absf(direction.cross((hatch[1] - hatch[0]).normalized())) < 0.05:
+			var half := hatch[0].distance_to(hatch[1]) * 0.5
+			gaps.append(Vector2((middle - start).dot(direction) - half, (middle - start).dot(direction) + half))
+			hatched.append(gaps[-1])
 	gaps.sort()
 	for gap in gaps:
 		_add_wall_piece(level.partitions, start + direction * cursor, start + direction * gap.x, clearance)
+		if gap in hatched:
+			cursor = gap.y
+			continue
 		_add_wall_piece(level.lintels, start + direction * gap.x, start + direction * gap.y, clearance)
 		cursor = maxf(cursor, gap.y)
 	_add_wall_piece(level.partitions, start + direction * cursor, end, clearance)
@@ -590,15 +612,22 @@ static func _furnish(
 	rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_furniture:%s" % room.room_id))
 	var doors: Array[PackedVector2Array] = []
 	var stops: Array[Vector2] = []
+	# Where people come in, and which way they look then.
+	var entry := entry_point
+	var ahead := Vector2.ZERO
 	if entry_point.is_finite():
 		stops.append(entry_point)
 		doors.append(_door_zone(item.door_start, item.door_end, _inward(item.building.footprint, item.door_start, item.door_end), DOOR_DEPTH + 0.4, 0.25))
+		ahead = _inward(item.building.footprint, item.door_start, item.door_end)
 	for portal in level.portals:
 		if not (portal.room_a_id == room.room_id or portal.room_b_id == room.room_id):
 			continue
 		var inward := _inward(room.boundary, portal.start, portal.end)
 		doors.append(_door_zone(portal.start, portal.end, inward, DOOR_DEPTH, 0.0))
 		stops.append((portal.start + portal.end) * 0.5 + inward * 0.6)
+		if ahead == Vector2.ZERO:
+			entry = stops[-1]
+			ahead = inward
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
 	var groups: Array[Dictionary] = []
 	for piece in pinned:
@@ -617,13 +646,28 @@ static func _furnish(
 		grid = _walk_grid(room.boundary)
 		for index in range(stops.size()):
 			stops[index] = _standing_room(grid, stops[index])
+	var small := room.area < SMALL_ROOM
+	var skipped: Array = []
+	for hatch in level.hatches:
+		var middle := (hatch[0] + hatch[1]) * 0.5
+		if _distance_to_outline(middle, room.boundary) > 0.05 or not theme.has("hatch"):
+			continue
+		var inward := _inward(room.boundary, hatch[0], hatch[1])
+		windows = windows + ([_door_zone(hatch[0], hatch[1], inward, 0.6, 0.0)] as Array[PackedVector2Array])
+		var at := middle + inward * WALL_GAP
+		var group := _make_group(wall_group.call(theme["hatch"]), Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(at.x, elevation, at.y)))
+		if not group["pieces"].is_empty() and _fits(group, room.boundary, doors, groups, 0.0):
+			groups.append(group)
+			skipped = theme.get("instead", [])
+	if theme.has("desk"):
+		_place_desk(center_group.call(theme["desk"]), room.boundary, elevation, entry, ahead, doors, groups, grid, stops)
 	for name: StringName in theme.get("center", []):
 		var placed := false
 		var pieces: Array[Array] = center_group.call(name)
 		for turn in ([0.0, PI * 0.5] if not pieces.is_empty() else []):
 			var frame := Transform3D(Basis(Vector3.UP, -angle + turn), Vector3(room.label_point.x, elevation, room.label_point.y))
 			var group := _make_group(pieces, frame)
-			if _fits(group, room.boundary, doors, groups, 0.7):
+			if _fits(group, room.boundary, doors, groups, CLEAR):
 				groups.append(group)
 				placed = grid == null or _connected(grid, stops, groups)
 				if placed:
@@ -635,12 +679,22 @@ static func _furnish(
 	var some: Array = theme.get("some", []).duplicate()
 	for count in mini(3, some.size()):
 		along_walls.append(some.pop_at(rng.randi_range(0, some.size() - 1)))
-	for entry: Variant in along_walls:
-		for name: StringName in (entry if entry is Array else [entry]):
-			if _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, windows, groups, rng):
+	if room.area > BIG_ROOM and theme.has("fill"):
+		# A second round of everything but the bar or the stage.
+		along_walls.append_array(theme.get("wall", []).filter(func(choice: Variant) -> bool: return not (choice[0] if choice is Array else choice) in theme.get("far", [])))
+	for choice: Variant in along_walls:
+		for name: StringName in (choice if choice is Array else [choice]):
+			# Tills stand by the door, bars and stages at the far end.
+			var pull := 1.0 if name in theme.get("near", []) else -1.0 if name in theme.get("far", []) else 0.0
+			if name in skipped or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, windows, groups, rng, CLEAR_SMALL if small else CLEAR, entry, pull):
 				break
 	if theme.has("fill"):
-		_fill(theme["fill"].map(center_group).filter(func(pieces: Array) -> bool: return not pieces.is_empty()), room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), doors, groups)
+		var zones: Array[Array] = []
+		for zone: Array in theme["fill"]:
+			var choices := zone.map(center_group).filter(func(pieces: Array) -> bool: return not pieces.is_empty())
+			if not choices.is_empty():
+				zones.append(choices)
+		_fill(zones, room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), ahead, doors, groups, maxi(theme.get("most", 1000), int(room.area / 30.0)))
 	# When a walker cannot use the furnished room, put the groups back one at a time and leave out
 	# those in the way. A room too tight for any of them stays empty.
 	if grid != null and not _connected(grid, stops, groups):
@@ -670,7 +724,7 @@ static func _make_group(pieces: Array[Array], frame: Transform3D) -> Dictionary:
 
 static func _place_on_wall(
 	pieces: Array[Array], boundary: PackedVector2Array, elevation: float, doors: Array[PackedVector2Array],
-	windows: Array[PackedVector2Array], groups: Array[Dictionary], rng: RandomNumberGenerator
+	windows: Array[PackedVector2Array], groups: Array[Dictionary], rng: RandomNumberGenerator, clear: float, entry: Vector2, pull: float
 ) -> bool:
 	if pieces.is_empty():
 		return false
@@ -681,6 +735,8 @@ static func _place_on_wall(
 			break
 	var count := boundary.size()
 	var first := rng.randi_range(0, count - 1)
+	var chosen: Dictionary = {}
+	var nearest := INF
 	for step in range(count):
 		var a := boundary[(first + step) % count]
 		var b := boundary[(first + step + 1) % count]
@@ -692,25 +748,82 @@ static func _place_on_wall(
 		for slot in range(slots):
 			var point := a.lerp(b, (float((slot + offset) % slots) + 0.5) / float(slots)) + inward * WALL_GAP
 			var group := _make_group(pieces, Transform3D(basis, Vector3(point.x, elevation, point.y)))
-			if _fits(group, boundary, blocked, groups, 0.0):
-				if pieces[0][4] > 1.0:
-					# Pictures hang clear of the furniture, and nobody walks into them.
-					group["shapes"] = []
+			var hangs: bool = pieces[0][4] > 1.0
+			if not hangs:
+				group["clear"] = _front_of(group, point, inward, clear)
+			var distance := point.distance_to(entry) * pull
+			if distance >= nearest or not _fits(group, boundary, blocked, groups, 0.0):
+				continue
+			if hangs:
+				# Pictures hang clear of the furniture, and nobody walks into them.
+				group["shapes"] = []
+			chosen = group
+			nearest = distance
+			if pull == 0.0:
 				groups.append(group)
 				return true
-	return false
+	if chosen.is_empty():
+		return false
+	groups.append(chosen)
+	return true
 
 
-## Repeats groups over a lattice, with an aisle all round each of them.
-static func _fill(choices: Array, boundary: PackedVector2Array, frame: Transform3D, doors: Array[PackedVector2Array], groups: Array[Dictionary]) -> void:
-	if choices.is_empty():
+## The floor someone needs to use a group that stands with its back to a wall. Empty for beds and
+## other deep pieces, which are reached from the side.
+static func _front_of(group: Dictionary, foot: Vector2, inward: Vector2, clear: float) -> PackedVector2Array:
+	var along := inward.orthogonal()
+	var span := Vector2(INF, -INF)
+	var depth := 0.0
+	for shape: PackedVector2Array in group["shapes"]:
+		for point in shape:
+			span = Vector2(minf(span.x, (point - foot).dot(along)), maxf(span.y, (point - foot).dot(along)))
+			depth = maxf(depth, (point - foot).dot(inward))
+	if depth <= 0.0 or depth > 1.5:
+		return PackedVector2Array()
+	var a := foot + along * span.x + inward * depth
+	var b := foot + along * span.y + inward * depth
+	return PackedVector2Array([a, b, b + inward * clear, a + inward * clear])
+
+
+## A desk that receives people: across the room from the door, its front towards whoever comes in,
+## with room to walk around it.
+static func _place_desk(
+	pieces: Array[Array], boundary: PackedVector2Array, elevation: float, entry: Vector2, ahead: Vector2, doors: Array[PackedVector2Array],
+	groups: Array[Dictionary], grid: AStarGrid2D, stops: Array[Vector2]
+) -> void:
+	if pieces.is_empty() or ahead == Vector2.ZERO:
 		return
+	var basis := Basis(Vector3.UP, atan2(-ahead.x, -ahead.y))
+	for margin: float in [CLEAR, 0.6]:
+		for distance: float in [3.4, 3.0, 3.8, 2.6, 4.4, 5.0, 2.2, 5.8]:
+			for aside: float in [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8]:
+				var at := entry + ahead * distance + ahead.orthogonal() * aside
+				var group := _make_group(pieces, Transform3D(basis, Vector3(at.x, elevation, at.y)))
+				if not _fits(group, boundary, doors, groups, margin):
+					continue
+				groups.append(group)
+				if grid == null or _connected(grid, stops, groups):
+					return
+				groups.pop_back()
+
+
+## Repeats groups over a lattice, with an aisle all round each of them. `zones` divide the room from
+## the entrance to the far end; each has groups of its own.
+static func _fill(zones: Array[Array], boundary: PackedVector2Array, frame: Transform3D, ahead: Vector2, doors: Array[PackedVector2Array], groups: Array[Dictionary], most: int) -> void:
+	if zones.is_empty():
+		return
+	var span := Vector2(INF, -INF)
+	for point in boundary:
+		span = Vector2(minf(span.x, point.dot(ahead)), maxf(span.y, point.dot(ahead)))
 	var bounds := FoundationBlockRecord._bounds_for_boundary(boundary)
 	var reach := ceili(bounds.size.length() * 0.5 / FILL_STEP)
 	var placed := 0
 	for x in range(-reach, reach + 1):
 		for z in range(-reach, reach + 1):
-			for option in range(choices.size()):
+			var spot := frame * (Vector3(x, 0.0, z) * FILL_STEP)
+			var share := (Vector2(spot.x, spot.z).dot(ahead) - span.x) / maxf(span.y - span.x, 0.01)
+			var choices := zones[clampi(floori(share * zones.size()), 0, zones.size() - 1)]
+			for option in range(choices.size() if placed < most else 0):
 				var group := _make_group(choices[(placed + option) % choices.size()], frame.translated_local(Vector3(x, 0.0, z) * FILL_STEP))
 				if _fits(group, boundary, doors, groups, AISLE):
 					groups.append(group)
@@ -722,6 +835,9 @@ static func _fits(group: Dictionary, boundary: PackedVector2Array, blocked: Arra
 	for shape: PackedVector2Array in group["flat"]:
 		if not Geometry2D.clip_polygons(shape, boundary).is_empty():
 			return false
+	var clear: PackedVector2Array = group.get("clear", PackedVector2Array())
+	if not clear.is_empty() and not Geometry2D.clip_polygons(clear, boundary).is_empty():
+		return false
 	for shape: PackedVector2Array in group["shapes"]:
 		# Most candidates fail on a corner outside the room, which is cheap to see.
 		for corner in shape:
@@ -736,8 +852,10 @@ static func _fits(group: Dictionary, boundary: PackedVector2Array, blocked: Arra
 			if not Geometry2D.intersect_polygons(shape, zone).is_empty():
 				return false
 		for other in groups:
+			if other.has("clear") and not other["clear"].is_empty() and not Geometry2D.intersect_polygons(shape, other["clear"]).is_empty():
+				return false
 			for taken: PackedVector2Array in other["shapes"]:
-				if not Geometry2D.intersect_polygons(padded, taken).is_empty():
+				if not Geometry2D.intersect_polygons(padded, taken).is_empty() or (not clear.is_empty() and not Geometry2D.intersect_polygons(clear, taken).is_empty()):
 					return false
 	return true
 

@@ -32,7 +32,11 @@ func setup(floor_heights: Array[float], half_size: Vector2, car_mesh: Mesh, door
 	for part: Array in car_parts(half):
 		_add_box(_car, part[0], part[1])
 	_sign = Label3D.new()
-	_sign.pixel_size = 0.004
+	_sign.font = preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
+	_sign.font_size = 16
+	_sign.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	_sign.outline_size = 4
+	_sign.pixel_size = 0.008
 	_sign.position = Vector3(0.0, 1.9, -half.y + 0.16)
 	_car.add_child(_sign)
 	for height in heights:

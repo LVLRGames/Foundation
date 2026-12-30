@@ -6,20 +6,21 @@ extends Control
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 
+const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
 const SMALL := 230.0
 ## Metres across the small and the large map.
 const REACH := 320.0
 const FAR_REACH := 1700.0
-const LAND := Color("57694f")
-const WILD := Color("33452f")
-const GROUND := {&"park": Color("5f9450"), &"garage": Color("6d7178"), &"lot": Color("6d7178")}
-const PLACE := Color("8a8660")
-const WATER := Color("4b86ab")
-const STREET := Color("a9adb0")
-const AVENUE := Color("e2cf8e")
-const OPEN := Color("eda65c")
-const CLOSED := Color("8b8078")
-const INK := Color(0.05, 0.08, 0.1)
+const LAND := Color("676633")
+const WILD := Color("374e4a")
+const GROUND := {&"park": Color("239063"), &"garage": Color("7f708a"), &"lot": Color("7f708a")}
+const PLACE := Color("ab947a")
+const WATER := Color("0b8a8f")
+const STREET := Color("9babb2")
+const AVENUE := Color("fdcbb0")
+const OPEN := Color("e6904e")
+const CLOSED := Color("966c6c")
+const INK := Color("2e222f")
 
 var large := false: set = set_large
 ## Names the districts on the large map; null for a single area.
@@ -102,21 +103,40 @@ func _draw() -> void:
 
 
 func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
-	sheet.draw_rect(plan.ground.rect, LAND)
+	# One mesh for the whole tile: hundreds of separate polygons cost more to draw than the city itself.
+	var points: Array[Vector2] = []
+	var colors: Array[Color] = []
+	var add := func(polygon: PackedVector2Array, color: Color) -> void:
+		for index in Geometry2D.triangulate_polygon(polygon):
+			points.append(polygon[index])
+			colors.append(color)
+	var ground: Rect2 = plan.ground.rect
+	add.call(PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)]), LAND)
 	for plot in plan.plots:
-		sheet.draw_colored_polygon(plot["polygon"], GROUND.get(plot["kind"], PLACE))
+		add.call(plot["polygon"], GROUND.get(plot["kind"], PLACE))
 		if plot.has("water"):
-			sheet.draw_colored_polygon(plot["water"], WATER)
+			add.call(plot["water"], WATER)
 	for avenue: bool in [false, true]:
 		for line in plan.lines:
 			if line["avenue"] == avenue:
-				sheet.draw_line(line["a"], line["b"], AVENUE if avenue else STREET, 9.0 if avenue else 7.0)
+				var a: Vector2 = line["a"]
+				var b: Vector2 = line["b"]
+				var side := (b - a).normalized().orthogonal() * (4.5 if avenue else 3.5)
+				add.call(PackedVector2Array([a + side, b + side, b - side, a - side]), AVENUE if avenue else STREET)
 	for item in plan.buildings:
-		sheet.draw_colored_polygon(item.building.footprint, OPEN if item.enterable else CLOSED)
+		add.call(item.building.footprint, OPEN if item.enterable else CLOSED)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector2Array(points)
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray(colors)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	sheet.set_meta(&"mesh", mesh)   # the drawing does not keep it alive
+	sheet.draw_mesh(mesh, null)
 
 
 func _draw_top() -> void:
-	var font := get_theme_default_font()
+	var font := FONT
 	if large and region != null:
 		# A city without end only has names where it is known.
 		for tile: Vector2i in region.city_tiles() if region.radius > 0 else _sheets.keys():
@@ -127,14 +147,14 @@ func _draw_top() -> void:
 			if not _sheets.has(tile):
 				_top.draw_rect(Rect2(pixel(rect.position), Vector2.ONE * width).grow(-2.0), LAND)
 			var text := region.label(tile)
-			var height := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, 12).y
-			var from := pixel(rect.get_center()) + Vector2(-width * 0.5, font.get_ascent(12) - height * 0.5)
-			_top.draw_multiline_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 12, -1, 6, INK)
-			_top.draw_multiline_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 12)
+			var height := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, 8).y
+			var from := pixel(rect.get_center()) + Vector2(-width * 0.5, font.get_ascent(8) - height * 0.5)
+			_top.draw_multiline_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 8, -1, 5, INK)
+			_top.draw_multiline_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 8)
 	var ahead := Vector2(-sin(yaw), -cos(yaw))
 	var side := ahead.orthogonal()
 	var middle := size * 0.5
-	for arrow: Array in [[INK, 1.45], [Color("ff4438"), 1.0]]:
+	for arrow: Array in [[INK, 1.45], [Color("ea4f36"), 1.0]]:
 		var length: float = 11.0 * arrow[1]
 		_top.draw_colored_polygon(PackedVector2Array([middle + ahead * length, middle - ahead * length * 0.7 + side * length * 0.7, middle - ahead * length * 0.3, middle - ahead * length * 0.7 - side * length * 0.7]), arrow[0])
 	var north := Vector2(size.x * 0.5 - 6.0, 19.0)

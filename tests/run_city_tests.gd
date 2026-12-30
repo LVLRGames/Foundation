@@ -22,6 +22,17 @@ const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
+## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of gyms,
+## schools, courts, churches, kitchens and shops. Take a type out once the city places it.
+const WAITING: Array[String] = [
+	"altar", "bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "buttress", 
+	"canteen_table", "cauldron", "cell_bars", "church_door", "church_tower", "church_window", "claw_machine", 
+	"double_door", "evidence_board", "font", "gear_rack", "gumball", "hatch", "interior_door",
+	"judge_bench", "jury_box", "library_shelf", "neon_wall", "order_counter", "organ", "pew", "potion_shelf", 
+	"produce_stand", "public_benches", "pulpit", "pupil_desk", "tapestry",
+	"teacher_desk", "throne", "till_belt", "tower_ledge", "tower_lobby", "tower_top", "tower_wall", "wine_rack", "witness_stand",
+]
+
 var _failures := PackedStringArray()
 var _part := 1
 var _parts := 1
@@ -78,7 +89,7 @@ func _test_kit() -> void:
 			var low: Array = Kit.PIECES[asset]["min"]
 			ok = ok and kit._library.find_item_by_name(asset) >= 0 and bounds.position.distance_to(Vector3(low[0], low[1], low[2])) < 0.002
 		else:
-			ok = ok and ResourceLoader.exists(Kit.FOLDER + String(asset) + ".gltf") and absf(bounds.position.y) < 0.002
+			ok = ok and (load(Kit.FOLDER + "single.res") as MeshLibrary).find_item_by_name(asset) >= 0 and absf(bounds.position.y) < 0.002
 		if not ok:
 			print("  %s: %s, expected size %s" % [asset, bounds, size])
 		exact = exact and ok
@@ -103,11 +114,14 @@ func _test_catalog() -> void:
 	var used: Dictionary = {}
 	var known := true
 	for theme: Dictionary in Furniture.THEMES.values():
-		for entry: Variant in theme.get("wall", []) + theme.get("some", []):
+		for entry: Variant in theme.get("wall", []) + theme.get("some", []) + ([theme["hatch"]] if theme.has("hatch") else []):
 			for name: StringName in (entry if entry is Array else [entry]):
 				known = known and Furniture.WALL_GROUPS.has(name)
 				used[name] = Furniture.WALL_GROUPS.get(name, [])
-		for name: StringName in theme.get("center", []) + theme.get("fill", []):
+		var middle: Array = theme.get("center", []) + ([theme["desk"]] if theme.has("desk") else [])
+		for zone: Array in theme.get("fill", []):
+			middle += zone
+		for name: StringName in middle:
 			known = known and Furniture.CENTER_GROUPS.has(name)
 			used[name] = Furniture.CENTER_GROUPS.get(name, [])
 	_check(known, "room themes only name existing groups of furniture")
@@ -120,6 +134,7 @@ func _test_catalog() -> void:
 	for file in ["style", "streets", "grounds", "district", "border", "builder"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
+	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
 	for period: StringName in Kit.PERIODS:
 		Kit.use(period)
 		for use: Dictionary in Kit.PURPOSES.values():
@@ -130,7 +145,9 @@ func _test_catalog() -> void:
 			var type := Kit.type_of(asset)
 			if not words.has(type) and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
 				idle[type] = true
-		_check(idle.is_empty(), "%s: all %d models are of a type the city places %s" % [period, Kit.PIECES.size(), idle.keys()])
+		for type in WAITING:
+			idle.erase(type)
+		_check(idle.is_empty(), "%s: all %d models are of a type the city places or that waits for its place %s" % [period, Kit.PIECES.size(), idle.keys()])
 		var bare := PackedStringArray()
 		var themes: Dictionary = {}
 		for theme: StringName in Furniture.THEMES.keys().slice(0, Furniture.THEMES.keys().find(&"casino")) + District.VENUES.reduce(func(all: Array, venue: Array) -> Array: return all + venue[3].values(), []):
@@ -231,6 +248,36 @@ func _layout_problems(name: String, types: Array[StringName], shapes: Array[Pack
 	return problems
 
 
+## Widths of hallways and doors, where the reception desk looks, and the kitchens of diners.
+func _comfort_problems(item: Planner.BuildingPlan) -> PackedStringArray:
+	var problems := PackedStringArray()
+	for level in item.levels:
+		var serves := false
+		for portal in level.portals:
+			var sides := level.rooms.filter(func(room: Planner.RoomPlan) -> bool: return room.room.room_id in [portal.room_a_id, portal.room_b_id])
+			if portal.width < Layout.DOOR - 0.01 and not sides.any(func(room: Planner.RoomPlan) -> bool: return room.type == &"elevator"):
+				problems.append("%s has a door of %.2f m" % [item.building.stable_id, portal.width])
+		for room in level.rooms:
+			if room.type == &"corridor":
+				# The narrow side of the box around a long room at any angle: area over length.
+				var longest := 0.0
+				for index in room.room.boundary.size():
+					longest = maxf(longest, room.room.boundary[index].distance_to(room.room.boundary[(index + 1) % room.room.boundary.size()]))
+				if longest > 4.0 and room.room.area / longest < 1.7:
+					problems.append("%s has a hallway of %.2f m" % [item.building.stable_id, room.room.area / longest])
+			serves = serves or room.type == &"galley"
+			for piece in room.furniture:
+				if level.index > 0 or room.type != &"reception" or not Kit.type_of(piece["asset"]) == "reception_desk":
+					continue
+				var at := Vector2(piece["transform"].origin.x, piece["transform"].origin.z)
+				var front := Vector2(piece["transform"].basis.z.x, piece["transform"].basis.z.z)
+				if front.dot((item.door_start + item.door_end) * 0.5 - at) <= 0.0:
+					problems.append("the desk of %s turns its back on the door" % item.building.stable_id)
+		if serves and level.hatches.is_empty():
+			problems.append("the kitchen of %s has no serving window" % item.building.stable_id)
+	return problems
+
+
 func _test_plan(seed: int) -> void:
 	var result := Gen.generate(Gen.default_inputs(seed))
 	var data := Gen.serialize(result)
@@ -255,6 +302,7 @@ func _test_plan(seed: int) -> void:
 			tall += 1
 			climbable += int(item.levels.size() == item.building.floor_count)
 		problems.append_array(_household_problems(item))
+		problems.append_array(_comfort_problems(item))
 		for level in item.levels:
 			for room in level.rooms:
 				pieces += room.furniture.size()
@@ -290,7 +338,7 @@ func _test_plan(seed: int) -> void:
 	for item in plan.buildings:
 		if not item.enterable and item.closed_reason.is_empty():
 			problems.append("%s is closed without a reason" % item.building.stable_id)
-	_check(problems.is_empty(), "seed %d: homes are complete; furniture stands inside its room, clear of doors and other pieces %s" % [seed, problems.slice(0, 4)])
+	_check(problems.is_empty(), "seed %d: homes are complete, halls and doors wide, desks face the door; furniture stands inside its room, clear of doors and other pieces %s" % [seed, problems.slice(0, 4)])
 	_check(not duplicate, "seed %d: furniture IDs are unique" % seed)
 	_check(bare * 10 <= rooms, "seed %d: at most one room in ten is left bare (%d of %d)" % [seed, bare, rooms])
 
@@ -327,7 +375,7 @@ func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		if types == [&"storage"]:
 			continue
 		var has := func(options: Array) -> bool: return options.any(func(type: StringName) -> bool: return type in types)
-		if not has.call([&"living", &"living_kitchen", &"studio"]) or not has.call([&"kitchen", &"living_kitchen", &"studio"]) or not has.call([&"bedroom", &"small_bedroom", &"studio"]) or not has.call([&"bathroom", &"ensuite", &"studio"]):
+		if not has.call([&"great_room", &"living", &"living_kitchen", &"studio"]) or not has.call([&"great_room", &"kitchen", &"living_kitchen", &"studio"]) or not has.call([&"bedroom", &"small_bedroom", &"studio"]) or not has.call([&"bathroom", &"ensuite", &"studio"]):
 			problems.append("%s home %d lacks a room: %s" % [item.building.stable_id, home, types])
 	return problems
 
@@ -359,7 +407,7 @@ func _window_crossed(item: Planner.BuildingPlan, level: Planner.LevelPlan, facad
 	for step in range(16):
 		for depth: float in [0.28, 0.4]:
 			var point := facade.start + along * (rect.position.x + rect.size.x * float(step) / 15.0) - facade.outward_normal * depth
-			for wall: PackedVector2Array in level.partitions + level.lintels:
+			for wall: PackedVector2Array in level.partitions + level.lintels + level.hatches:
 				if Geometry2D.get_closest_point_to_segment(point, wall[0], wall[1]).distance_to(point) < Builder.PARTITION * 0.5:
 					return true
 			if not item.stairs.is_empty():
@@ -616,7 +664,7 @@ func _route(item: Planner.BuildingPlan) -> PackedVector3Array:
 		_route_level(item, level, Vector2(from.x, from.z), leave, route)
 		if level != item.levels[-1]:
 			var rise := item.building.floor_height
-			for step: Array in [[0.62, 0.25, 0.0], [Layout.STAIR_LANDING, 0.25, 0.0], [4.42, 0.25, 0.5], [4.42, 0.75, 0.5], [Layout.STAIR_LANDING, 0.75, 1.0], [0.62, 0.75, 1.0]]:
+			for step: Array in [[0.62, 0.25, 0.0], [Layout.STAIR_LANDING, 0.25, 0.0], [Layout.STAIR_LENGTH - 0.58, 0.25, 0.5], [Layout.STAIR_LENGTH - 0.58, 0.75, 0.5], [Layout.STAIR_LANDING, 0.75, 1.0], [0.62, 0.75, 1.0]]:
 				var point := _stair_point(item, step[0], step[1])
 				from = Vector3(point.x, level.elevation + rise * step[2], point.y)
 				route.append(from)
@@ -636,7 +684,7 @@ func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Ve
 	grid.update()
 	var footprint := item.building.footprint
 	var solids: Array[PackedVector2Array] = []
-	for wall in level.partitions:
+	for wall: PackedVector2Array in level.partitions + level.hatches:
 		solids.append(Geometry2D.offset_polyline(wall, Builder.PARTITION * 0.5 + 0.385, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE)[0])
 	for room in level.rooms:
 		for piece in room.furniture:
@@ -644,7 +692,7 @@ func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Ve
 				solids.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.4))
 	if not item.stairs.is_empty():
 		# The flights are walked separately; here only the landing counts as floor.
-		solids.append(PackedVector2Array([_stair_point(item, 1.0, 0.0), _stair_point(item, 1.0, 1.0), _stair_point(item, 5.0, 1.0), _stair_point(item, 5.0, 0.0)]))
+		solids.append(PackedVector2Array([_stair_point(item, 1.2, 0.0), _stair_point(item, 1.2, 1.0), _stair_point(item, Layout.STAIR_LENGTH, 1.0), _stair_point(item, Layout.STAIR_LENGTH, 0.0)]))
 	if not item.lift.is_empty():
 		for room in level.rooms:
 			if room.theme == &"elevator":

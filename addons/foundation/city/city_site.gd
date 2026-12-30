@@ -78,7 +78,8 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		var post: Array = Kit.SOLID[asset]
 		frame = frame.translated_local(-Vector3(post[0].x, 0.0, post[0].z) * scale)
 		claim = Vector3(size.x * 0.5, size.y, size.z * 0.5) if type in ["tree", "street_tree"] else post[1] * scale
-	var outline := Gen.box_corners_2d(base, claim, room)
+	# A sliver of ground would slip through the comparison: two fences on one boundary.
+	var outline := Gen.box_corners_2d(base, Vector3(claim.x, claim.y, maxf(claim.z, 0.1)), room)
 	var low := INF
 	var high := -INF
 	for point in Gen.box_corners_2d(base, claim):
@@ -88,6 +89,9 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		low = minf(low, here)
 		high = maxf(high, here)
 	if high - low > minf(STEEPEST * maxf(1.0, maxf(claim.x, claim.z) * 0.5), 0.9) or not is_free(outline, layer):
+		return false
+	# Nor may the ground rise through the middle of a long piece.
+	if height(at) - low > 0.55 + lift:
 		return false
 	# An arm or a crown may reach over the road, but the post itself stands beside it.
 	if layer == 1 and Kit.SOLID.has(asset):
