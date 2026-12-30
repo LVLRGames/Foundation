@@ -99,9 +99,19 @@ A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list o
 
 To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: church doors, inner doors, and the insides of schools, courts and shops are in the kit but have no place yet.
 
+### Pieces with fixed ways to fit
+
+- **Room linings:** each period's `.json` has `finishes[age][kind]` with `walls` and `floors`, lists of names for `context.surface()`. Outside modern, the age is the period's own name. Kinds: `home`, `public` (shops, offices, classrooms), `grand` (lobbies, courts, halls), `work`, `wet` (kitchens, bathrooms, clinics) and `poor` (any room of a run-down house). Pick one of each by hashing the building and room; any wall goes with any floor of the same kind.
+- **`ceiling_lamp`** hangs from its `ceiling` anchor. **`wall_sconce`** has its origin on the wall face.
+- **`interior_door`** fits a hole 1.3 m wide and 2.4 m high, names with `_double` one 2.4 m wide; names with `_open` have open leaves. `door_left` and `door_right` mark the clear opening.
+- **`hatch`** stands on the wall face towards the guests (z = 0), with y = 0 on the counter top. `open_left` (bottom) and `open_right` (top) are the corners of the hole: 2.6 m wide, or 1.6 m for `_narrow`, and 1.1 m high.
+- **Stands:** `stands`, `stands_corner`, `stands_upper` and `stands_upper_corner` of one look share a name: `stands_seated`, `stands_seated_corner`, `stands_seated_upper`, `stands_seated_upper_corner`. Join them at `join_left` and `join_right`. The upper tier goes right behind a lower one.
+- **`crop_field`** is a seamless 8 x 8 m tile, **`tree_line`** an 8 m row.
+- **Landmarks** (`city_dome` for a roof, `great_arch`, `great_statue`, `ferris_wheel`, `water_tower`, `observatory`, `stone_circle`, `giant_totem`, `tall_idol`, `keep_tower`) have a `foot` anchor.
+
 ## Update the kit
 
-Run `tools/pack_city.sh` in ArtBench Workshop. It writes `exports/city_pack/` in about two minutes: a `.res` and `.json` per period for `kit/`, and `pixel.gd`, `pixel.gdshader`, `sprite.gdshader` and `patterns.res` for `pixel/`. Copy them here and run `--import`. Repack every period after changing the list of patterns. Workshop's `tests/check_pack.gd` checks that every stored pixel is one of the 64 palette colours.
+Run `tools/pack_city.sh` in ArtBench Workshop. It writes `exports/city_pack/` in about two minutes: a `.res` and `.json` per period for `kit/`, and `pixel.gd`, `pixel.gdshader`, `sprite.gdshader` and `patterns.res` for `pixel/`. Copy them here and run `--import`. Repack every period after changing the list of patterns, and copy the `kit/` and `pixel/` files together: rows shift when a pattern is added. Workshop's `tests/check_pack.gd` checks that every stored pixel is one of the 64 palette colours.
 
 In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (not placed yet). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside. `Grounds.home_inside` reads them: the builder makes walls with a doorway from them, and the ground below is levelled. `"camps"` in `District.LEVELS` is the share of low buildings that such homes replace.
 
