@@ -95,10 +95,13 @@ To add a type of furniture, pack it, add a group in `city_furniture.gd` and name
 
 ## Update the kit
 
-Export it from ArtBench Workshop, then pack it. The usage is at the top of `pack_kit.gd`. Packing shares equal textures and cuts the panes out of the windows, so rooms show behind them. The sample buildings of the kit are examples and are not packed.
+Export it from ArtBench Workshop, then pack it. The usage is at the top of `pack_kit.gd`. Run the Workshop's `tools/export_pixel.gd` first; it writes `pixel_kit`, whose `pixel.gd`, `pixel.gdshader` and `patterns.res` belong in `addons/foundation/city/pixel/`. Repack every period after changing the list of patterns. Packing turns each texture into a pattern and a palette row and cuts the panes out of the windows, so rooms show behind them. The sample buildings of the kit are examples and are not packed.
 
 ## Limits
 
+- The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
+- From about 60 m a window is a flat picture of two triangles (`_add_panes`); the real one stops at 100 m.
+- Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
 - Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.
 - A few narrow or sharply tapered buildings have no room for stairs; only their ground floor can be entered.
 - All upper floors of a building share one floor plan, with different furniture.

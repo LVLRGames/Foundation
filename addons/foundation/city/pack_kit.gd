@@ -2,10 +2,12 @@ extends SceneTree
 
 ## Packs the ArtBench kits into the files the city loads: per period <period>.res with the models and
 ## <period>.json with their sizes, attachment points, styles, furniture and rooms. Every texture of the
-## kits is a sheet of eight 128 px swatches, and the same swatches come back in hundreds of sheets.
-## Here each exists once, on one sheet per period, so a whole city draws with one material.
+## kits is a sheet of eight 128 px swatches. Here every swatch becomes a pattern and a palette row of the
+## "Pixel art" look (pixel/pixel.gd), so all periods draw with one material and need no textures of their own.
 ## godot --headless --path . --script res://addons/foundation/city/pack_kit.gd -- <ArtBench exports folder> [period...]
 
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
 const OUT := "res://addons/foundation/city/kit/"
 ## The modern city mixes buildings of three ages. Newest first: it lends its outdoor pieces to the others.
 const PERIODS := {
@@ -18,13 +20,13 @@ const FIRST_DISTRICTS: Array[String] = ["commercial", "administrative", "residen
 ## Outdoor types that carry wires, letters or marks at fixed places, so one age serves all.
 const AGELESS: PackedStringArray = ["utility_pole", "road_sign", "billboard", "parking_bays", "garage_bay", "garage_ramp", "tunnel", "cliff", "thicket"]
 const SWATCH := 128
-const COLUMNS := 32
-## Keeps samples a quarter of a texel inside their swatch.
-const INSET := 0.002
 ## Depth of the pane in the kit's windows. It is left out, so that open buildings can be seen into.
 const PANE := Vector2(-0.1695, -0.143)
 
-var _swatches: Array[Image] = []
+## Per swatch its pattern and palette row, and the list of all known ones by MD5.
+var _looks: Array[Array] = []
+var _known: Dictionary = {}
+var _strange := 0
 var _tones: Array[Color] = []
 var _swatch_ids: Dictionary = {}
 var _sheets: Dictionary = {}
@@ -40,15 +42,40 @@ func _initialize() -> void:
 		printerr("Give the exports folder of ArtBench Workshop (the one with world_kit and exterior_kit).")
 		quit(1)
 		return
-	var ok := true
+	_known = _read(args[0].path_join("pixel_kit/swatches.json"))
+	# Written with the modern city only, so that periods can be packed side by side.
+	var ok := args.size() > 1 and not "modern" in args or _pack_single()
 	for period: String in args.slice(1) if args.size() > 1 else PERIODS.keys():
 		ok = _pack(args[0], period) and ok
 	quit(0 if ok else 1)
 
 
-func _pack(exports: String, period: String) -> bool:
-	for store: Variant in [_swatches, _tones, _swatch_ids, _sheets, _jobs, _pieces, _surfaces, _surface_tones]:
+func _clear() -> void:
+	for store: Variant in [_looks, _tones, _swatch_ids, _sheets, _jobs, _pieces, _surfaces, _surface_tones]:
 		store.clear()
+
+
+## The older single pieces, which every period uses. The chair has a sheet of its own: 2 x 2 swatches.
+func _pack_single() -> bool:
+	_clear()
+	for id: StringName in Kit.SINGLE:
+		_add_model(OUT + "source/" + String(id) + ".gltf", id, {"type": id, "anchors": {}, "min": [], "max": []})
+	var fixed := Pixel.LAYERS.size()
+	_looks.append([Pixel.LAYERS.find("weave"), fixed + 3])
+	_looks.append([Pixel.LAYERS.find("wood"), fixed + 2])
+	_tones.append(Color("415c5e"))
+	_tones.append(Color("94502f"))
+	var last := _looks.size() - 1
+	_jobs[0]["sheet"] = PackedInt32Array([last, last - 1, last, last, last, last, last, last])
+	_jobs[0]["wide"] = 0.5
+	_strange = 0
+	for index in _jobs.size():
+		_shape(index)
+	return ResourceSaver.save(_library(), OUT + "single.res", ResourceSaver.FLAG_COMPRESS) == OK
+
+
+func _pack(exports: String, period: String) -> bool:
+	_clear()
 	var styles := {}
 	var furniture := {}
 	var catalog := {"period": period, "styles": styles, "furniture": furniture, "tones": _surface_tones}
@@ -165,8 +192,10 @@ func _add_model(path: String, id: String, model: Dictionary) -> void:
 func _swatch(image: Image) -> int:
 	var key := image.get_data().hex_encode().md5_text()
 	if not _swatch_ids.has(key):
-		_swatch_ids[key] = _swatches.size()
-		_swatches.append(image)
+		_swatch_ids[key] = _looks.size()
+		if not _known.has(key):
+			_strange += 1
+		_looks.append(_known.get(key, [Pixel.LAYERS.find("smooth"), Pixel.LAYERS.size()]))
 		_tones.append(_average(image))
 	return _swatch_ids[key]
 
@@ -178,14 +207,9 @@ func _shape(index: int) -> void:
 	var buffer := Marshalls.base64_to_raw(String(data["buffers"][0]["uri"]).get_slice(",", 1))
 	var attributes: Dictionary = data["meshes"][0]["primitives"][0]["attributes"]
 	var points := _floats(data, buffer, attributes["POSITION"], 3)
-	var normals := _floats(data, buffer, attributes["NORMAL"], 3)
 	var uvs := _floats(data, buffer, attributes["TEXCOORD_0"], 2)
-	var rows := _rows()
-	var known: Dictionary = {}
-	var out_points := PackedVector3Array()
-	var out_normals := PackedVector3Array()
-	var out_uvs := PackedVector2Array()
-	var order := PackedInt32Array()
+	var corners := PackedVector3Array()
+	var corner_uvs := PackedVector2Array()
 	var sum := Vector3.ZERO
 	var weight := 0.0
 	for first in range(0, points.size() / 3, 3):
@@ -193,33 +217,18 @@ func _shape(index: int) -> void:
 		var uv: Array[Vector2] = []
 		for corner in range(first, first + 3):
 			p.append(Vector3(points[corner * 3], points[corner * 3 + 1], points[corner * 3 + 2]))
-			uv.append(Vector2(uvs[corner * 2] * 4.0, uvs[corner * 2 + 1] * 2.0))
+			uv.append(Vector2(uvs[corner * 2] * job.get("wide", 1.0), uvs[corner * 2 + 1]))
 		if job["open"] and p.all(func(point: Vector3) -> bool: return point.z > PANE.x and point.z < PANE.y):
 			continue
-		var cell := ((uv[0] + uv[1] + uv[2]) / 3.0).floor()
-		var swatch: int = job["sheet"][posmod(int(cell.y), 2) * 4 + posmod(int(cell.x), 4)]
+		var cell := ((uv[0] + uv[1] + uv[2]) / 3.0 * Vector2(4.0, 2.0)).floor()
+		var tone := _tones[job["sheet"][posmod(int(cell.y), 2) * 4 + posmod(int(cell.x), 4)]]
 		var area := (p[1] - p[0]).cross(p[2] - p[0]).length()
-		sum += Vector3(_tones[swatch].r, _tones[swatch].g, _tones[swatch].b) * area
+		sum += Vector3(tone.r, tone.g, tone.b) * area
 		weight += area
-		# glTF lists the corners of a front face counterclockwise, Godot clockwise.
-		for step: int in [0, 2, 1]:
-			var corner := first + step
-			var normal := Vector3(normals[corner * 3], normals[corner * 3 + 1], normals[corner * 3 + 2])
-			var at := (uv[step] - cell).clamp(Vector2.ONE * INSET, Vector2.ONE * (1.0 - INSET))
-			at = (at + Vector2(swatch % COLUMNS, swatch / COLUMNS)) / Vector2(COLUMNS, rows)
-			var key := [p[step], normal, at]
-			if not known.has(key):
-				known[key] = out_points.size()
-				out_points.append(p[step])
-				out_normals.append(normal)
-				out_uvs.append(at)
-			order.append(known[key])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = out_points
-	arrays[Mesh.ARRAY_NORMAL] = out_normals
-	arrays[Mesh.ARRAY_TEX_UV] = out_uvs
-	arrays[Mesh.ARRAY_INDEX] = order
+		corners.append_array(p)
+		corner_uvs.append_array(uv)
+	var arrays := Pixel.arrays(corners, corner_uvs, Array(job["sheet"]).map(func(id: int) -> Array: return _looks[id]))
+	var out_points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	sum /= maxf(weight, 0.0001)
 	job["arrays"] = arrays
 	if job["lamp"]:
@@ -233,10 +242,6 @@ func _shape(index: int) -> void:
 	job.erase("data")
 
 
-func _rows() -> int:
-	return ceili(float(_swatches.size()) / COLUMNS)
-
-
 static func _floats(data: Dictionary, buffer: PackedByteArray, accessor: int, width: int) -> PackedFloat32Array:
 	var entry: Dictionary = data["accessors"][accessor]
 	var view: Dictionary = data["bufferViews"][entry["bufferView"]]
@@ -244,22 +249,12 @@ static func _floats(data: Dictionary, buffer: PackedByteArray, accessor: int, wi
 	return buffer.slice(from, from + int(entry["count"]) * width * 4).to_float32_array()
 
 
-func _save(period: String, catalog: Dictionary) -> bool:
-	var sheet := Image.create_empty(COLUMNS * SWATCH, _rows() * SWATCH, false, Image.FORMAT_RGB8)
-	for index in _swatches.size():
-		sheet.blit_rect(_swatches[index], Rect2i(0, 0, SWATCH, SWATCH), Vector2i(index % COLUMNS, index / COLUMNS) * SWATCH)
-	var material := StandardMaterial3D.new()
-	material.albedo_texture = _texture(sheet)
-	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	material.metallic_specular = 0.3
+func _library() -> MeshLibrary:
 	var library := MeshLibrary.new()
-	var triangles := 0
 	for index in _jobs.size():
 		var job := _jobs[index]
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, job["arrays"], [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
-		mesh.surface_set_material(0, material)
-		triangles += job["arrays"][Mesh.ARRAY_INDEX].size() / 3
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, job["arrays"], [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | Pixel.FORMAT)
 		library.create_item(index)
 		library.set_item_name(index, job["id"])
 		library.set_item_mesh(index, mesh)
@@ -267,7 +262,11 @@ func _save(period: String, catalog: Dictionary) -> bool:
 		if job.has("foot"):
 			_pieces[job["id"]]["anchors"]["foot"] = job["foot"]
 	library.set_meta(&"surfaces", _surfaces)
-	library.set_meta(&"material", material)
+	return library
+
+
+func _save(period: String, catalog: Dictionary) -> bool:
+	var library := _library()
 	var error := ResourceSaver.save(library, OUT + period + ".res", ResourceSaver.FLAG_COMPRESS)
 	# One piece per line keeps changes to the kit readable in a diff.
 	var file := FileAccess.open(OUT + period + ".json", FileAccess.WRITE)
@@ -280,35 +279,28 @@ func _save(period: String, catalog: Dictionary) -> bool:
 	parts.append("\"pieces\": {\n%s}" % _lines(_pieces))
 	file.store_string("{\n%s\n}\n" % ",\n".join(parts))
 	file.close()
-	print("Packed %s: %d models, %d triangles, %d swatches, %d surfaces." % [period, _pieces.size(), triangles, _swatches.size(), _surfaces.size()])
-	return error == OK and _pieces.size() == _jobs.size()
+	print("Packed %s: %d models, %d swatches (%d unknown), %d surfaces." % [period, _pieces.size(), _looks.size(), _strange, _surfaces.size()])
+	return error == OK and _strange == 0 and _pieces.size() == _jobs.size()
 
 
 static func _lines(entries: Dictionary) -> String:
 	return ",\n".join(entries.keys().map(func(key: String) -> String: return "\"%s\": %s" % [key, JSON.stringify(entries[key])])) + "\n"
 
 
-## Name of a wall, roof or ground texture, which is kept once however many styles share it.
+## Name of a wall, roof or ground, kept as its pattern and palette row.
 func _surface(folder: String, path: String, age: String) -> String:
 	var name := path.get_file().get_basename() + ("" if age.is_empty() else "_" + age)
 	if not _surfaces.has(name):
 		var image := Image.load_from_file(folder.path_join(path))
 		_surface_tones[name] = _average(image).to_html(false)
-		var key := image.get_data().hex_encode().md5_text()
-		if not _swatch_ids.has("surface" + key):
-			_swatch_ids["surface" + key] = _texture(image)
-		_surfaces[name] = _swatch_ids["surface" + key]
+		image.convert(Image.FORMAT_RGB8)
+		var look: Array = _looks[_swatch(image)]
+		_surfaces[name] = Vector2(look[0], look[1])
 	return name
 
 
 static func _read(path: String) -> Variant:
 	return JSON.parse_string(FileAccess.get_file_as_string(path))
-
-
-static func _texture(image: Image) -> Texture2D:
-	image.convert(Image.FORMAT_RGB8)
-	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
 
 
 static func _average(image: Image) -> Color:

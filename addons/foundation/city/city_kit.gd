@@ -100,15 +100,9 @@ func mesh(asset: StringName) -> Mesh:
 		if _meshes.has(asset):
 			return _meshes[asset]
 	var found: Mesh
-	var path := FOLDER + String(asset) + ".gltf"
-	if ResourceLoader.exists(path):
-		var scene := load(path) as PackedScene
-		if scene != null:
-			var root := scene.instantiate()
-			for node in root.find_children("*", "MeshInstance3D", true, false):
-				found = (node as MeshInstance3D).mesh
-				break
-			root.free()
+	if SINGLE.has(asset) and ResourceLoader.exists(FOLDER + "single.res"):
+		var singles := load(FOLDER + "single.res") as MeshLibrary
+		found = singles.get_item_mesh(singles.find_item_by_name(asset))
 	if found == null:
 		found = _fallback(asset)
 	_meshes[asset] = found
@@ -121,10 +115,10 @@ func warm() -> void:
 		mesh(asset)
 
 
-## Texture of a wall, roof or ground, or null.
-func surface(name: String) -> Texture2D:
+## Pattern and palette row of a wall, roof or ground.
+func surface(name: String) -> Vector2:
 	mesh(PIECES.keys()[0])
-	return _library.get_meta(&"surfaces").get(name) if _library != null else null
+	return _library.get_meta(&"surfaces").get(name, Vector2.ZERO) if _library != null else Vector2.ZERO
 
 
 ## The piece itself, or one of a group such as "tree_round", chosen by `pick`. `age` prefers pieces of

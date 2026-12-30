@@ -78,7 +78,7 @@ func _test_kit() -> void:
 			var low: Array = Kit.PIECES[asset]["min"]
 			ok = ok and kit._library.find_item_by_name(asset) >= 0 and bounds.position.distance_to(Vector3(low[0], low[1], low[2])) < 0.002
 		else:
-			ok = ok and ResourceLoader.exists(Kit.FOLDER + String(asset) + ".gltf") and absf(bounds.position.y) < 0.002
+			ok = ok and (load(Kit.FOLDER + "single.res") as MeshLibrary).find_item_by_name(asset) >= 0 and absf(bounds.position.y) < 0.002
 		if not ok:
 			print("  %s: %s, expected size %s" % [asset, bounds, size])
 		exact = exact and ok

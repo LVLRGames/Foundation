@@ -16,7 +16,7 @@ const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 const Minimap = preload("res://demo/minimap.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   F fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -374,10 +374,11 @@ func _set_flying(flying: bool) -> void:
 func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, 35.0, 0.0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_color = Color(1.0, 0.91, 0.76)
 	sun.light_energy = 0.78
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 140.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.25, 0.46, 0.75)
@@ -390,7 +391,7 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.8, 0.84, 0.9)
+	environment.ambient_light_color = Color(0.8, 0.8, 0.94)
 	environment.ambient_light_energy = 0.42
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.72, 0.81, 0.89)
@@ -418,7 +419,8 @@ func _build_hud() -> void:
 
 func _hud_label(parent: Control, font_size: int) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_override("font", preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf"))
+	label.add_theme_font_size_override("font_size", 24 if font_size > 20 else 16)
 	label.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.1))
 	label.add_theme_constant_override("outline_size", 5)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE

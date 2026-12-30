@@ -21,7 +21,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 	var rect := Region.tile_rect(tile)
 	var count := int(Region.TILE / STEP)
 	var zone := region.zone(tile)
-	var surface := Builder.Surface.new()
+	var surface := assets.surface("ground")
 	var heights := PackedFloat32Array()
 	for y in range(count + 1):
 		for x in range(count + 1):
@@ -71,7 +71,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 				var out := (u + v).normalized()
 				surface.triangle(Vector3(spot.x + u.x, ground + 0.5, spot.y + u.y), Vector3(spot.x + v.x, ground + 0.5, spot.y + v.y), Vector3(spot.x, ground + high, spot.y), Vector3(out.x, 0.4, out.y).normalized(), tone)
 	var mesh := ArrayMesh.new()
-	surface.add_to(mesh, assets.ground)
+	Builder.Surface.add_all(mesh, [surface], assets.outdoors)
 	var instance := MeshInstance3D.new()
 	instance.name = "Ground"
 	instance.mesh = mesh

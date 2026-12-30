@@ -2,7 +2,11 @@
 
 ## Furniture, window and street kit
 
-The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace. Each `<period>.res` and `<period>.json` packs the world kit and exterior kit exported with its Workshop generator; the five `.gltf` files are single models from the same workspace. `wall_far.png` was drawn by a script for this project, and `floor.png` is a recoloured crop of the workspace's wall atlas.
+The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace. Each `<period>.res` and `<period>.json` packs the world kit and exterior kit exported with its Workshop generator; the five `.gltf` files in `source/` are single models from the same workspace, packed into `single.res`. The patterns in `addons/foundation/city/pixel/` are drawn by `pixel.gd`, also from the Workshop.
+
+## Silkscreen
+
+Signs and on-screen text use `addons/foundation/city/pixel/Silkscreen-Regular.ttf`, Copyright 2001 The Silkscreen Project Authors, under the SIL Open Font License 1.1 (`OFL.txt` beside it).
 
 ## gd-retroterrain
 

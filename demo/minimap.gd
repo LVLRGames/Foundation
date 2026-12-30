@@ -6,6 +6,7 @@ extends Control
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 
+const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
 const SMALL := 230.0
 ## Metres across the small and the large map.
 const REACH := 320.0
@@ -116,7 +117,7 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 
 
 func _draw_top() -> void:
-	var font := get_theme_default_font()
+	var font := FONT
 	if large and region != null:
 		# A city without end only has names where it is known.
 		for tile: Vector2i in region.city_tiles() if region.radius > 0 else _sheets.keys():
@@ -127,10 +128,10 @@ func _draw_top() -> void:
 			if not _sheets.has(tile):
 				_top.draw_rect(Rect2(pixel(rect.position), Vector2.ONE * width).grow(-2.0), LAND)
 			var text := region.label(tile)
-			var height := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, 12).y
-			var from := pixel(rect.get_center()) + Vector2(-width * 0.5, font.get_ascent(12) - height * 0.5)
-			_top.draw_multiline_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 12, -1, 6, INK)
-			_top.draw_multiline_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 12)
+			var height := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, width, 8).y
+			var from := pixel(rect.get_center()) + Vector2(-width * 0.5, font.get_ascent(8) - height * 0.5)
+			_top.draw_multiline_string_outline(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 8, -1, 5, INK)
+			_top.draw_multiline_string(font, from, text, HORIZONTAL_ALIGNMENT_CENTER, width, 8)
 	var ahead := Vector2(-sin(yaw), -cos(yaw))
 	var side := ahead.orthogonal()
 	var middle := size * 0.5
