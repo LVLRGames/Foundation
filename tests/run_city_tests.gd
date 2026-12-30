@@ -25,12 +25,12 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of gyms,
 ## schools, courts, churches, kitchens and shops. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"altar", "bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "buttress", 
-	"canteen_table", "cauldron", "cell_bars", "church_door", "church_tower", "church_window", "claw_machine", 
-	"double_door", "evidence_board", "font", "gear_rack", "gumball", "hatch", "interior_door",
-	"judge_bench", "jury_box", "library_shelf", "neon_wall", "order_counter", "organ", "pew", "potion_shelf", 
-	"produce_stand", "public_benches", "pulpit", "pupil_desk", "tapestry",
-	"teacher_desk", "throne", "till_belt", "tower_ledge", "tower_lobby", "tower_top", "tower_wall", "wine_rack", "witness_stand",
+	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", 
+	"canteen_table", "cauldron", "cell_bars", "church_door", "claw_machine", 
+	"double_door", "evidence_board", "gear_rack", "gumball", "hatch", "interior_door",
+	"judge_bench", "jury_box", "library_shelf", "neon_wall", "order_counter", "potion_shelf", 
+	"produce_stand", "public_benches", "pupil_desk", "tapestry",
+	"teacher_desk", "throne", "till_belt", "tower_lobby", "wine_rack", "witness_stand",
 ]
 
 var _failures := PackedStringArray()
@@ -439,6 +439,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		blocked.append(Geometry2D.offset_polyline(PackedVector2Array([bottom, item.street]), 0.8)[0])
 	var bad := PackedStringArray()
+	var homes: Array[PackedVector2Array] = []
 	var grid: Dictionary = {}
 	for piece in plan.street:
 		# Manhole covers and painted bays lie flat, on the road and under cars.
@@ -448,6 +449,13 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
 		var frame: Transform3D = piece["transform"]
 		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale, -0.025)
+		if piece.has("indoor"):
+			# Furniture stands inside a hut or tent, wholly.
+			if not homes.any(func(home: PackedVector2Array) -> bool: return Geometry2D.clip_polygons(shape, home).is_empty()):
+				bad.append("%s is not inside a home" % piece["id"])
+			continue
+		if Kit.type_of(piece["asset"]) == "home":
+			homes.append(Grounds.home_inside(piece).get("outline", PackedVector2Array()))
 		var others: Array[PackedVector2Array] = blocked.duplicate()
 		if not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
 			others.append_array(roads)
@@ -564,6 +572,8 @@ func _test_demo(seed: int) -> void:
 				var stuck := await _walk_garage(player, plot)
 				_check(stuck.is_empty(), "the ramps of a parking garage lead on foot to its top level %s" % stuck)
 
+		await _test_homes(plan, player)
+
 	var clear := true
 	var space := demo.get_world_3d().direct_space_state
 	for item in open:
@@ -619,6 +629,30 @@ func _test_demo(seed: int) -> void:
 		await process_frame
 	_check(int(demo.get("area_seed")) == 1338 and (demo.get("plan") as Planner.CityPlan).enterable().size() > 0, "F2 generates the next city")
 	demo.free()
+
+
+## Tents and huts are single models: walk from in front of the door to just inside it.
+func _test_homes(plan: Planner.CityPlan, player: CharacterBody3D) -> void:
+	var homes := 0
+	var entered := 0
+	for piece in plan.street:
+		if Kit.type_of(piece["asset"]) != "home":
+			continue
+		var home := Grounds.home_inside(piece)
+		if home.is_empty():
+			continue
+		homes += 1
+		var way := Vector3(home["in"].x, 0.0, home["in"].y)
+		var door: Vector2 = (home["door"][0] + home["door"][1]) * 0.5
+		var step := Vector3(door.x, piece["transform"].origin.y, door.y)
+		player.global_position = step - way * 0.6 + Vector3.UP * 1.3
+		player.velocity = Vector3.ZERO
+		for tick in range(30):
+			await physics_frame
+		var stuck := await _walk(player, PackedVector3Array([step, step + way * 2.0]))
+		_check(stuck.is_empty(), "%s can be entered: %s" % [piece["asset"], stuck])
+		entered += int(stuck.is_empty())
+	print("Homes entered: %d of %d" % [entered, homes])
 
 
 func _test_map_edge(demo: Node, player: CharacterBody3D, result: Gen.AreaResult) -> void:

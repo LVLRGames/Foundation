@@ -98,6 +98,21 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		var post: Array = Kit.SOLID[asset]
 		if not is_free(Gen.box_corners_2d(frame.translated_local(post[0] * scale * Vector3(1.0, 0.0, 1.0)), post[1] * scale)):
 			return false
+	if type == "home":
+		# Room to step up to the door.
+		var door := (Kit.anchor(asset, "door_left") + Kit.anchor(asset, "door_right")) * 0.5
+		var step := Gen.box_corners_2d(frame.translated_local(Vector3(door.x, 0.0, door.z + 0.8) * scale), Vector3(1.8, 0.1, 1.6))
+		if not is_free(step, layer):
+			return false
+		# Levelling the floor also lowers the ground around it, where a neighbour's fence may stand.
+		var around := Gen.box_corners_2d(frame.translated_local(Vector3(0.0, 0.0, 0.8)), size + Vector3(0.0, 0.0, 1.6), ground.terrain.cell_size * 1.5 + 0.5)
+		for point in around:
+			if height(point) - low > 0.55 and not is_free(around):
+				return false
+		block(step)
+		# The floor of a home is the ground, so make that level.
+		load("res://addons/foundation/city/city_planner.gd").lower_ground(ground.terrain, ground.terrain_origin, Gen.box_corners_2d(frame.translated_local(Vector3(0.0, 0.0, 0.8)), size + Vector3(0.0, 0.0, 1.6)), low)
+		low = floorf(low / ground.terrain.height_step) * ground.terrain.height_step
 	frame.origin.y = low + lift
 	city.street.append({"asset": asset, "transform": frame, "scale": scale, "size": size, "id": StringName("out_%d_%s" % [city.street.size(), asset])})
 	block(outline)

@@ -39,6 +39,10 @@ const BAND := 3.2
 const FOYERS := {APARTMENTS: [4.2, 5.4], FLATS_OVER_SHOP: [3.6, 4.4], OFFICE: [5.4, 7.6], CLINIC: [5.6, 7.6]}
 ## Offices this deep get an anteroom.
 const SUITE := 6.4
+## A building of one tall room. Its rooms are those of a shop everywhere else.
+const CHURCH := &"church"
+## Narrowest part of a room.
+const NECK := 1.3
 const HATCH := 2.6
 const STAIR_WIDTH := 2.5
 const STAIR_LANDING := 1.45
@@ -88,6 +92,8 @@ class Cell:
 	var links: Array[int] = []
 	## Number of the flat it belongs to, 0 for none.
 	var unit := 0
+	## Made from ground that no room wanted; it may go back to that.
+	var spare := false
 	## Only this part of the outline may hold the door (stair landing).
 	var door_rect := Rect2()
 
@@ -198,6 +204,11 @@ static func generate(
 	var local_obstacles: Array[PackedVector2Array] = []
 	for obstacle in obstacles:
 		local_obstacles.append(to_local * obstacle)
+	if kind == CHURCH:
+		var hall := _open_plan(usable, SHOP)
+		hall.penalty = 0.0
+		hall.frame = frame
+		return hall
 	var best: Layout
 	# When no plan with stairs fits, try again with the ground floor alone.
 	for floors: int in ([floor_count, 1] if floor_count > 1 else [1]):
@@ -762,15 +773,43 @@ static func _finish_level(level: Level, draft: Draft, obstacles: Array[PackedVec
 				rest.type = &"void"
 				rest.shape = pieces[index]
 				leftovers.append(rest)
+		if cell.shape.size() > 4:
+			leftovers.append_array(_cut_strips(cell))
 		if cell.type in [&"stairs", &"elevator"] and _area(cell.shape) < cell.rect.get_area() - 0.05:
 			# A skewed outer wall cuts through the core.
 			level.penalty += BROKEN
 		elif not cell.type in CIRCULATION and _area(cell.shape) < 1.6:
 			cell.type = &"void"
 	level.cells.append_array(leftovers)
+	# The far end of a wing is a room too, when it is large enough and a door fits.
+	for cell in level.cells:
+		if cell.type == &"void" and cell.unit <= 0 and _area(cell.shape) > 7.0 and _area(cell.shape) / FoundationBlockRecord._bounds_for_boundary(cell.shape).size.length() > 1.5:
+			cell.type = {HOUSE: &"study", OFFICE: &"office", CLINIC: &"office", SHOP: &"stock", FLATS_OVER_SHOP: &"storage", APARTMENTS: &"storage"}.get(draft.kind, &"stock")
+			cell.spare = true
 	_add_doors(level)
 	_add_hatches(level)
 	_mark(level, draft, obstacles, windows)
+
+
+## Takes parts too narrow to walk through off a room beside a courtyard; returns them as unused cells.
+static func _cut_strips(cell: Cell) -> Array[Cell]:
+	var strips: Array[Cell] = []
+	var wide := PackedVector2Array()
+	for core in Geometry2D.offset_polygon(cell.shape, -NECK * 0.5, Geometry2D.JOIN_MITER):
+		for piece in Geometry2D.offset_polygon(core, NECK * 0.5, Geometry2D.JOIN_MITER):
+			for part in Geometry2D.intersect_polygons(piece, cell.shape):
+				if _area(part) > _area(wide):
+					wide = part
+	if wide.is_empty() or _area(cell.shape) - _area(wide) < 0.6:
+		return strips
+	for piece in Geometry2D.clip_polygons(cell.shape, wide):
+		if _area(piece) > 0.02:
+			var strip := Cell.new()
+			strip.type = &"void"
+			strip.shape = piece
+			strips.append(strip)
+	cell.shape = wide
+	return strips
 
 
 static func _add_doors(level: Level) -> void:
@@ -799,7 +838,7 @@ static func _add_doors(level: Level) -> void:
 						progress = true
 						break
 	for index in waiting:
-		level.penalty += 25.0 if not level.cells[index].type in [&"storage", &"ensuite"] else 1.5
+		level.penalty += 25.0 if not level.cells[index].spare and not level.cells[index].type in [&"storage", &"ensuite"] else 1.5
 		if level.cells[index].type == &"stairs" or level.cells[index].type == &"elevator":
 			level.penalty += BROKEN
 		level.cells[index].type = &"void"

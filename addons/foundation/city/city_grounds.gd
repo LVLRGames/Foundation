@@ -6,6 +6,7 @@ extends RefCounted
 ## district, such as a harbour or a farm.
 
 const District = preload("res://addons/foundation/city/city_district.gd")
+const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
@@ -52,7 +53,7 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	var parcels: Dictionary = {}
 	for parcel in result.world.get_parcels():
 		parcels[parcel.stable_id] = parcel
-	var buildings: Array = Gen._sorted(result.world.get_buildings())
+	var buildings: Array = Gen._sorted(result.world.get_buildings()).filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"church"))
 	var cars := 0.0
 	for building: FoundationBuildingRecord in buildings:
 		cars += building.gross_floor_area / {Region.COMMERCIAL: 130.0, Region.ADMINISTRATIVE: 110.0, Region.INDUSTRIAL: 260.0}.get(zone, 700.0)
@@ -82,6 +83,13 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	for index in mini(scenes.size(), roomy.size()):
 		take.call(roomy[index], SCENE, {"scene": scenes[index], "name": District.SCENES[scenes[index]]["name"]})
 		buildings.erase(roomy[index])
+	if zone == Region.RESIDENTIAL and District.level().has("camps"):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_camps")
+		for building: FoundationBuildingRecord in buildings.duplicate():
+			if building.floor_count < 3 and buildings.size() > 6 and not building.get_meta(&"plot").is_empty() and rng.randf() < District.level()["camps"]:
+				take.call(building, SCENE, {"scene": &"camp", "name": District.SCENES[&"camp"]["name"]})
+				buildings.erase(building)
 	if zone != Region.INDUSTRIAL and facts.get("plots", 0) < 4:
 		for index in range(buildings.size() - 1, -1, -1):
 			var front: Dictionary = buildings[index].get_meta(&"plot")
@@ -153,6 +161,8 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		site.block(road, 1)
 	for item in city.buildings:
 		site.block(Geometry2D.offset_polygon(item.building.footprint, 0.3, Geometry2D.JOIN_MITER)[0])
+		if item.building.has_meta(&"church"):
+			site.block(item.building.get_meta(&"church"))
 	for path in Streets.paths(city):
 		site.block(path)
 	var district := StringName(result.inputs.get("district", String(Region.RESIDENTIAL)))
@@ -252,6 +262,7 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 			for item: Array in scene["afloat"]:
 				_some(site, basin[0], StringName(item[0]), ceili(item[1] * size), item[2], facings, item[1] * 12, rng, AFLOAT)
 			site.block(basin[0])
+	var first: int = site.city.street.size()
 	for item: Array in scene["items"]:
 		var count := ceili(item[1] * size) if item[1] > 1 else 1
 		_some(site, inner[0], StringName(item[0]), count, item[2], facings, count * 14, rng)
@@ -259,6 +270,56 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 		if scene["edge"] == &"fence_mesh":
 			site.put(&"gatehouse", _at(front, wide * 0.5 - 5.2, 0.8), -front["in"], Vector3(0.9, 1.0, 1.0), 0.0)
 		_edge(site, plot["polygon"], scene["edge"], 0.4, rng, 1.0)
+
+
+	for piece: Dictionary in site.city.street.slice(first):
+		if Kit.type_of(piece["asset"]) == "home":
+			_furnish_home(site.city, piece, rng)
+
+
+## The outline and height of the space inside a home, and its doorway:
+## {"outline", "height", "door": [left, right], "in"} or empty for a model that is closed.
+static func home_inside(piece: Dictionary) -> Dictionary:
+	var asset: StringName = piece["asset"]
+	var anchors: Dictionary = Kit.PIECES[asset]["anchors"]
+	if not anchors.has("inner_0"):
+		return {}
+	var frame: Transform3D = piece["transform"]
+	var outline := PackedVector2Array()
+	while anchors.has("inner_%d" % outline.size()):
+		var corner := frame * Vector3(Kit.anchor(asset, "inner_%d" % outline.size()))
+		outline.append(Vector2(corner.x, corner.z))
+	var left := frame * Vector3(Kit.anchor(asset, "door_left"))
+	var right := frame * Vector3(Kit.anchor(asset, "door_right"))
+	return {"outline": outline, "height": Kit.anchor(asset, "inner_0").y, "door": [Vector2(left.x, left.z), Vector2(right.x, right.z)], "in": -Vector2(frame.basis.z.x, frame.basis.z.z).normalized()}
+
+
+## A fire in the middle and beds and stores along the wall, clear of the way in.
+static func _furnish_home(city: RefCounted, piece: Dictionary, rng: RandomNumberGenerator) -> void:
+	var home := home_inside(piece)
+	if home.is_empty():
+		return
+	var planner: GDScript = load("res://addons/foundation/city/city_planner.gd")
+	var outline: PackedVector2Array = home["outline"]
+	var base: float = piece["transform"].origin.y + 0.03
+	var style: String = Kit.FURNITURE.keys()[rng.randi_range(0, Kit.FURNITURE.size() - 1)]
+	var pick := rng.randi()
+	var way: Vector2 = home["in"]
+	var door: Array = home["door"]
+	var doors: Array[PackedVector2Array] = [planner._door_zone(door[0], door[1], way, 2.6, 0.0)]
+	var groups: Array[Dictionary] = []
+	var middle := FoundationBlockRecord._polygon_centroid(outline)
+	if absf(FoundationBlockRecord._signed_area(outline)) > 14.0:
+		var hearth: Dictionary = planner._make_group(Furniture.arrange([["fire_pit", "mid"]], style, pick, home["height"]), Transform3D(Basis.IDENTITY, Vector3(middle.x, base, middle.y) + Vector3(way.x, 0.0, way.y) * 0.5))
+		if planner._fits(hearth, outline, doors, groups, 0.5):
+			groups.append(hearth)
+	for name: StringName in [&"bedroll", &"bedroll", &"chest", &"drying", &"bedroll", &"craft"]:
+		planner._place_on_wall(Furniture.arrange(Furniture.WALL_GROUPS[name], style, pick, home["height"]), outline, base, doors, [] as Array[PackedVector2Array], groups, rng, 0.35, (door[0] + door[1]) * 0.5, 0.0)
+	for group in groups:
+		for each: Dictionary in group["pieces"]:
+			each["id"] = StringName("home_%d_%s" % [city.street.size(), each["asset"]])
+			each["indoor"] = true
+			city.street.append(each)
 
 
 ## Digs a shallow pool with banks to walk up, and fills it.

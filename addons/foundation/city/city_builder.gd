@@ -46,7 +46,7 @@ const DETAIL_RANGE := {
 	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
 	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
 	"parking_gear": 90.0, "utility_pole": 330.0, "shop_sign": 110.0, "storefront": 230.0, "entrance": 170.0, "door": 170.0,
-	"window": 100.0,
+	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0,
 }
 ## Farther away than this a window is also there as one flat picture. Less than the range of the real one,
 ## because the two are measured from the middles of different groups.
@@ -576,6 +576,9 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 				continue
 			var spot: Vector3 = point.call(rect.get_center().x, rect.position.y, 0.0)
 			context.place(StringName(look.windows[posmod(hash(Vector3i(spot * 10.0)), look.windows.size())]), Transform3D(facing, spot))
+			if building.has_meta(&"church"):
+				# Stained glass for the people inside as well.
+				context.place(StringName(look.windows[0]), Transform3D(facing.rotated(Vector3.UP, PI), point.call(rect.get_center().x, rect.position.y, Planner.WALL)))
 		if door.has_area():
 			openings.append(door)
 		if not item.enterable:
@@ -598,7 +601,22 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 	for index in range(0, indices.size(), 3):
 		_flat(covering, [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]] as Array[Vector2], top, Vector3.UP, Color.WHITE)
 	if look.roof != &"flat":
-		_pitched_roof(context, item, top, node)
+		for shape: Dictionary in Style.roof_shapes(look, building):
+			_pitched_roof(context, item, shape, top, node)
+	if building.has_meta(&"church"):
+		var steeple := StaticBody3D.new()
+		steeple.name = "Steeple"
+		node.add_child(steeple)
+		_add_solid(steeple, building.get_meta(&"church"), ground, base + 14.0)
+	if not look.stages.is_empty():
+		var tower := StaticBody3D.new()
+		tower.name = "Tower"
+		node.add_child(tower)
+		for stage: Dictionary in look.stages:
+			_add_solid(tower, stage["outline"], base + stage["from"], base + stage["to"])
+			# Seen from afar once the real walls of the tower are out of range.
+			_stage_walls(context.surface("far"), stage, base, 0.12, Color(Kit.PIECES[look.tower_wall]["color"]))
+			_flat_polygon(covering, stage["outline"], base + stage["to"], Vector3.UP, Color.WHITE)
 	if item.enterable:
 		var step := StaticBody3D.new()
 		step.name = "Ramp"
@@ -611,6 +629,18 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		context.place(part["asset"], part["transform"], part["scale"])
 	for box in look.boxes:
 		paint.box(box["frame"], box["size"], box["color"])
+
+
+## Plain walls of one part of a tower, `depth` behind its outline.
+static func _stage_walls(surface: Surface, stage: Dictionary, base: float, depth: float, color: Color) -> void:
+	var outline: PackedVector2Array = stage["outline"]
+	for index in outline.size():
+		var a := outline[index]
+		var b := outline[(index + 1) % outline.size()]
+		var out := -Planner._inward(outline, a, b)
+		a -= out * depth
+		b -= out * depth
+		surface.quad(Vector3(a.x, base + stage["from"], a.y), Vector3(b.x, base + stage["from"], b.y), Vector3(b.x, base + stage["to"], b.y), Vector3(a.x, base + stage["to"], a.y), Vector3(out.x, 0.0, out.y), color)
 
 
 ## Dark rooms or drawn curtains behind the windows of a wall.
@@ -655,9 +685,8 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 	return shut
 
 
-static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: float, parent: Node3D) -> void:
+static func _pitched_roof(context: Context, item: Planner.BuildingPlan, shape: Dictionary, top: float, parent: Node3D) -> void:
 	var look: Style.Look = item.look
-	var shape := Style.roof_shape(look, item.building.footprint)
 	var p: PackedVector2Array = shape["corners"]
 	var eaves := top - 0.05
 	var corners: Array[Vector3] = []
@@ -924,9 +953,33 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 					_add_piece(body, piece)
 
 
+## Walls with a way in, and a lid for whoever lands on the roof.
+static func _add_home(body: StaticBody3D, piece: Dictionary) -> bool:
+	var home := Grounds.home_inside(piece)
+	if home.is_empty():
+		return false
+	var outline: PackedVector2Array = home["outline"]
+	var base: float = piece["transform"].origin.y - 0.3
+	var high: float = home["height"] + 0.3
+	var passage := PackedVector2Array([home["door"][0] - home["in"] * 1.0, home["door"][1] - home["in"] * 1.0, home["door"][1] + home["in"] * 4.0, home["door"][0] + home["in"] * 4.0])
+	for index in outline.size():
+		for part in Geometry2D.clip_polyline_with_polygon(PackedVector2Array([outline[index], outline[(index + 1) % outline.size()]]), passage):
+			# Of an opening at the front, the wall at the back is none.
+			var middle := (part[0] + part[-1]) * 0.5
+			_add_box(body, Transform3D(Basis(Vector3.UP, -(part[-1] - part[0]).angle()), Vector3(middle.x, base + high * 0.5, middle.y)), Vector3(part[0].distance_to(part[-1]), high, 0.2))
+	var size: Vector3 = piece["size"]
+	# The walls of a tent end below head height, its roof does not.
+	var ceiling := maxf(home["height"], 2.4)
+	if size.y > ceiling + 0.1:
+		_add_box(body, (piece["transform"] as Transform3D).translated_local(Vector3.UP * (ceiling + size.y) * 0.5), Vector3(size.x * 0.6, size.y - ceiling, size.z * 0.6))
+	return true
+
+
 static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var asset: StringName = piece["asset"]
 	if Kit.FLAT.has(asset):
+		return
+	if Kit.type_of(asset) == "home" and _add_home(body, piece):
 		return
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)
@@ -1314,15 +1367,22 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 		var paint: Surface = surfaces["paint"]
 		var covering := Color(Kit.TONES[look.covering])
 		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
+		if item.building.has_meta(&"church"):
+			var steeple := {"outline": item.building.get_meta(&"church"), "from": 0.0, "to": 13.5}
+			_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
+			_flat_polygon(paint, steeple["outline"], base + 13.5, Vector3.UP, covering)
+		for stage: Dictionary in look.stages:
+			_stage_walls(surfaces["far"], stage, base, 0.0, Color(Kit.PIECES[look.tower_wall]["color"]))
+			_flat_polygon(paint, stage["outline"], base + stage["to"], Vector3.UP, covering)
 		if look.roof != &"flat":
-			var shape := Style.roof_shape(look, footprint)
-			var p: PackedVector2Array = shape["corners"]
-			var r0 := Vector3(shape["ridge"][0].x, top + shape["rise"], shape["ridge"][0].y)
-			var r1 := Vector3(shape["ridge"][1].x, top + shape["rise"], shape["ridge"][1].y)
-			var c := Array(p).map(func(point: Vector2) -> Vector3: return Vector3(point.x, top, point.y))
-			for face: Array in [[c[0], c[1], r1], [c[0], r1, r0], [c[2], c[3], r0], [c[2], r0, r1], [c[3], c[0], r0], [c[1], c[2], r1]]:
-				var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0]).normalized()
-				paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, covering)
+			for shape: Dictionary in Style.roof_shapes(look, item.building):
+				var p: PackedVector2Array = shape["corners"]
+				var r0 := Vector3(shape["ridge"][0].x, top + shape["rise"], shape["ridge"][0].y)
+				var r1 := Vector3(shape["ridge"][1].x, top + shape["rise"], shape["ridge"][1].y)
+				var c := Array(p).map(func(point: Vector2) -> Vector3: return Vector3(point.x, top, point.y))
+				for face: Array in [[c[0], c[1], r1], [c[0], r1, r0], [c[2], c[3], r0], [c[2], r0, r1], [c[3], c[0], r0], [c[1], c[2], r1]]:
+					var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0]).normalized()
+					paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, covering)
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			var outline: PackedVector2Array = plot["outline"]

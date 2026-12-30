@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 
 
 static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
@@ -44,6 +45,7 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
 	Gen._reserve_parcel_right_of_way(result)
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
+	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)
 	result.set_meta(&"plots", Grounds.choose_plots(result, streets, zone, density, facts))
 	FoundationFacadeGenerator.generate(result.world, _facades(zone))

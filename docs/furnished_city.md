@@ -8,6 +8,7 @@
 | `city_layout.gd` | Node-free floor plans: what a building is, and which rooms go where on each floor. |
 | `city_region.gd` | The whole city as a function of its seed: districts, density, ground height, streets and their names, and what closes the city in. |
 | `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
+| `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the closed floors of towers. |
 | `city_style.gd` | How a building looks: age, name, walls, roof, entrance, signs and rooftop. |
 | `city_grounds.gd` | Paving, gardens, yards, car parks, parking garages and parks. |
 | `city_streets.gd` | Street names, power lines, lamps, signals, signs, bus stops, parked cars and sidewalk furniture. |
@@ -96,16 +97,19 @@ One period is in use at a time, for the whole program. Call `await streamer.leav
 
 A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list of zones from the entrance to the far end, `most` limits how often one group repeats. `near` and `far` pull wall groups towards the door or away from it. `desk` faces the door, `hatch` stands at a serving window.
 
-To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: parts of towers and churches, inner doors, and the insides of gyms, schools, courts, churches, kitchens and shops are in the kit but have no place yet.
+To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: church doors, inner doors, and the insides of schools, courts and shops are in the kit but have no place yet.
 
 ## Update the kit
 
 Run `tools/pack_city.sh` in ArtBench Workshop. It writes `exports/city_pack/` in about two minutes: a `.res` and `.json` per period for `kit/`, and `pixel.gd`, `pixel.gdshader`, `sprite.gdshader` and `patterns.res` for `pixel/`. Copy them here and run `--import`. Repack every period after changing the list of patterns. Workshop's `tests/check_pack.gd` checks that every stored pixel is one of the 64 palette colours.
 
-In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (not placed yet). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside.
+In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (not placed yet). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside. `Grounds.home_inside` reads them: the builder makes walls with a doorway from them, and the ground below is levelled. `"camps"` in `District.LEVELS` is the share of low buildings that such homes replace.
 
 ## Limits
 
+- Only the lower floors of a tower can be entered; the stepped part above them is solid.
+- Courtyards are open at the back (U, E): a footprint cannot have a hole, so there is no O shape.
+- The seed decides the shapes, so a city differs from the one the same seed gave before they were added.
 - The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
 - All surface colours come from a palette of 64 (`Resurrect 64`). `Surface.row_for` and `ground.gdshader` pick the nearest one, so any colour may be asked for. Light and fog then shade it. Small flat pictures (vines, signs, hanging things) are the second surface of a mesh, drawn by `sprite.gdshader`.
 - `Assets.set_lights` sets how bright lit things are and the light under street lamps. The lamps are not real lights. In the demo, L goes through day, dusk and night.
@@ -138,7 +142,7 @@ The city ends in ground too steep to climb or a wall of trees, with an invisible
 
 ## Test
 
-Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, and climbs its parking garage.
+Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, climbs its parking garage and walks into every hut and tent.
 
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
 
