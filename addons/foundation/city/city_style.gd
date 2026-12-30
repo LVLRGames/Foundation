@@ -16,12 +16,13 @@ const OLD := &"old"
 const MID := &"mid"
 const NEW := &"new"
 const ERAS := [[OLD, 1940], [MID, 1980], [NEW, 9999]]
-## Light washes over the coloured wall textures, so neighbours of one style still differ.
-const TINTS: PackedStringArray = ["ffffff", "f6efe4", "e9eef2", "f3e6dc", "e6ebe0", "dcdcda"]
 const PURPOSE := {
 	Layout.HOUSE: "house", Layout.APARTMENTS: "apartments", Layout.FLATS_OVER_SHOP: "flats_over_shop", Layout.SHOP: "shop",
 	Layout.CAFE: "cafe", Layout.OFFICE: "office", Layout.CLINIC: "clinic", Layout.WAREHOUSE: "works",
 }
+## Share of the walls with something growing on them, or with cables in the far future.
+const GROWTH := {&"modern": 0.04, &"western": 0.08, &"primitive": 0.3, &"tribal": 0.25, &"wasteland": 0.65, &"future": 0.35, &"noir": 0.06, &"medieval": 0.3}
+const SHABBY: Array[StringName] = [&"slum", &"rundown", &"projects", &"innercity", &"historic", &"country"]
 ## Height of one kit storey, and the opening its doors and entrances fit.
 const KIT_STOREY := 3.2
 const KIT_DOOR := Vector2(1.5, 2.4)
@@ -47,6 +48,8 @@ const PERIOD_NAMES := {
 	&"tribal": {Layout.SHOP: ["Weavers", "Beads", "Potters", "Spices", "Carvers"], Layout.CAFE: ["Long Table", "Hearth Hall", "Drum House"], Layout.CLINIC: ["Healer's Hut"], Layout.OFFICE: ["Elders' House", "Speakers' House", "Story House"], Layout.WAREHOUSE: ["Boat Builders", "Dye House", "Grain Store"], Layout.FLATS_OVER_SHOP: ["Weavers", "Potters"]},
 	&"wasteland": {Layout.SHOP: ["Scrap & Parts", "Ammo", "Clean Water", "Tins", "Last Stop"], Layout.CAFE: ["The Rusty Tap", "Roach Bar", "Stew Pot"], Layout.CLINIC: ["Bone Saw", "Meds"], Layout.OFFICE: ["Ration Board", "Trade Council", "The Overseer"], Layout.WAREHOUSE: ["Smelter", "Fuel Dump", "Chop Shop", "Still House"], Layout.FLATS_OVER_SHOP: ["Traders", "Tinker", "Barter"]},
 	&"future": {Layout.SHOP: ["Nano Goods", "Mech & Mod", "Synth Wear", "Holo Hut", "Star Supply"], Layout.CAFE: ["Zero G", "Nebula Bar", "Protein Bar", "Orbit Lounge"], Layout.CLINIC: ["Med Pod", "Gene Clinic"], Layout.OFFICE: ["Helix Corp", "Titan Systems", "Vega Group", "Ion Works"], Layout.WAREHOUSE: ["Drone Works", "Reactor 7", "Cargo Hub", "Fab Plant"], Layout.FLATS_OVER_SHOP: ["Ramen 24", "Data Den", "Chrome Shop"]},
+	&"noir": {Layout.SHOP: ["Pawn Broker", "Cigars & News", "Rialto Hats", "Liquor", "Five & Dime", "Ace Tailors", "Camera Exchange"], Layout.CAFE: ["Blue Dahlia", "Joe's Diner", "The Back Room", "Club Onyx", "Nite Owl"], Layout.CLINIC: ["Dr. Lazlo", "City Morgue"], Layout.OFFICE: ["Private Eye", "Daily Star", "Hayes & Marlow", "Harbor Trust", "Insurance"], Layout.WAREHOUSE: ["Pier 9 Storage", "Cold Meats", "Bonded Goods", "Trucking Co", "Foundry"], Layout.FLATS_OVER_SHOP: ["Rooms To Let", "Barber", "All Night Drugs", "Laundry"]},
+	&"medieval": {Layout.SHOP: ["Cordwainer", "Candles", "Cloth Hall", "Fletcher", "Spice Merchant", "Cooper", "Bakehouse"], Layout.CAFE: ["The Red Lion", "The Boar's Head", "The Pilgrim", "The Three Crowns"], Layout.CLINIC: ["Barber Surgeon", "Herbalist"], Layout.OFFICE: ["Guild Hall", "Scriptorium", "Counting House", "Toll House"], Layout.WAREHOUSE: ["Smithy", "Tithe Barn", "Mill", "Tannery", "Mason's Yard"], Layout.FLATS_OVER_SHOP: ["Weaver", "Tailor", "Potter", "Butcher"]},
 }
 ## The largest civic building of a tile is the first of these, and so on down.
 const CIVIC: PackedStringArray = ["Town Hall", "Court House", "Public Library", "Police Station", "Post Office", "Records Office", "Tax Office", "Fire Department", "Planning Office", "Archive", "Museum", "Education Office"]
@@ -80,6 +83,8 @@ class Look:
 	var rise := 0.0
 	## Kit pieces of this look by type: "window", "door", "cornice" and so on.
 	var pieces: Dictionary = {}
+	## The same window with different things on it, to choose from.
+	var windows: Array = []
 	## Pieces fixed to the building, in the same form as furniture.
 	var parts: Array[Dictionary] = []
 	## Plain painted boxes: {"frame", "size", "color"}
@@ -162,11 +167,11 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.inside = style["inside"]
 		look.rooms = level.get("rooms", {}).duplicate()
 		var chosen: Dictionary = style["looks"][look.letter]
-		look.wall = chosen["wall"]
+		look.wall = chosen["walls"][rng.randi_range(0, chosen["walls"].size() - 1)]
 		look.cladding = chosen["cladding"]
-		look.covering = style["roof"]
+		look.covering = chosen["roof"]
+		look.windows = chosen["windows"]
 		look.pieces = chosen["pieces"]
-		look.wall_color = Color(TINTS[rng.randi_range(0, TINTS.size() - 1)])
 		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
 		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
 		var home: bool = item.kind == Layout.HOUSE or (item.kind == Layout.APARTMENTS and look.zone == Region.RESIDENTIAL and item.building.floor_count < 3)
@@ -214,6 +219,7 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		else:
 			_dress_side(item, look, wall, storey, rng)
 		_trim(item, look, wall, storey)
+		_overgrow(item, look, wall, rng)
 	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and (look.era == OLD or look.district in [&"innercity", &"rundown", &"projects"]):
 		_add_fire_escape(item, look, walls, storey)
 	_dress_roof(item, look, base + item.building.height, rng)
@@ -247,6 +253,31 @@ static func _box(look: Look, wall: Dictionary, distance: float, height: float, s
 	var out: Vector2 = wall["out"]
 	var at: Vector2 = wall["a"] + wall["along"] * distance + out * size.z * 0.5
 	look.boxes.append({"frame": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x, wall["base"] + height + size.y * 0.5, at.y)), "size": size, "color": color})
+
+
+## Vines, moss and cables, the older and poorer the more.
+static func _overgrow(item: RefCounted, look: Look, wall: Dictionary, rng: RandomNumberGenerator) -> void:
+	var type := &"cable_tangle" if Kit.period == &"future" else &"wall_growth"
+	var share: float = GROWTH.get(Kit.period, 0.0)
+	if look.district in SHABBY:
+		share += 0.25
+	var options: Array = Kit.GROUPS.get(type, [])
+	if options.is_empty() or wall["length"] < 3.5:
+		return
+	for slot in clampi(int(wall["length"] / 5.0), 1, 4):
+		if rng.randf() > share:
+			continue
+		var asset: StringName = options[rng.randi_range(0, options.size() - 1)]
+		var size: Vector3 = Vector3.ONE * minf(1.0, (item.building.height - 0.1) / Kit.SIZES[asset].y)
+		size.x *= rng.randf_range(0.6, 1.0)
+		var half: float = Kit.SIZES[asset].x * size.x * 0.5
+		var spot := rng.randf_range(half + 0.1, maxf(half + 0.1, wall["length"] - half - 0.1))
+		# In the wasteland nobody keeps the windows free.
+		var hidden: bool = _blocked(wall, spot, half, 0.0, Kit.SIZES[asset].y) if share < 0.6 else false
+		var door: Rect2 = wall["door"]
+		var front: bool = door.has_area() and door.position.x < spot + half + 0.3 and door.end.x > spot - half - 0.3
+		if not hidden and not front and not _taken(look, wall, spot, half) and not wall.get("fronts", []).any(func(shop: Vector2) -> bool: return shop.x < spot + half and shop.y > spot - half):
+			_hang(look, asset, wall, spot, 0.0, size)
 
 
 ## Repeats a one-metre piece along a wall, stretched slightly to fill it exactly.
@@ -586,6 +617,7 @@ const SLOGANS := {
 	&"western": ["FEED AND SEED", "BATHS 5 CENTS", "HATS AND BOOTS", "STAGE AT NOON"],
 	&"wasteland": ["CLEAN WATER", "WE BUY SCRAP", "NO RAIDERS", "FUEL AHEAD", "SAFE BEDS"],
 	&"future": ["FLY TODAY", "NEW BODIES", "ORBIT HOMES", "DREAM MORE", "MARS IS OPEN"],
+	&"noir": ["SMOKE LUCKY", "FIGHT TONIGHT", "WAR BONDS", "NO VACANCY", "HOTEL ROYAL"],
 }
 
 

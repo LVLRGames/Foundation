@@ -22,6 +22,17 @@ const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
+## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of gyms,
+## schools, courts, churches, kitchens and shops. Take a type out once the city places it.
+const WAITING: Array[String] = [
+	"altar", "bakery_case", "bench_press", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "buttress", "cable_machine",
+	"canteen_table", "cauldron", "cell_bars", "chest_freezer", "church_door", "church_tower", "church_window", "claw_machine", "dish_sink",
+	"double_door", "dumbbell_rack", "evidence_board", "exercise_bike", "font", "fryer", "gear_rack", "gumball", "gym_mat", "hatch", "interior_door",
+	"judge_bench", "jury_box", "leg_press", "library_shelf", "neon_wall", "order_counter", "organ", "pew", "pizza_oven", "potion_shelf", "prep_table",
+	"produce_stand", "public_benches", "pulpit", "punching_bag", "pupil_desk", "range_hood", "rowing_machine", "squat_rack", "tall_freezer", "tapestry",
+	"teacher_desk", "throne", "till_belt", "tower_ledge", "tower_lobby", "tower_top", "tower_wall", "treadmill", "wine_rack", "witness_stand",
+]
+
 var _failures := PackedStringArray()
 var _part := 1
 var _parts := 1
@@ -123,6 +134,7 @@ func _test_catalog() -> void:
 	for file in ["style", "streets", "grounds", "district", "border", "builder"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
+	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
 	for period: StringName in Kit.PERIODS:
 		Kit.use(period)
 		for use: Dictionary in Kit.PURPOSES.values():
@@ -133,7 +145,9 @@ func _test_catalog() -> void:
 			var type := Kit.type_of(asset)
 			if not words.has(type) and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
 				idle[type] = true
-		_check(idle.is_empty(), "%s: all %d models are of a type the city places %s" % [period, Kit.PIECES.size(), idle.keys()])
+		for type in WAITING:
+			idle.erase(type)
+		_check(idle.is_empty(), "%s: all %d models are of a type the city places or that waits for its place %s" % [period, Kit.PIECES.size(), idle.keys()])
 		var bare := PackedStringArray()
 		var themes: Dictionary = {}
 		for theme: StringName in Furniture.THEMES.keys().slice(0, Furniture.THEMES.keys().find(&"casino")) + District.VENUES.reduce(func(all: Array, venue: Array) -> Array: return all + venue[3].values(), []):

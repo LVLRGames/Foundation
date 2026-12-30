@@ -4,7 +4,7 @@ extends RefCounted
 ## Contract: 1 unit = 1 m, Y up, +Z front, origin at the bottom centre; pieces for walls have it on the
 ## wall face instead. Sizes are part of the plan data, so planning never loads a mesh and collision
 ## matches even when art is missing.
-## A city is made of the pieces of one period, chosen with use(). pack_kit.gd writes the files.
+## A city is made of the pieces of one period, chosen with use(). ArtBench/workshop/tools/pack_city.sh writes the files.
 
 const FOLDER := "res://addons/foundation/city/kit/"
 ## Older single pieces that no kit has a counterpart for.
@@ -16,20 +16,20 @@ const SINGLE := {
 	&"yard_reel": Vector3(1.0938, 1.0663, 0.6662),
 }
 const MODERN := &"modern"
-const PERIODS: Array[StringName] = [MODERN, &"western", &"primitive", &"tribal", &"wasteland", &"future"]
+const PERIODS: Array[StringName] = [MODERN, &"western", &"primitive", &"tribal", &"wasteland", &"future", &"noir", &"medieval"]
 
 ## Types to walk over or through.
-const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays", "rug", "crops"]
+const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays", "rug", "crops", "garden_deck"]
 ## Types that meet the ground in one post or trunk, with its thickness. They are placed and collide by it.
 const POSTS := {
 	"tree": 0.4, "street_tree": 0.5, "utility_pole": 0.35, "traffic_light": 0.25, "road_sign": 0.12, "flagpole": 0.2, "house_mailbox": 0.25,
-	"street_lamp": 0.2,
+	"street_lamp": 0.2, "banner_pole": 0.3,
 }
 ## Roofs on posts, to walk under.
-const SHELTERS: PackedStringArray = ["pergola", "camo_net"]
+const SHELTERS: PackedStringArray = ["pergola", "camo_net", "station_canopy", "hospital_canopy", "cemetery_gate", "plank_bridge"]
 ## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
 const SWAPS := {
-	"car": ["hover_car", "wagon"], "container": ["barrels"], "dumpster": ["barrels"], "pallets": ["barrels"], "storage_tank": ["water_catcher"],
+	"car": ["classic_vehicle", "hover_car", "wagon"], "container": ["barrels"], "dumpster": ["barrels"], "pallets": ["barrels"], "storage_tank": ["water_catcher"],
 	"shed": ["outhouse"], "fountain": ["well"], "monument": ["megalith", "totem"], "flagpole": ["totem"], "street_lamp": ["totem"],
 	"hedge": ["topiary"], "garden_wall": ["fence"], "guard_booth": ["outhouse"], "bike_rack": ["hitching_rail"], "bus_shelter": ["hitching_rail"],
 	"litter_bin": ["barrels"], "fire_hydrant": ["trough"], "play_equipment": ["megalith"], "guard_rail": ["fence"], "tunnel": ["gatehouse"],
@@ -37,10 +37,12 @@ const SWAPS := {
 	"gun_emplacement": ["sandbags"], "razor_wire": ["obstacle"], "swimming_pool": ["water_catcher"], "basketball_hoop": ["log_pile"],
 	"shopping_trolleys": ["wagon"], "wagon": ["hover_car"], "washing_line": ["fishing_gear"], "crops": ["planter"], "hay": ["barrels"],
 	"windmill": ["energy_tower"], "farm_machine": ["wagon"], "classic_vehicle": ["hover_car", "wagon"], "barbecue": ["fire_pit"],
+	"service_vehicle": ["classic_vehicle", "wagon"], "clock_tower": ["totem"], "noir_stand": ["market_stall"], "noodle_stall": ["market_stall"], "siege": ["wagon"],
 }
 
 static var period := &""
 static var _catalog: Dictionary
+static var _indoor: Dictionary
 ## Per piece of the period: {"type", "min", "max", "anchors", "color"}. Wall pieces hang from their origin.
 static var PIECES: Dictionary
 ## Outline of every piece, indoors and out.
@@ -77,6 +79,9 @@ static func use(name: StringName) -> Dictionary:
 	for id: String in _catalog["pieces"]:
 		PIECES[StringName(id)] = _catalog["pieces"][id]
 		TYPES[_catalog["pieces"][id]["type"]] = true
+	_indoor = {}
+	for style: String in FURNITURE:
+		_indoor.merge(FURNITURE[style])
 	SIZES = _sizes()
 	GROUPS = _groups()
 	FLAT = _flat()
@@ -84,6 +89,8 @@ static func use(name: StringName) -> Dictionary:
 	return TONES
 
 
+## Materials for meshes with flat pictures on them: outdoors, furniture, pictures.
+var skins: Array[Material] = []
 var _meshes: Dictionary = {}
 var _library: MeshLibrary
 
@@ -96,7 +103,12 @@ func mesh(asset: StringName) -> Mesh:
 	if _library == null and PIECES.has(asset) and ResourceLoader.exists(library):
 		_library = load(library)
 		for id in _library.get_item_list():
-			_meshes[StringName(_library.get_item_name(id))] = _library.get_item_mesh(id)
+			var name := StringName(_library.get_item_name(id))
+			var piece := _library.get_item_mesh(id)
+			if piece.get_surface_count() > 1 and not skins.is_empty():
+				piece.surface_set_material(0, skins[1 if _indoor.has(type_of(name)) else 0])
+				piece.surface_set_material(1, skins[2])
+			_meshes[name] = piece
 		if _meshes.has(asset):
 			return _meshes[asset]
 	var found: Mesh
@@ -177,13 +189,9 @@ static func _sizes() -> Dictionary:
 
 
 static func _groups() -> Dictionary:
-	var indoor := {}
-	for style: String in FURNITURE:
-		for type: String in FURNITURE[style]:
-			indoor[type] = true
 	var out := {}
 	for id: StringName in PIECES:
-		if indoor.has(PIECES[id]["type"]) or String(id).contains("@"):
+		if _indoor.has(PIECES[id]["type"]) or String(id).contains("@"):
 			continue
 		var parts := String(id).split("_")
 		for count in range(1, parts.size() + 1):
@@ -195,7 +203,7 @@ static func _flat() -> Dictionary:
 	var out := {}
 	for id: StringName in PIECES:
 		var type: String = PIECES[id]["type"]
-		if type in FLAT_TYPES or String(id).begins_with("shrub_loose") or String(id).begins_with("shrub_flowering") or (type == "landing_pad" and SIZES[id].y < 0.5):
+		if type in FLAT_TYPES or String(id).begins_with("shrub_loose") or String(id).begins_with("shrub_flowering") or (type in ["landing_pad", "grave", "overgrowth"] and SIZES[id].y < 0.5):
 			out[id] = true
 	return out
 

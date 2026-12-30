@@ -17,10 +17,9 @@
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
-| `city_district.gd` | The 21 districts, their open places (market, harbour, farm, base...), the venues in them and the 6 periods. |
+| `city_district.gd` | The 21 districts, their open places (market, harbour, farm, base...), the venues in them and the 8 periods. |
 | `city_furniture.gd` | Groups of furniture and which groups stand in which room. |
-| `kit/` | One pack per period: `modern.res` (5510 models, 41 MB), `western`, `primitive`, `tribal`, `wasteland` and `future` (548 to 944 models, 7 to 9 MB each), each with a `.json` of sizes, attachment points and styles. Five single glTF models. |
-| `pack_kit.gd` | Builds the packs from ArtBench exports. |
+| `kit/` | One pack per period: `modern.res` (15302 names for 8665 models, 47 MB), `western`, `primitive`, `tribal`, `wasteland`, `future`, `noir` and `medieval` (1322 to 1811 models, 8 to 11 MB each), each with a `.json` of sizes, attachment points and styles. Five single glTF models. |
 
 ## Use it from code
 
@@ -80,26 +79,30 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 
 ```gdscript
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
-Kit.use(&"western")     # before planning or building anything; also modern, primitive, tribal, wasteland, future
+Kit.use(&"western")     # before planning or building anything; also modern, primitive, tribal, wasteland, future, noir, medieval
 ```
 
 One period is in use at a time, for the whole program. Call `await streamer.leave()` and free the old city before changing it, because its worker threads read the same tables. In the demo set `period`, or press P.
 
 - **Modern** mixes three ages in every district: before 1940, 1940 to 1979 and since 1980, each with its own facades, street furniture and furniture inside.
-- Every other period has one look per district. The Old West, Stone Age and Tribal cities have dirt roads and no motor traffic; wagons stand at the kerb.
+- Every other period has four to seven looks per district. The Old West, Stone Age, Tribal and Medieval cities have dirt roads and no motor traffic; wagons stand at the kerb.
 - A tile is one of 21 districts. All of them occur in a city of radius 3.
 - What a period does not have is replaced (`Kit.SWAPS`), or left out.
 - Furniture is chosen by type and by the style of the building; `city_furniture.gd` never names a model.
 
-To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places.
+To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: parts of towers and churches, inner doors, and the insides of gyms, schools, courts, churches, kitchens and shops are in the kit but have no place yet.
 
 ## Update the kit
 
-Export it from ArtBench Workshop, then pack it. The usage is at the top of `pack_kit.gd`. Run the Workshop's `tools/export_pixel.gd` first; it writes `pixel_kit`, whose `pixel.gd`, `pixel.gdshader` and `patterns.res` belong in `addons/foundation/city/pixel/`. Repack every period after changing the list of patterns. Packing turns each texture into a pattern and a palette row and cuts the panes out of the windows, so rooms show behind them. The sample buildings of the kit are examples and are not packed.
+Run `tools/pack_city.sh` in ArtBench Workshop. It writes `exports/city_pack/` in about two minutes: a `.res` and `.json` per period for `kit/`, and `pixel.gd`, `pixel.gdshader`, `sprite.gdshader` and `patterns.res` for `pixel/`. Copy them here and run `--import`. Repack every period after changing the list of patterns. Workshop's `tests/check_pack.gd` checks that every stored pixel is one of the 64 palette colours.
+
+In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (not placed yet). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside.
 
 ## Limits
 
 - The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
+- All surface colours come from a palette of 64 (`Resurrect 64`). `Surface.row_for` and `ground.gdshader` pick the nearest one, so any colour may be asked for. Light and fog then shade it. Small flat pictures (vines, signs, hanging things) are the second surface of a mesh, drawn by `sprite.gdshader`.
+- `Assets.set_lights` sets how bright lit things are and the light under street lamps. The lamps are not real lights. In the demo, L goes through day, dusk and night.
 - From about 60 m a window is a flat picture of two triangles (`_add_panes`); the real one stops at 100 m.
 - Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
 - Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.

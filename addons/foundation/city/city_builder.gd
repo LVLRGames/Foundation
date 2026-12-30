@@ -52,7 +52,7 @@ const DETAIL_RANGE := {
 ## because the two are measured from the middles of different groups.
 const FAR_WINDOW := 60.0
 ## Trim too shallow for its shadow to be missed.
-const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed"]
+const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle"]
 
 
 ## Triangle buffers for one pattern and palette row of the shared material.
@@ -68,8 +68,29 @@ class Surface:
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 
+	## Which of the 64 colours is nearest to a colour, and the middle tone of every palette row.
+	static var _nearest := PackedByteArray()
+	static var _middle := PackedColorArray()
+
 	func _init(p_look: Vector2) -> void:
 		look = p_look
+
+	static func use_palette(nearest: Image, palette: Image) -> void:
+		var middle := PackedColorArray()
+		for row in palette.get_height():
+			middle.append(palette.get_pixel(2, row))
+		_middle = middle
+		_nearest = nearest.get_data()
+
+	static func row_for(row: int, tone: Color) -> int:
+		if tone == Color.WHITE:
+			return row
+		var want := (_middle[row] * tone).clamp()
+		return Pixel.LAYERS.size() + Pixel.FIXED.size() + _nearest[roundi(want.g * 31.0) * 1024 + roundi(want.b * 31.0) * 32 + roundi(want.r * 31.0)]
+
+	## The colour of the palette nearest to a colour.
+	static func snap(tone: Color) -> Color:
+		return _middle[row_for(Pixel.LAYERS.size(), tone)]
 
 	func triangle(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, color: Color) -> void:
 		if (b - a).cross(c - a).dot(normal) > 0.0:
@@ -126,7 +147,6 @@ class Surface:
 		arrays.resize(Mesh.ARRAY_MAX)
 		var points := PackedVector3Array()
 		var sides := PackedVector3Array()
-		var tones := PackedColorArray()
 		var spots := PackedVector2Array()
 		var looks := PackedVector2Array()
 		var edges := PackedFloat32Array()
@@ -135,11 +155,21 @@ class Surface:
 			var count := surface.vertices.size()
 			points.append_array(surface.vertices)
 			sides.append_array(surface.normals)
-			tones.append_array(surface.colors if surface.tint == Color.WHITE else PackedColorArray(Array(surface.colors).map(func(tone: Color) -> Color: return tone * surface.tint)))
 			spots.append_array(surface.uvs)
 			var same := PackedVector2Array()
 			same.resize(count)
 			same.fill(surface.look)
+			# A coloured surface takes the palette row that comes nearest to its colour.
+			var last := Color.WHITE
+			var look := surface.look
+			for index in count:
+				var tone := surface.colors[index]
+				if tone != last:
+					last = tone
+					look = Vector2(surface.look.x, row_for(int(surface.look.y), tone * surface.tint))
+				elif index == 0 and surface.tint != Color.WHITE:
+					look = Vector2(surface.look.x, row_for(int(surface.look.y), tone * surface.tint))
+				same[index] = look
 			looks.append_array(same)
 			if edged:
 				edges.append_array(surface.rims)
@@ -148,7 +178,6 @@ class Surface:
 			return
 		arrays[Mesh.ARRAY_VERTEX] = points
 		arrays[Mesh.ARRAY_NORMAL] = sides
-		arrays[Mesh.ARRAY_COLOR] = tones
 		arrays[Mesh.ARRAY_TEX_UV] = spots
 		arrays[Mesh.ARRAY_TEX_UV2] = looks
 		if edged:
@@ -169,19 +198,28 @@ class Assets:
 	var outdoors: ShaderMaterial
 	var furniture: ShaderMaterial
 	var rooms: ShaderMaterial
+	## Flat pictures on the pieces, the second surface of their meshes.
+	var sprites: ShaderMaterial
+	## The light under a street lamp.
+	var pool := ShaderMaterial.new()
+	var pool_mesh := PlaneMesh.new()
 	var door := StandardMaterial3D.new()
 	var wire := StandardMaterial3D.new()
 	var terrain := ShaderMaterial.new()
 	var road := ShaderMaterial.new()
 
 	func _init() -> void:
-		door.albedo_color = STEEL.darkened(0.2)
 		door.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		wire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		wire.albedo_color = Color(0.09, 0.09, 0.1)
 		var box := load("res://addons/foundation/city/pixel/patterns.res") as Resource
 		var patterns := Texture2DArray.new()
 		patterns.create_from_images(Array(box.get_meta(&"images"), TYPE_OBJECT, &"Image", null))
+		Surface.use_palette(box.get_meta(&"nearest"), box.get_meta(&"palette"))
+		door.albedo_color = Surface.snap(STEEL.darkened(0.2))
+		wire.albedo_color = Surface.snap(Color(0.09, 0.09, 0.1))
+		var pictures := Texture2DArray.new()
+		pictures.create_from_images(Array(box.get_meta(&"sprites"), TYPE_OBJECT, &"Image", null))
+		sprites = Pixel.sprite_material(pictures, load("res://addons/foundation/city/pixel/sprite.gdshader"), box.get_meta(&"first_lit"))
 		var shader := load("res://addons/foundation/city/pixel/pixel.gdshader") as Shader
 		outdoors = Pixel.material(patterns, box.get_meta(&"palette"), shader)
 		furniture = outdoors.duplicate()
@@ -192,6 +230,15 @@ class Assets:
 		for ground: ShaderMaterial in [terrain, road]:
 			ground.shader = load("res://addons/foundation/city/pixel/ground.gdshader")
 			ground.set_shader_parameter(&"patterns", patterns)
+			ground.set_shader_parameter(&"palette", ImageTexture.create_from_image(box.get_meta(&"palette")))
+			ground.set_shader_parameter(&"nearest", ImageTexture.create_from_image(box.get_meta(&"nearest")))
+			ground.set_shader_parameter(&"first_row", float(Pixel.LAYERS.size() + Pixel.FIXED.size()))
+		terrain.set_shader_parameter(&"grass", float(Pixel.LAYERS.find("turf")))
+		terrain.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("gravel")))
+		kit.skins = [outdoors, furniture, sprites]
+		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
+		pool_mesh.size = Vector2(9.0, 9.0)
+		pool_mesh.material = pool
 		road.set_shader_parameter(&"one_pattern", true)
 		road.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("asphalt")))
 		for name: String in Kit.TONES:
@@ -209,6 +256,13 @@ class Assets:
 
 	func warm() -> void:
 		kit.warm()
+		pool_mesh.get_mesh_arrays()   # built here, not by a worker thread
+
+	## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
+	func set_lights(shine: float, pools: float) -> void:
+		for material: ShaderMaterial in [outdoors, furniture, rooms, sprites]:
+			material.set_shader_parameter(&"shine", shine)
+		pool.set_shader_parameter(&"strength", pools)
 
 	func piece_material(_asset: StringName, outside: bool) -> Material:
 		return outdoors if outside else furniture
@@ -520,7 +574,8 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		for rect in openings:
 			if door.has_area() and rect.position.y < building.floor_height * 0.9 and look.fronts.any(func(front: Vector2) -> bool: return front.x < rect.end.x and front.y > rect.position.x):
 				continue
-			context.place(StringName(look.pieces["window"]), Transform3D(facing, point.call(rect.get_center().x, rect.position.y, 0.0)))
+			var spot: Vector3 = point.call(rect.get_center().x, rect.position.y, 0.0)
+			context.place(StringName(look.windows[posmod(hash(Vector3i(spot * 10.0)), look.windows.size())]), Transform3D(facing, spot))
 		if door.has_area():
 			openings.append(door)
 		if not item.enterable:
@@ -586,7 +641,8 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 			var leaf := MeshInstance3D.new()
 			leaf.name = "Leaf"
 			leaf.mesh = assets.kit.mesh(StringName(item.look.pieces["door"]))
-			leaf.material_override = assets.outdoors
+			if leaf.mesh.get_surface_count() == 1:
+				leaf.material_override = assets.outdoors
 			leaf.transform = Transform3D(facing.scaled_local(Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0)), point.call(door.get_center().x, 0.0, 0.0))
 			shut.add_child(leaf)
 		_curtains(surface, wall, point)
@@ -1009,11 +1065,16 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 	kit.name = "Kit"
 	root.add_child(kit)
 	var panes: Dictionary = {}
+	var pools: Array[Transform3D] = []
 	for key: Array in context.instances:
 		var asset: StringName = key[1]
 		var transforms: Array = context.instances[key]
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] == "window":
 			_add_panes(panes.get_or_add(key[0], [context.assets.surface("pane"), context.assets.surface("pane_lit")]), Kit.PIECES[asset], transforms)
+		if outdoors and Kit.type_of(asset) == "street_lamp":
+			var box: Array = [Kit.PIECES[asset]["min"], Kit.PIECES[asset]["max"]]
+			for transform: Transform3D in transforms:
+				pools.append(transform * Transform3D(Basis.IDENTITY, Vector3((box[0][0] + box[1][0]) * 0.5, 0.16, (box[0][2] + box[1][2]) * 0.5)))
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.mesh = context.assets.kit.mesh(asset)
@@ -1023,7 +1084,9 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		var instance := MultiMeshInstance3D.new()
 		instance.name = "%s_%d_%d" % [asset, key[0].x, key[0].y]
 		instance.multimesh = multimesh
-		instance.material_override = context.assets.piece_material(asset, outdoors)
+		# Meshes with flat pictures bring a material for each of their surfaces.
+		if multimesh.mesh.get_surface_count() == 1:
+			instance.material_override = context.assets.piece_material(asset, outdoors)
 		if not outdoors:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			instance.visibility_range_end = INDOOR_RANGE
@@ -1031,6 +1094,19 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			instance.visibility_range_end = Context._range(asset)
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] in NO_SHADOW:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		kit.add_child(instance)
+	if not pools.is_empty():
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = context.assets.pool_mesh
+		multimesh.instance_count = pools.size()
+		for index in pools.size():
+			multimesh.set_instance_transform(index, pools[index])
+		var instance := MultiMeshInstance3D.new()
+		instance.name = "LampLight"
+		instance.multimesh = multimesh
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.visibility_range_end = 160.0
 		kit.add_child(instance)
 	for cell: Vector2i in panes:
 		var mesh := ArrayMesh.new()
@@ -1089,7 +1165,7 @@ static func _build_labels(root: Node3D, plan: Planner.CityPlan) -> void:
 		label.text = entry["text"]
 		pixel_text(label, entry["height"], ThemeDB.fallback_font.get_string_size(entry["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x * entry["height"] / 34.0)
 		label.outline_size = 0
-		label.modulate = entry["color"]
+		label.modulate = Surface.snap(entry["color"])
 		label.double_sided = false
 		label.shaded = true
 		label.transform = entry["transform"]
@@ -1213,7 +1289,7 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 	label.text = "PARKING"
 	pixel_text(label, 0.5, 4.0)
 	label.double_sided = false
-	label.modulate = Color("2f5f9e")
+	label.modulate = Surface.snap(Color("2f5f9e"))
 	label.outline_size = 0
 	var out := -frame.basis.z
 	label.transform = Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), frame * Vector3(deck.x * 0.5, storey + 0.22, -0.44))
