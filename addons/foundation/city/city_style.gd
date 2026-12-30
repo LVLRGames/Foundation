@@ -10,12 +10,14 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 
 ## Eras of the kit, and the first year after each.
 const OLD := &"old"
 const MID := &"mid"
 const NEW := &"new"
 const ERAS := [[OLD, 1940], [MID, 1980], [NEW, 9999]]
+const CHURCH_NAMES := ["St Mary", "St Peter", "Holy Trinity", "All Saints", "Grace Chapel", "St Brigid", "Good Shepherd"]
 const PURPOSE := {
 	Layout.HOUSE: "house", Layout.APARTMENTS: "apartments", Layout.FLATS_OVER_SHOP: "flats_over_shop", Layout.SHOP: "shop",
 	Layout.CAFE: "cafe", Layout.OFFICE: "office", Layout.CLINIC: "clinic", Layout.WAREHOUSE: "works",
@@ -81,6 +83,9 @@ class Look:
 	## &"flat", &"gable" or &"hip"
 	var roof := &"flat"
 	var rise := 0.0
+	## Closed floors of a tower above the building, see Shapes.tower().
+	var stages: Array[Dictionary] = []
+	var tower_wall := &""
 	## Kit pieces of this look by type: "window", "door", "cornice" and so on.
 	var pieces: Dictionary = {}
 	## The same window with different things on it, to choose from.
@@ -137,6 +142,8 @@ static func kind_for(district: StringName, building: FoundationBuildingRecord, r
 
 
 static func purpose(item: RefCounted) -> String:
+	if item.building.has_meta(&"church"):
+		return "church"
 	if item.kind == Layout.OFFICE and item.look.zone == Region.ADMINISTRATIVE:
 		return "civic"
 	return PURPOSE.get(item.kind, "house")
@@ -175,9 +182,20 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
 		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
 		var home: bool = item.kind == Layout.HOUSE or (item.kind == Layout.APARTMENTS and look.zone == Region.RESIDENTIAL and item.building.floor_count < 3)
-		if home and item.building.footprint.size() == 4 and style["pitched"]:
+		if home and (item.building.footprint.size() == 4 or item.building.has_meta(&"wings")) and style["pitched"]:
 			look.roof = &"hip" if look.era == MID and rng.randf() < 0.5 else &"gable"
 			look.rise = {OLD: rng.randf_range(0.8, 1.0), MID: rng.randf_range(0.45, 0.7), NEW: rng.randf_range(0.6, 0.8)}[look.era]
+		if look.zone == Region.COMMERCIAL and region != null and look.roof == &"flat" and Kit.GROUPS.has(&"tower_wall"):
+			look.stages = Shapes.tower(item.building, region.density(tile), look.era == OLD, _rng(result, item, "tower"))
+			look.tower_wall = Kit.one_of(&"tower_wall", rng.randi(), look.era)
+		if item.building.has_meta(&"church"):
+			look.roof = &"gable"
+			look.rise = 1.0
+			look.stages.clear()
+			look.windows = [Kit.one_of(&"church_window_lancet", 0, look.era)]
+			look.rooms[&"shop"] = &"nave"
+			look.title = CHURCH_NAMES[rng.randi_range(0, CHURCH_NAMES.size() - 1)]
+			continue
 		var venue := _venue(look, item.kind, rng)
 		if not venue.is_empty():
 			for room: StringName in venue[3]:
@@ -212,6 +230,9 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 	var rng := _rng(result, item, "dress")
 	var base: float = item.floor.elevation if item.floor != null else item.building.base_elevation
 	var storey: float = item.building.floor_height
+	if item.building.has_meta(&"church"):
+		_dress_church(item, look, walls, base)
+		return
 	for wall in walls:
 		wall["base"] = base
 		if wall["door"].has_area():
@@ -222,7 +243,56 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		_overgrow(item, look, wall, rng)
 	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and (look.era == OLD or look.district in [&"innercity", &"rundown", &"projects"]):
 		_add_fire_escape(item, look, walls, storey)
+	_dress_tower(look, base)
 	_dress_roof(item, look, base + item.building.height, rng)
+
+
+## A steeple beside the door, and buttresses between the windows along the sides.
+static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
+	var steeple: PackedVector2Array = item.building.get_meta(&"church")
+	var middle := FoundationBlockRecord._polygon_centroid(steeple)
+	var near := Geometry2D.offset_polygon(steeple, 1.0)[0]
+	for wall in walls:
+		wall["base"] = base
+		_trim(item, look, wall, item.building.floor_height)
+		var door: Rect2 = wall["door"]
+		if door.has_area():
+			var entrance := StringName(look.pieces["entrance"])
+			_hang(look, entrance, wall, door.get_center().x, 0.0, Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, 1.2), 1.0, 1.0))
+			_text(look, look.title, wall, door.get_center().x, 4.2, 0.36, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.12, wall["length"] * 0.7)
+			var out: Vector2 = wall["out"]
+			_add(look, &"church_tower", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(middle.x, base - 0.5, middle.y)))
+			continue
+		var count := floori((wall["length"] - 1.6) / 3.4)
+		for step in count + 1:
+			var at := clampf(wall["length"] * step / count, 0.5, wall["length"] - 0.5)
+			if not Geometry2D.is_point_in_polygon(wall["a"] + wall["along"] * at, near):
+				_hang(look, &"buttress", wall, at, 0.0)
+
+
+static func _dress_tower(look: Look, base: float) -> void:
+	for index in look.stages.size():
+		var stage: Dictionary = look.stages[index]
+		var outline: PackedVector2Array = stage["outline"]
+		var out := 1.0 if Geometry2D.is_polygon_clockwise(outline) else -1.0
+		for side in outline.size():
+			var a := outline[side]
+			var b := outline[(side + 1) % outline.size()]
+			var length := a.distance_to(b)
+			if length < 1.8:
+				continue
+			var bays := maxi(1, roundi(length / 4.0))
+			var facing := (b - a).normalized().orthogonal() * out
+			var turn := Basis(Vector3.UP, atan2(facing.x, facing.y))
+			for bay in bays:
+				var at := a.lerp(b, (bay + 0.5) / bays)
+				var scale := Vector3(length / bays / 4.0, 1.0, 1.0)
+				for storey in roundi((stage["to"] - stage["from"]) / Shapes.STOREY):
+					_add(look, look.tower_wall, Transform3D(turn, Vector3(at.x, base + stage["from"] + storey * Shapes.STOREY, at.y)), scale)
+				_add(look, &"tower_ledge", Transform3D(turn, Vector3(at.x, base + stage["to"], at.y)), scale)
+		if index == look.stages.size() - 1:
+			var middle := FoundationBlockRecord._polygon_centroid(outline)
+			_add(look, &"tower_top", Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)))
 
 
 # --- Walls
@@ -544,11 +614,16 @@ static func _add_fire_escape(item: RefCounted, look: Look, walls: Array[Dictiona
 
 ## Ridge ends and the matching corner order of a four-cornered pitched roof:
 ## {"corners": p0..p3 with p0-p1 and p2-p3 the long sides, "ridge": [near p0/p3, near p1/p2], "rise"}
-static func roof_shape(look: Look, footprint: PackedVector2Array) -> Dictionary:
+## With `fixed` the ridge follows the first side, however short that is.
+static func roof_shape(look: Look, footprint: PackedVector2Array, fixed := false) -> Dictionary:
 	var corners := Geometry2D.offset_polygon(footprint, 0.45, Geometry2D.JOIN_MITER)[0]
 	if corners.size() != 4:
 		corners = footprint.duplicate()
-	if corners[0].distance_to(corners[1]) + corners[2].distance_to(corners[3]) < corners[1].distance_to(corners[2]) + corners[3].distance_to(corners[0]):
+	if fixed:
+		# The offset may start at another corner.
+		while absf((corners[1] - corners[0]).normalized().dot((footprint[1] - footprint[0]).normalized())) < 0.7:
+			corners = PackedVector2Array([corners[1], corners[2], corners[3], corners[0]])
+	elif corners[0].distance_to(corners[1]) + corners[2].distance_to(corners[3]) < corners[1].distance_to(corners[2]) + corners[3].distance_to(corners[0]):
 		corners = PackedVector2Array([corners[1], corners[2], corners[3], corners[0]])
 	var from := (corners[0] + corners[3]) * 0.5
 	var to := (corners[1] + corners[2]) * 0.5
@@ -557,10 +632,17 @@ static func roof_shape(look: Look, footprint: PackedVector2Array) -> Dictionary:
 	return {"corners": corners, "ridge": [from + inset, to - inset], "rise": minf(short * 0.5 * look.rise, 4.2)}
 
 
+## One roof for each wing, the main one first.
+static func roof_shapes(look: Look, building: FoundationBuildingRecord) -> Array:
+	if not building.has_meta(&"wings"):
+		return [roof_shape(look, building.footprint)]
+	return building.get_meta(&"wings").map(func(wing: PackedVector2Array) -> Dictionary: return roof_shape(look, wing, true))
+
+
 static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNumberGenerator) -> void:
 	var footprint: PackedVector2Array = item.building.footprint
 	if look.roof != &"flat":
-		var shape := roof_shape(look, footprint)
+		var shape: Dictionary = roof_shapes(look, item.building)[0]
 		var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.2 if rng.randf() < 0.5 else 0.8)
 		_add(look, &"chimney_pair", Transform3D(Basis.IDENTITY, Vector3(at.x, top + shape["rise"] - 0.75, at.y)))
 		return
@@ -590,6 +672,8 @@ static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNum
 	if look.zone == Region.COMMERCIAL and look.era != OLD and floors in [2, 3] and rng.randf() < 0.3:
 		wanted.push_front(&"billboard_posts")
 	var taken: Array[PackedVector2Array] = []
+	if not look.stages.is_empty():
+		taken.append(look.stages[0]["outline"])
 	var bounds: Rect2 = item.building.world_bounds
 	var inner := Geometry2D.offset_polygon(footprint, -0.7)
 	if inner.is_empty():

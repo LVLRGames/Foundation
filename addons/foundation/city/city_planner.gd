@@ -110,7 +110,9 @@ class BuildingPlan:
 
 	## Height of the highest point of the roof.
 	func roof_top() -> float:
-		return base() + building.height + (0.0 if look.roof == &"flat" else float(Style.roof_shape(look, building.footprint)["rise"]))
+		if not look.stages.is_empty():
+			return base() + float(look.stages[-1]["to"])
+		return base() + building.height + (0.0 if look.roof == &"flat" else float(Style.roof_shapes(look, building).map(func(shape: Dictionary) -> float: return shape["rise"]).max()))
 
 	## A building without a floor plan has no kind either.
 	func label() -> String:
@@ -288,6 +290,8 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 		item.kind = Style.kind_for(StringName(result.inputs["district"]), building, rng.randf())
 	else:
 		item.kind = Layout.kind_for(building, interior.primary_use, allows_shops, rng.randf())
+	if building.has_meta(&"church"):
+		item.kind = Layout.SHOP
 	for portal in item.floor.portals:
 		if portal.portal_kind == FoundationInteriorPortal.KIND_EXTERIOR:
 			item.door_start = portal.start
@@ -359,6 +363,15 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 					rect.position.x = length - rect.end.x
 				if rect.position.x >= WALL and rect.end.x <= length - WALL and rect.end.y <= item.building.height and not (door.has_area() and rect.intersects(door.grow(0.1))):
 					openings.append(rect)
+		if item.building.has_meta(&"church"):
+			openings.clear()
+			var count := floori((length - 1.6) / 3.4)
+			for step in count:
+				var middle := length * (step + 0.5) / count
+				var rect := Rect2(middle - 0.55, 1.0, 1.1, 3.3)
+				var hidden := Geometry2D.offset_polygon(item.building.get_meta(&"church"), 1.0)[0]
+				if not (door.has_area() and rect.intersects(door.grow(0.7))) and not Geometry2D.is_point_in_polygon(a + along * middle, hidden):
+					openings.append(rect)
 		list.append({"a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "door": door})
 	return list
 
@@ -393,7 +406,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 			var frame := Gen.furniture_world_transform(result, chair)
 			pinned.append({"asset": &"chair", "transform": frame, "size": Kit.SIZES[&"chair"], "id": chair.stable_id})
 			obstacles.append(Gen.box_corners_2d(frame, Kit.SIZES[&"chair"], 0.1))
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW)
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW)
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}

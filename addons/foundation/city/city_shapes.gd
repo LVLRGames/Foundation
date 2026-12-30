@@ -1,0 +1,259 @@
+extends RefCounted
+
+## Cuts the plain four-cornered footprints of a tile into L, T, U, E and + shapes, eight-sided towers
+## and corner buildings with a cut corner. The front stays where it was, so doors, ramps and gardens
+## are placed as before. Runs before the buildings settle on the ground and get their facades.
+
+const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Region = preload("res://addons/foundation/city/city_region.gd")
+
+## Narrowest wing and shallowest notch that are worth having.
+const WING := 5.0
+const NOTCH := 2.6
+## How often each shape occurs; what is missing up to 1 stays a rectangle.
+const SHARES := {
+	Region.RESIDENTIAL: {&"L": 0.36, &"T": 0.14, &"U": 0.08},
+	Region.COMMERCIAL: {&"L": 0.16, &"U": 0.14, &"T": 0.1, &"+": 0.06, &"octagon": 0.12},
+	Region.ADMINISTRATIVE: {&"U": 0.22, &"T": 0.18, &"+": 0.18, &"E": 0.2},
+	Region.INDUSTRIAL: {&"L": 0.35, &"U": 0.1},
+}
+
+
+static func apply(result: Gen.AreaResult, zone: StringName) -> void:
+	_add_church(result, zone)
+	for building in result.world.get_buildings():
+		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church"):
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.stable_id))
+		var frame := front_frame(building.footprint, building.frontage_direction)
+		var local: PackedVector2Array = frame.affine_inverse() * building.footprint
+		var size := FoundationBlockRecord._bounds_for_boundary(local).size
+		var shape := &""
+		var roll := rng.randf()
+		for name: StringName in SHARES[zone]:
+			roll -= SHARES[zone][name]
+			if roll < 0.0:
+				shape = name
+				break
+		var cut := outline(local, size, shape, rng)
+		if zone == Region.COMMERCIAL and cut["wings"].is_empty() and shape != &"octagon" and parcel.frontage_references.size() > 1:
+			cut = _cut_corner(local, size, frame, parcel)
+		if cut.is_empty() or cut["shape"].size() < 5:
+			continue
+		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(frame * (cut["shape"] as PackedVector2Array), FoundationBuildingGenerationProfile.new()))
+		building.refresh_metrics(parcel.area)
+		building.refresh_massing()
+		building.set_meta(&"shape", shape if not cut["wings"].is_empty() or shape == &"octagon" else &"corner")
+		if not cut["wings"].is_empty():
+			building.set_meta(&"wings", cut["wings"].map(func(wing: PackedVector2Array) -> PackedVector2Array: return frame * wing))
+
+
+## Origin at the left front corner seen from inside, x along the front, y into the building.
+static func front_frame(footprint: PackedVector2Array, toward_street: Vector2) -> Transform2D:
+	var inward := -toward_street.normalized()
+	var along := inward.orthogonal()
+	var low := Vector2(INF, INF)
+	for point in footprint:
+		low = low.min(Vector2(point.dot(along), point.dot(inward)))
+	return Transform2D(along, inward, along * low.x + inward * low.y)
+
+
+## `local` with pieces cut out: {"shape", "wings"}. The wings are four-cornered parts of a building
+## without cut corners, the main one first; each starts with a side along its ridge.
+static func outline(local: PackedVector2Array, size: Vector2, shape: StringName, rng: RandomNumberGenerator) -> Dictionary:
+	var w := size.x
+	var d := size.y
+	var cuts: Array[Rect2] = []
+	var wings: Array[Rect2] = []
+	# The part along the street, which holds the front door and the stairs.
+	var bar := clampf(d * rng.randf_range(0.48, 0.62), WING, 14.0)
+	var back := d - bar
+	match shape:
+		&"L":
+			var wing := clampf(w * rng.randf_range(0.42, 0.58), WING, 12.0)
+			if back >= NOTCH and w - wing >= NOTCH and w >= 8.5:
+				var left := rng.randf() < 0.5
+				cuts = [Rect2(wing if left else -1.0, bar, w - wing + 1.0, back + 1.0)]
+				wings = [Rect2(0.0, 0.0, w, bar), Rect2(0.0 if left else w - wing, bar * 0.5, wing, d - bar * 0.5)]
+		&"T":
+			var stem := clampf(w * rng.randf_range(0.38, 0.5), WING, 12.0)
+			var side := (w - stem) * 0.5
+			if back >= NOTCH and side >= NOTCH * 0.8:
+				cuts = [Rect2(-1.0, bar, side + 1.0, back + 1.0), Rect2(w - side, bar, side + 1.0, back + 1.0)]
+				wings = [Rect2(0.0, 0.0, w, bar), Rect2(side, bar * 0.5, stem, d - bar * 0.5)]
+		&"U":
+			var gap := clampf(w * rng.randf_range(0.26, 0.36), 3.6, 12.0)
+			var arm := (w - gap) * 0.5
+			if back >= NOTCH and arm >= WING:
+				cuts = [Rect2(arm, bar, gap, back + 1.0)]
+				wings = [Rect2(0.0, 0.0, w, bar), Rect2(0.0, bar * 0.5, arm, d - bar * 0.5), Rect2(w - arm, bar * 0.5, arm, d - bar * 0.5)]
+		&"E":
+			var gap := clampf(w * 0.15, 3.2, 7.0)
+			var arm := (w - gap * 2.0) / 3.0
+			if back >= NOTCH and arm >= WING:
+				cuts = [Rect2(arm, bar, gap, back + 1.0), Rect2(arm * 2.0 + gap, bar, gap, back + 1.0)]
+				wings = [Rect2(0.0, 0.0, w, bar)]
+				for index in 3:
+					wings.append(Rect2((arm + gap) * index, bar * 0.5, arm, d - bar * 0.5))
+		&"+":
+			var side := clampf(w * rng.randf_range(0.18, 0.26), NOTCH * 0.8, 9.0)
+			var deep := clampf(d * rng.randf_range(0.18, 0.26), NOTCH * 0.8, 9.0)
+			if w - side * 2.0 >= WING * 1.4 and d - deep * 2.0 >= WING * 1.4:
+				for x: float in [-1.0, w - side]:
+					for y: float in [-1.0, d - deep]:
+						cuts.append(Rect2(x, y, side + 1.0, deep + 1.0))
+				wings = [Rect2(0.0, deep, w, d - deep * 2.0), Rect2(side, 0.0, w - side * 2.0, d)]
+		&"octagon":
+			var corner := clampf(minf(w, d) * rng.randf_range(0.16, 0.26), 2.0, 6.0)
+			if minf(w, d) >= 10.0:
+				return {"shape": _trimmed(local, size, corner, [0, 1, 2, 3]), "wings": []}
+	var cut := local
+	for rect in cuts:
+		var pieces := Geometry2D.clip_polygons(cut, _box(rect))
+		if pieces.size() != 1:
+			return {"shape": local, "wings": []}
+		cut = pieces[0]
+	var parts: Array = []
+	for index in wings.size():
+		var pieces := Geometry2D.intersect_polygons(local, _box(wings[index]))
+		if pieces.size() != 1 or pieces[0].size() != 4:
+			return {"shape": local, "wings": []}
+		parts.append(_ridge_first(pieces[0], Vector2.RIGHT if index == 0 else Vector2.DOWN))
+	return {"shape": cut, "wings": parts}
+
+
+## A corner shop: the corner between its two streets is cut off.
+static func _cut_corner(local: PackedVector2Array, size: Vector2, frame: Transform2D, parcel: FoundationParcelRecord) -> Dictionary:
+	if minf(size.x, size.y) < 9.0:
+		return {}
+	var best := INF
+	var corner := 0
+	for reference in parcel.frontage_references:
+		var index := reference.parcel_boundary_segment_index
+		if index == parcel.frontage_references[parcel.primary_frontage_index].parcel_boundary_segment_index:
+			continue
+		var a := parcel.boundary[index]
+		var b := parcel.boundary[(index + 1) % parcel.boundary.size()]
+		for side in 2:
+			var at := frame * Vector2(size.x * side, 0.0)
+			var distance := Geometry2D.get_closest_point_to_segment(at, a, b).distance_to(at)
+			if distance < best:
+				best = distance
+				corner = side
+	return {"shape": _trimmed(local, size, clampf(minf(size.x, size.y) * 0.22, 2.0, 3.6), [corner]), "wings": []} if best < 8.0 else {}
+
+
+## Corners: 0 left front, 1 right front, 2 left back, 3 right back.
+static func _trimmed(local: PackedVector2Array, size: Vector2, by: float, corners: Array) -> PackedVector2Array:
+	var cut := local
+	for corner: int in corners:
+		var at := Vector2(size.x * (corner % 2), size.y * (corner / 2))
+		var x := Vector2(1.0 - 2.0 * (corner % 2), 0.0)
+		var y := Vector2(0.0, 1.0 - 2.0 * (corner / 2))
+		# Large enough to take a skewed corner with it.
+		var wedge := PackedVector2Array([at + x * by, at + y * by, at + y * by - x * 9.0, at - x * 9.0 - y * 9.0, at + x * by - y * 9.0])
+		var pieces := Geometry2D.clip_polygons(cut, wedge)
+		if pieces.size() != 1:
+			return local
+		cut = pieces[0]
+	return cut
+
+
+static func _box(rect: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+
+
+static func _ridge_first(quad: PackedVector2Array, axis: Vector2) -> PackedVector2Array:
+	if absf((quad[1] - quad[0]).normalized().dot(axis)) >= 0.7:
+		return quad
+	return PackedVector2Array([quad[1], quad[2], quad[3], quad[0]])
+
+
+# --- Churches
+
+## Share of tiles with a church.
+const CHURCHES := {Region.RESIDENTIAL: 0.5, Region.ADMINISTRATIVE: 0.35, Region.COMMERCIAL: 0.2}
+## Side of the square a steeple needs beside the nave, and how high the ceiling is.
+const STEEPLE := 4.5
+const NAVE := 5.6
+
+
+## Turns a building on a roomy plot into a nave with a steeple beside its front. The meta "church" is
+## the outline of the steeple.
+static func _add_church(result: Gen.AreaResult, zone: StringName) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_church")
+	if rng.randf() >= CHURCHES.get(zone, 0.0) or not Kit.GROUPS.has(&"church_tower"):
+		return
+	var buildings: Array = Gen._sorted(result.world.get_buildings())
+	var first := rng.randi()
+	var left := rng.randf() < 0.5
+	for index in buildings.size():
+		var building: FoundationBuildingRecord = buildings[(first + index) % buildings.size()]
+		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
+		if building.footprint.size() != 4 or parcel == null:
+			continue
+		var frame := front_frame(building.footprint, building.frontage_direction)
+		var plot := Geometry2D.offset_polygon(frame.affine_inverse() * parcel.boundary, -1.2, Geometry2D.JOIN_MITER)
+		if plot.size() != 1:
+			continue
+		var middle := FoundationBlockRecord._bounds_for_boundary(frame.affine_inverse() * building.footprint).get_center().x
+		for size: Vector2 in [Vector2(16.0, 24.0), Vector2(15.0, 20.0), Vector2(13.5, 17.0)]:
+			for shift: float in [0.0, -1.5, 1.5, -3.0, 3.0]:
+				var x := middle + shift - size.x * 0.5
+				var whole := _box(Rect2(x, 0.3, size.x, size.y - 0.3))
+				if not Geometry2D.clip_polygons(whole, plot[0]).is_empty():
+					continue
+				var nave := Rect2(x + (STEEPLE if left else 0.0), 0.0, size.x - STEEPLE, size.y)
+				var steeple := Rect2(x + (0.1 if left else size.x - STEEPLE + 0.1), 0.4, STEEPLE - 0.2, STEEPLE - 0.2)
+				building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(frame * _box(nave), FoundationBuildingGenerationProfile.new()))
+				building.floor_count = 1
+				building.floor_height = NAVE
+				building.refresh_metrics(parcel.area)
+				building.refresh_massing()
+				building.set_meta(&"church", frame * _box(steeple))
+				return
+
+
+# --- Towers
+
+const STOREY := 3.2
+## Share of the large plots downtown that carry a tower: a few high ones among many low ones.
+const TOWERS := 0.3
+
+## The closed floors of a skyscraper above the ones people can walk through, each part narrower than
+## the one below: {"outline", "from", "to"} with heights above the ground floor.
+static func tower(building: FoundationBuildingRecord, density: float, stepped: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var stages: Array[Dictionary] = []
+	if density < 0.5 or building.floor_count < 3 or rng.randf() > TOWERS:
+		return stages
+	var foot: PackedVector2Array = building.get_meta(&"wings")[0] if building.has_meta(&"wings") else building.footprint
+	var floors := roundi(rng.randf_range(9.0, 26.0) * density)
+	var shares: Array = [0.5, 0.3, 0.2] if stepped else [[1.0], [0.68, 0.32]][rng.randi_range(0, 1)]
+	var at := building.height
+	var inset := rng.randf_range(0.8, 2.0)
+	for share: float in shares:
+		var outline := Geometry2D.offset_polygon(foot, -inset, Geometry2D.JOIN_MITER)
+		if outline.size() != 1 or _narrowest(outline[0]) < 8.5:
+			break
+		var high := maxi(2, roundi(floors * share)) * STOREY
+		stages.append({"outline": outline[0], "from": at, "to": at + high})
+		at += high
+		inset += rng.randf_range(1.6, 2.6)
+	return stages
+
+
+static func _narrowest(outline: PackedVector2Array) -> float:
+	var narrow := INF
+	for index in outline.size():
+		var across := (outline[(index + 1) % outline.size()] - outline[index]).normalized().orthogonal()
+		var low := INF
+		var high := -INF
+		for point in outline:
+			low = minf(low, point.dot(across))
+			high = maxf(high, point.dot(across))
+		narrow = minf(narrow, high - low)
+	return narrow
