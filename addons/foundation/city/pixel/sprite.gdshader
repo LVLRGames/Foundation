@@ -18,7 +18,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 dot_ = texture(sprites, vec3(UV, floor(layer + 0.5)));
+	// Rows of crops repeat their sprite every metre.
+	vec4 dot_ = texture(sprites, vec3(UV.x > 1.01 ? fract(UV.x) : UV.x, UV.y, floor(layer + 0.5)));
 	if (dot_.a < 0.5) {
 		discard;
 	}
