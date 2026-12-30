@@ -516,7 +516,7 @@ static func patterns() -> Texture2DArray:
 	return out
 
 ## Five tones of one colour, all from the fixed palette: the ramp of the palette colour that is nearest to it.
-static var _ramps := Array(RAMPS.replace("\n", ",").split(",")).map(func(text): return Array(text.split(" ")).map(func(c): return Color(c)))
+static var _ramps := Array(RAMPS.replace("\r", "").replace("\n", ",").split(",")).map(func(text): return Array(text.split(" ")).map(func(c): return Color(c)))
 static var _near := {}
 
 static func _nearest(color: Color) -> int:

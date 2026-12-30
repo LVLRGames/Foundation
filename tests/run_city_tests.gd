@@ -25,12 +25,12 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of gyms,
 ## schools, courts, churches, kitchens and shops. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"altar", "bakery_case", "bench_press", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "buttress", "cable_machine",
-	"canteen_table", "cauldron", "cell_bars", "chest_freezer", "church_door", "church_tower", "church_window", "claw_machine", "dish_sink",
-	"double_door", "dumbbell_rack", "evidence_board", "exercise_bike", "font", "fryer", "gear_rack", "gumball", "gym_mat", "hatch", "interior_door",
-	"judge_bench", "jury_box", "leg_press", "library_shelf", "neon_wall", "order_counter", "organ", "pew", "pizza_oven", "potion_shelf", "prep_table",
-	"produce_stand", "public_benches", "pulpit", "punching_bag", "pupil_desk", "range_hood", "rowing_machine", "squat_rack", "tall_freezer", "tapestry",
-	"teacher_desk", "throne", "till_belt", "tower_ledge", "tower_lobby", "tower_top", "tower_wall", "treadmill", "wine_rack", "witness_stand",
+	"altar", "bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "buttress", 
+	"canteen_table", "cauldron", "cell_bars", "church_door", "church_tower", "church_window", "claw_machine", 
+	"double_door", "evidence_board", "font", "gear_rack", "gumball", "hatch", "interior_door",
+	"judge_bench", "jury_box", "library_shelf", "neon_wall", "order_counter", "organ", "pew", "potion_shelf", 
+	"produce_stand", "public_benches", "pulpit", "pupil_desk", "tapestry",
+	"teacher_desk", "throne", "till_belt", "tower_ledge", "tower_lobby", "tower_top", "tower_wall", "wine_rack", "witness_stand",
 ]
 
 var _failures := PackedStringArray()

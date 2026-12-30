@@ -78,7 +78,8 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		var post: Array = Kit.SOLID[asset]
 		frame = frame.translated_local(-Vector3(post[0].x, 0.0, post[0].z) * scale)
 		claim = Vector3(size.x * 0.5, size.y, size.z * 0.5) if type in ["tree", "street_tree"] else post[1] * scale
-	var outline := Gen.box_corners_2d(base, claim, room)
+	# A sliver of ground would slip through the comparison: two fences on one boundary.
+	var outline := Gen.box_corners_2d(base, Vector3(claim.x, claim.y, maxf(claim.z, 0.1)), room)
 	var low := INF
 	var high := -INF
 	for point in Gen.box_corners_2d(base, claim):

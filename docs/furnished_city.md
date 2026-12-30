@@ -60,6 +60,10 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - Furniture stays inside its room and clear of doors. Pieces are removed until a walker can get from the room's door to its other doors and to most of the floor.
 - A building's kind (house, apartments, shop and flats, offices, clinic, shop, café) follows its size, its district and the seed.
 - Rooms hang off a hallway that starts at the front door. No bedroom, bathroom or office is the way to another room, except to its own bathroom or store room. Every house and flat has a place to sleep, cook and wash.
+- **Moving about**: hallways are 1.8 to 2.5 m wide, doorways 1.3 m, the way into a public room 2.4 m or more. Furniture leaves at least 0.9 m free in front of it (0.55 m in rooms under 9 m²).
+- **Entrances**: a lobby or reception is a room, not a hallway, and its desk faces whoever comes in. Large offices have an anteroom in front of the best room.
+- **Kitchens you can see into**: a café or diner serves through an opening in the kitchen wall (`LevelPlan.hatches`). Single-storey shops, cafés and warehouses have their back rooms straight behind the front room.
+- **Open plan**: most houses since 1980 have one large room for living, eating and cooking.
 - A window that an inner wall or the stairs would cross slides along the facade to a clear spot, or is left out when there is none. The saved facade records keep their own positions.
 - Stairs and elevator stand in the same spot on every floor. Buildings of three or more floors get an elevator when they are large enough.
 - The layout generator tries up to 28 seeded plans and keeps the one with the lowest penalty for awkward rooms, wasted space, long corridors and missing rooms.
@@ -89,6 +93,8 @@ One period is in use at a time, for the whole program. Call `await streamer.leav
 - A tile is one of 21 districts. All of them occur in a city of radius 3.
 - What a period does not have is replaced (`Kit.SWAPS`), or left out.
 - Furniture is chosen by type and by the style of the building; `city_furniture.gd` never names a model.
+
+A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list of zones from the entrance to the far end, `most` limits how often one group repeats. `near` and `far` pull wall groups towards the door or away from it. `desk` faces the door, `hatch` stands at a serving window.
 
 To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: parts of towers and churches, inner doors, and the insides of gyms, schools, courts, churches, kitchens and shops are in the kit but have no place yet.
 

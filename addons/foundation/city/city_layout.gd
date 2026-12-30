@@ -311,8 +311,8 @@ static func _set_out_bands(draft: Draft) -> bool:
 			if draft.t1 - draft.foyer_span.y < 3.0:
 				draft.foyer_span.y = draft.t1
 	else:
-		if draft.kind in FRONT_ROOM and draft.floors == 1:
-			# Nobody needs a hallway behind a shop or a diner: its back rooms open straight onto it.
+		if (draft.kind in FRONT_ROOM or draft.open) and draft.floors == 1:
+			# Nobody needs a hallway behind a shop, a diner or an open living space: the back rooms open straight onto it.
 			hall = 0.0
 		if depth < BAND * 2.0 + hall:
 			return false
@@ -323,7 +323,7 @@ static func _set_out_bands(draft: Draft) -> bool:
 			front = maxf(front, depth - hall - 7.0)
 		draft.hall0 = draft.t0 + front
 		draft.hall1 = draft.hall0 + hall
-		if not draft.kind in FRONT_ROOM:
+		if not draft.kind in FRONT_ROOM and hall > 0.0:
 			# Nearly square, so that it is a room and not another hallway.
 			var width := clampf(front * rng.randf_range(0.8, 1.1), 5.0, FOYERS[draft.kind][1] + 1.4) if FOYERS.has(draft.kind) else 3.2
 			draft.lobby = Vector2(-width * 0.5, width * 0.5)
@@ -422,11 +422,11 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 	return level
 
 
-## One storey behind a shop front: the shop, and its back rooms straight behind it.
+## One storey with one large room in front, a shop or an open living space, and the other rooms straight behind it.
 static func _shop_level(draft: Draft) -> Level:
 	var level := Level.new()
 	var back := {"a": draft.s0, "b": draft.s1, "near": draft.hall0, "far": draft.t1, "side": 1}
-	level.root = _cell(level, draft, draft.kind, draft.s0, draft.s1, draft.t0, draft.hall0)
+	level.root = _cell(level, draft, &"great_room" if draft.open else draft.kind, draft.s0, draft.s1, draft.t0, draft.hall0)
 	level.programs = 1
 	_trim(level, draft, back)
 	if back["b"] - back["a"] > 0.3:
@@ -503,7 +503,7 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 		_add_flats(level, draft, a, b, near, far, links)
 		return
 	var wanted := _program(draft, level.programs, ground, segment["side"])
-	if wanted[0] == &"great_room" and b - a < LENGTHS[&"great_room"][0]:
+	if wanted[0] == &"great_room" and (b - a < LENGTHS[&"great_room"][0] or depth < 4.4):
 		wanted[0] = &"living_kitchen"
 	# A stretch too short for its main room leaves that room to the next stretch.
 	if b - a < LENGTHS[wanted[0]][0]:
@@ -541,7 +541,7 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 			var split := near + (far - near) * clampf(2.7 / depth, 0.4, 0.6)
 			_cell(level, draft, type, cursor, end, near, split, links)
 			_cell(level, draft, &"ensuite" if type == &"bathroom" else &"storage", cursor, end, split, far)
-		elif depth >= SUITE and draft.kind in [OFFICE, CLINIC] and (type == &"office" or (type == &"exam" and draft.rng.randf() < 0.5)):
+		elif depth >= SUITE and draft.kind in [OFFICE, CLINIC] and level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"anteroom").size() < 2 and (type == &"office" or (type == &"exam" and draft.rng.randf() < 0.5)):
 			# A secretary or nurse sits in front, the office or surgery lies behind at the windows.
 			var split := near + (far - near) * clampf(3.0 / depth, 0.38, 0.47)
 			var front := _cell(level, draft, &"anteroom", cursor, end, near, split, links)
@@ -558,6 +558,9 @@ static func _program(draft: Draft, index: int, ground: bool, side: int) -> Array
 		HOUSE:
 			if not ground:
 				rows = [[&"bedroom", &"bathroom", &"small_bedroom"], [&"small_bedroom", &"study", &"bathroom"], [&"guest_room", &"bathroom"], [&"study"]]
+			elif draft.floors == 1 and draft.turned and (draft.hall0 <= draft.t0 or draft.hall1 >= draft.t1):
+				# The front door is near a corner: rooms on one side of the hallway only.
+				rows = [[&"great_room" if draft.open else &"living_kitchen", &"bathroom", &"bedroom", &"small_bedroom", &"study"], [&"study"]]
 			elif draft.open and draft.floors > 1:
 				rows = [[&"great_room"], [&"study", &"wc", &"laundry", &"guest_room"], [&"study", &"wc"], [&"study"]]
 			elif draft.open:
@@ -909,6 +912,12 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 	var walked := 0.0
 	var stored := 0.0
 	var found: Dictionary = {}
+	if draft.kind == HOUSE:
+		# Without a place for a kitchen, people cook in the living room.
+		var living := level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"living" and not cell.shape.is_empty())
+		if not living.is_empty() and not level.cells.any(func(cell: Cell) -> bool: return cell.type == &"kitchen" and not cell.shape.is_empty()):
+			living[0].type = &"living_kitchen"
+			level.penalty += 15.0
 	for cell in level.cells:
 		if cell.shape.is_empty():
 			continue
@@ -937,7 +946,9 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 		else:
 			stored += area if cell.type in [&"storage", &"stock"] else 0.0
 			level.penalty += maxf(0.0, 1.5 - area / long) * 12.0
-		if not cell.type in [&"open_office", &"shop", &"cafe", &"great_room"]:
+		if cell.type == &"great_room":
+			level.penalty += maxf(0.0, 4.6 - area / long) * 25.0
+		if not cell.type in [&"open_office", &"shop", &"cafe"]:
 			level.penalty += maxf(0.0, long / maxf(short, 0.1) - 2.3) * 5.0
 	level.penalty += 60.0 * maxf(0.0, unused / total - 0.03) + 50.0 * maxf(0.0, walked / total - 0.22) + 60.0 * maxf(0.0, stored / total - 0.12)
 	var needs: Array = []

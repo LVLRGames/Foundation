@@ -33,6 +33,7 @@ const AISLE := 1.1
 const CLEAR := 0.9
 const CLEAR_SMALL := 0.55
 const SMALL_ROOM := 9.0
+const BIG_ROOM := 150.0
 ## Kitchens and their guests see each other through an opening between these heights.
 const HATCH_SILL := 1.0
 const HATCH_TOP := 2.1
@@ -678,6 +679,9 @@ static func _furnish(
 	var some: Array = theme.get("some", []).duplicate()
 	for count in mini(3, some.size()):
 		along_walls.append(some.pop_at(rng.randi_range(0, some.size() - 1)))
+	if room.area > BIG_ROOM and theme.has("fill"):
+		# A second round of everything but the bar or the stage.
+		along_walls.append_array(theme.get("wall", []).filter(func(choice: Variant) -> bool: return not (choice[0] if choice is Array else choice) in theme.get("far", [])))
 	for choice: Variant in along_walls:
 		for name: StringName in (choice if choice is Array else [choice]):
 			# Tills stand by the door, bars and stages at the far end.
@@ -690,7 +694,7 @@ static func _furnish(
 			var choices := zone.map(center_group).filter(func(pieces: Array) -> bool: return not pieces.is_empty())
 			if not choices.is_empty():
 				zones.append(choices)
-		_fill(zones, room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), ahead, doors, groups, theme.get("most", 1000))
+		_fill(zones, room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), ahead, doors, groups, maxi(theme.get("most", 1000), int(room.area / 30.0)))
 	# When a walker cannot use the furnished room, put the groups back one at a time and leave out
 	# those in the way. A room too tight for any of them stays empty.
 	if grid != null and not _connected(grid, stops, groups):
