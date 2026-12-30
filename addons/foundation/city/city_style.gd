@@ -257,9 +257,10 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 		_trim(item, look, wall, item.building.floor_height)
 		var door: Rect2 = wall["door"]
 		if door.has_area():
-			var entrance := StringName(look.pieces["entrance"])
-			_hang(look, entrance, wall, door.get_center().x, 0.0, Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, 1.2), 1.0, 1.0))
-			_text(look, look.title, wall, door.get_center().x, 4.2, 0.36, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.12, wall["length"] * 0.7)
+			var portal := &"church_door_deep_portal_open" if look.era == OLD and Kit.SIZES.has(&"church_door_deep_portal_open") else &"church_door_arched_doors_open"
+			# Made for a hole of 1.3 m.
+			_hang(look, portal, wall, door.get_center().x, 0.0, Vector3(door.size.x / 1.3, 1.0, 1.0))
+			_text(look, look.title, wall, wall["length"] * 0.5, 5.05, 0.36, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.12, wall["length"] * 0.3)
 			var out: Vector2 = wall["out"]
 			_add(look, &"church_tower", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(middle.x, base - 0.5, middle.y)))
 			continue

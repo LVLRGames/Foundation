@@ -70,7 +70,7 @@
 "witch": ["cauldron","potion_shelf","potion_shelf","book_pile","book_pile","craft_frame","light_source","tapestry","chest"],
 "homes": ["home","home","home","home","banner_pole","fire_pit","forge"],
 "stadium": ["stands","stands","goalposts"],
-"landmarks": ["stone_circle","giant_totem","tall_idol"],
+"landmarks": ["stone_circle","giant_totem","tall_idol","roundabout"],
 "fields": ["crop_field","crop_field","crop_field","tree_line","tree_line","scarecrow"],
 "ruins": ["ruin","ruin","overgrowth","overgrowth","wall_growth","plank_bridge","rubble"]
 },
@@ -3950,6 +3950,8 @@
 "giant_totem_bone_spire": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"ac6f63","max":[2.2034,15.6528,1.7603],"min":[-2.2034,0.0,-1.7603],"type":"giant_totem"},
 "tall_idol_seated_idol": {"anchors":{"foot":[0.0,0.0,-0.2406]},"color":"ab9479","max":[3.4375,13.4375,3.3344],"min":[-3.4375,0.0,-3.3344],"type":"tall_idol"},
 "tall_idol_long_head": {"anchors":{"foot":[0.0,0.0,-0.3437]},"color":"a99379","max":[3.4375,13.4375,3.0938],"min":[-3.4375,0.0,-3.0937],"type":"tall_idol"},
+"roundabout_spring_pool": {"anchors":{"foot":[-0.0004,0.0,0.0105]},"color":"6c8b87","max":[6.0447,5.3125,6.1672],"min":[-6.0447,0.0,-6.1672],"type":"roundabout"},
+"roundabout_totem_green": {"anchors":{"foot":[-0.0004,0.0,0.0105]},"color":"637e6a","max":[6.0447,5.3125,6.1672],"min":[-6.0447,0.0,-6.1672],"type":"roundabout"},
 "crop_field_wheat_1": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"b6875b","max":[4.0,1.2188,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "crop_field_wheat_2": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"b6875b","max":[4.0,1.2188,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "crop_field_corn_1": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"4c3e24","max":[4.0,2.1563,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},

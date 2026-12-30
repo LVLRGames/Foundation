@@ -82,7 +82,7 @@
 "tower": ["tower_wall","tower_lobby","tower_ledge","tower_top","double_door"],
 "service": ["fuel_pump","fuel_pump","station_canopy","service_vehicle","service_vehicle","hospital_canopy"],
 "stadium": ["stands","stands","floodlight","scoreboard","goalposts"],
-"landmarks": ["city_dome","great_arch","great_statue","ferris_wheel","water_tower","observatory"],
+"landmarks": ["city_dome","great_arch","great_statue","ferris_wheel","water_tower","observatory","roundabout"],
 "fields": ["crop_field","crop_field","crop_field","tree_line","tree_line","scarecrow"],
 "night_street": ["street_steam","noodle_stall","sign_stack","cable_tangle","banner_pole"],
 "sci_fi_plaza": ["pod_home","hover_car","holo_ad","drone","transit_pod","garden_tower","energy_tower","landing_pad"]
@@ -3626,6 +3626,8 @@
 "ferris_wheel_light_wheel": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"6e5c60","max":[7.85,16.4071,2.5313],"min":[-7.85,0.0,-2.5312],"type":"ferris_wheel"},
 "water_tower_cooling_tower": {"anchors":{"foot":[0.0,0.0229,-0.1988]},"color":"67466a","max":[3.1666,16.3917,3.0931],"min":[-3.1666,0.0,-3.0931],"type":"water_tower"},
 "observatory_dish_station": {"anchors":{"foot":[0.0,0.0,-0.5999]},"color":"8e989b","max":[3.9048,11.8034,3.6874],"min":[-3.9048,0.0,-3.6874],"type":"observatory"},
+"roundabout_light_pool": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"425d83","max":[6.25,5.3125,6.25],"min":[-6.25,0.0,-6.25],"type":"roundabout"},
+"roundabout_bio_green": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"4a8262","max":[6.25,5.3125,6.25],"min":[-6.25,0.0,-6.25],"type":"roundabout"},
 "crop_field_light_beds_1": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"486275","max":[4.0,1.9063,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "crop_field_light_beds_2": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"495872","max":[4.0,1.9063,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "tree_line_bio_row_1": {"anchors":{"foot":[0.0,0.0,0.049]},"color":"35906a","max":[4.2089,6.3068,1.7085],"min":[-4.2089,0.0,-1.7085],"type":"tree_line"},

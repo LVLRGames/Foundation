@@ -71,7 +71,7 @@
 "witch": ["cauldron","potion_shelf","potion_shelf","book_pile","book_pile","craft_frame","light_source","tapestry","chest"],
 "homes": ["home","home","home","home","banner_pole","fire_pit","forge"],
 "stadium": ["stands","stands","goalposts"],
-"landmarks": ["stone_circle","giant_totem","tall_idol"],
+"landmarks": ["stone_circle","giant_totem","tall_idol","roundabout"],
 "fields": ["crop_field","crop_field","crop_field","tree_line","tree_line","scarecrow"]
 },
 "swaps": {"bathtub":"wash_tub","bike_rack":"hitching_rail","bollard":"rock","bookcase":"storage_rack","booth":"bench","bus_shelter":"hitching_rail","cargo":"chest","checkout":"trade_counter","chest_freezer":"bakery_case","copier":"writing_set","desk":"dining_table","display_case":"storage_rack","drafting_chair":"stool","drinks_fridge":"vessels","exam_table":"healer_cot","filing_cabinet":"chest","fire_hydrant":"well","fridge":"vessels","fryer":"dish_sink","fume_hood":"fire_pit","hospital_bed":"healer_cot","iv_stand":"light_source","kitchen_sink":"laundry","lab_bench":"workbench","litter_bin":"barrels","menu_board":"wall_decor","microscope":"vessels","microwave":"vessels","monitor":"writing_set","news_box":"market_stall","office_chair":"stool","pew":"light_source","piano":"drums","post_box":"totem","pulpit":"font","reception_desk":"conference_table","shop_shelving":"storage_rack","shower":"wash_tub","speaker_stack":"drums","stove":"cook_hearth","street_lamp":"light_source","tall_freezer":"butcher_counter","teacher_desk":"pupil_desk","television":"hearth","till_belt":"storage_rack","toilet":"privy_seat","tv_stand":"chest","utility_cart":"storage_rack","vending_machine":"vessels","waiting_row":"bench","washbasin":"laundry","water_cooler":"vessels","whiteboard":"wall_decor"},
@@ -4004,6 +4004,8 @@
 "giant_totem_winged_pole": {"anchors":{"foot":[0.0,0.0,-0.0563]},"color":"728675","max":[3.7736,15.625,1.7156],"min":[-3.7736,0.0,-1.7156],"type":"giant_totem"},
 "tall_idol_long_head": {"anchors":{"foot":[0.0,0.0,-0.3437]},"color":"9aa9b0","max":[3.4375,13.4375,3.0938],"min":[-3.4375,0.0,-3.0937],"type":"tall_idol"},
 "tall_idol_masked_idol": {"anchors":{"foot":[0.0,0.0,-0.0707]},"color":"b08b54","max":[3.4811,13.4547,2.8168],"min":[-3.4811,0.0,-2.8168],"type":"tall_idol"},
+"roundabout_spring_pool": {"anchors":{"foot":[-0.0077,0.0,0.0087]},"color":"679298","max":[6.0811,5.3125,6.1843],"min":[-6.0811,0.0,-6.1843],"type":"roundabout"},
+"roundabout_totem_green": {"anchors":{"foot":[-0.0077,0.0,0.0087]},"color":"707c6a","max":[6.0811,5.3125,6.1843],"min":[-6.0811,0.0,-6.1843],"type":"roundabout"},
 "crop_field_wheat_1": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"b6875b","max":[4.0,1.2188,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "crop_field_wheat_2": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"a87f3d","max":[4.0,1.2188,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
 "crop_field_corn_1": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"694f62","max":[4.0,2.1563,4.0],"min":[-4.0,0.0,-4.0],"type":"crop_field"},
