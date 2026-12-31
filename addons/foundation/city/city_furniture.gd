@@ -246,7 +246,7 @@ const THEMES := {
 	&"study": {"label": "Study", "must": 1, "wall": [[&"boss", &"corner", &"computer", &"desk"], &"bookcase", &"files"], "some": [&"armchair", &"decor", &"lamp", &"safe"]},
 	&"bathroom": {"label": "Bathroom", "must": 3, "wall": [[&"tub", &"shower", &"wash_tub"], [&"basin", &"wash_tub"], [&"toilet", &"privy"]], "far": [&"tub", &"shower", &"wash_tub"], "some": [&"bin", &"mirror"]},
 	&"ensuite": {"label": "Bathroom", "must": 3, "wall": [[&"shower", &"wash_tub"], [&"basin", &"wash_tub"], [&"toilet", &"privy"]], "far": [&"shower"], "some": [&"bin"]},
-	&"wc": {"label": "Toilet", "must": 2, "wall": [[&"toilet", &"privy"], [&"basin", &"wash_tub"]]},
+	&"wc": {"label": "Toilet", "must": 2, "wall": [[&"toilet", &"privy"], &"basin"]},
 	&"laundry": {"label": "Laundry", "must": 1, "wall": [&"laundry", &"rack", &"cupboard"], "some": [&"bin", &"drying"]},
 	&"storage": {"label": "Storage", "must": 1, "wall": [&"rack", &"lockers"], "some": [&"cargo", &"chest", &"cart", &"bedroll", &"servers"]},
 	&"open_office": {"label": "Open office", "wall": [&"copier", &"whiteboard", &"files", &"plant", &"cooler"], "some": [&"standing", &"corner", &"credenza", &"bin", &"vending", &"decor", &"servers"], "fill": [[&"desk_pair"], [&"desk_pair"], [&"desk_pair"], [&"lounge", &"bistro"]]},

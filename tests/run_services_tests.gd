@@ -167,7 +167,8 @@ func _test_rooms(region: Region) -> void:
 						if names.is_empty():
 							continue
 						wanted += 1
-						if not names.any(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return types.has(part[0]))):
+						# What a period has in its place counts too, such as jars for a fridge.
+						if not (choice if choice is Array else [choice]).any(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return types.has(part[0]) or types.has(Kit._catalog["swaps"].get(part[0], "")))):
 							var what := "%s in %s" % [names[0], room.theme]
 							lacking[what] = lacking.get(what, 0) + 1
 					if theme.has("focus"):
@@ -176,6 +177,9 @@ func _test_rooms(region: Region) -> void:
 						for row: StringName in theme["focus"]["rows"]:
 							for piece in room.furniture:
 								if stage.is_empty() or Kit.type_of(piece["asset"]) != Furniture.CENTER_GROUPS[row][0][0]:
+									continue
+								if piece["transform"].origin.distance_to(stage[0]["transform"].origin) < 2.4 and piece["transform"].basis.z.dot(stage[0]["transform"].basis.z) > 0.9:
+									# Where teachers have no desk of their own, theirs looks like those of the pupils.
 									continue
 								seats += 1
 								if piece["transform"].basis.z.normalized().dot((stage[0]["transform"].origin - piece["transform"].origin).normalized()) < 0.5:

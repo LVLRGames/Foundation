@@ -259,12 +259,15 @@ static func one_of(name: StringName, pick: int, age: StringName = &"", style := 
 		var set: Array = FURNITURE[style][String(name)]
 		return StringName(set[posmod(pick, set.size())])
 	var group: Array = [name] if SIZES.has(name) else GROUPS.get(name, [])
+	if not style.is_empty():
+		# A clock for a room is no clock tower.
+		group = group.filter(func(id: StringName) -> bool: return not PIECES.has(id) or String(name).begins_with(type_of(id)))
 	if group.is_empty():
 		# Another make of the same thing, or else what this period had in its place.
 		var type := String(name)
 		while type.contains("_") and not TYPES.has(type) and not SWAPS.has(type):
 			type = type.left(type.rfind("_"))
-		if TYPES.has(type) and GROUPS.has(StringName(type)) and StringName(type) != name:
+		if TYPES.has(type) and GROUPS.has(StringName(type)) and StringName(type) != name and type != "corner":
 			return one_of(StringName(type), pick, age, style)
 		for other: String in SWAPS.get(type, []):
 			if GROUPS.has(StringName(other)) or (FURNITURE.has(style) and FURNITURE[style].has(other)):
