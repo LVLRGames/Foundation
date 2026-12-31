@@ -26,7 +26,7 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
 	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "canteen_table", "cauldron",
-	"ceiling_lamp", "cell_bars", "city_dome", "claw_machine", "cook_hearth", "crop_field",
+	"cell_bars", "city_dome", "claw_machine", "cook_hearth", "crop_field",
 	"double_door", "evidence_board", "ferris_wheel", "gear_rack", "giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot",
 	"interior_door", "judge_bench", "jury_box", "keep_tower", "library_shelf", "neon_wall", "observatory", "order_counter", 
 	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "roundabout", "stands_corner", "stands_upper", "stands_upper_corner",

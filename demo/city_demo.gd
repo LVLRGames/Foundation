@@ -32,16 +32,17 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 ## The light. "by period" has night in the noir and cyberpunk cities. L goes through the hours.
 @export_enum("by period", "day", "dusk", "night") var hour := "by period"
 
+## Sky, fog, glow, colours and so on of each hour: open these files to change them, also while the city runs.
+@export var environments: Dictionary[String, Environment] = {}
+
+## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
 const HOURS := {
-	"day": {"sun_at": Vector3(-42, 35, 0), "sun": "ffe8c2", "sun_power": 0.8, "top": "4d65b4", "horizon": "8fd3ff", "shade": "ccccf0", "shade_power": 0.42, "shine": 0.3, "pools": 0.0, "glow": 0.4, "glow_from": 1.0},
-	"dusk": {"sun_at": Vector3(-17, 52, 0), "sun": "f79617", "sun_power": 1.0, "top": "484a77", "horizon": "fca790", "shade": "b3a2e8", "shade_power": 0.5, "shine": 0.9, "pools": 0.28, "glow": 0.7, "glow_from": 0.85},
-	"night": {"sun_at": Vector3(-38, -40, 0), "sun": "8fd3ff", "sun_power": 0.28, "top": "2e222f", "horizon": "323353", "shade": "7f8ae0", "shade_power": 0.42, "shine": 1.0, "pools": 0.5, "glow": 0.9, "glow_from": 0.75},
+	"day": {"shine": 0.3, "pools": 0.0},
+	"dusk": {"shine": 0.9, "pools": 0.28},
+	"night": {"shine": 1.0, "pools": 0.5},
 }
 const HOUR_OF := {&"noir": "night", &"future": "night", &"wasteland": "dusk", &"medieval": "dusk"}
 
-var _sun: DirectionalLight3D
-var _sky: ProceduralSkyMaterial
-var _air: Environment
 var result: Gen.AreaResult
 var plan: Planner.CityPlan
 var streamer: Streamer
@@ -58,7 +59,6 @@ var _busy := false
 
 
 func _ready() -> void:
-	_build_environment()
 	_light_up()
 	_build_hud()
 	_player = Player.new()
@@ -390,47 +390,15 @@ func _set_flying(flying: bool) -> void:
 	_player.set_control_enabled(not flying)
 
 
-func _build_environment() -> void:
-	_sun = DirectionalLight3D.new()
-	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 140.0
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	add_child(_sun)
-	_sky = ProceduralSkyMaterial.new()
-	var sky := Sky.new()
-	sky.sky_material = _sky
-	_air = Environment.new()
-	_air.background_mode = Environment.BG_SKY
-	_air.sky = sky
-	_air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_air.fog_enabled = true
-	_air.fog_density = 0.0008
-	_air.fog_sky_affect = 0.0
-	_air.glow_enabled = true
-	_air.glow_bloom = 0.0
-	_air.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	var world_environment := WorldEnvironment.new()
-	world_environment.environment = _air
-	add_child(world_environment)
-
-
-## Sun, sky and lamps for the hour, or for the one that suits the period.
+## Sun, sky and lamps for the hour, or for the one that suits the period. The suns are nodes of the
+## scene, the skies its environments; the camera effects are the World node's camera attributes.
 func _light_up() -> void:
 	var now := hour if hour != "by period" else String(HOUR_OF.get(StringName(period), "day"))
-	var light: Dictionary = HOURS[now]
-	_sun.rotation_degrees = light["sun_at"]
-	_sun.light_color = Color(light["sun"])
-	_sun.light_energy = light["sun_power"]
-	_sky.sky_top_color = Color(light["top"])
-	for part in ["sky_horizon_color", "ground_horizon_color", "ground_bottom_color"]:
-		_sky.set(part, Color(light["horizon"]))
-	_air.fog_light_color = Color(light["horizon"])
-	_air.ambient_light_color = Color(light["shade"])
-	_air.ambient_light_energy = light["shade_power"]
-	_air.glow_intensity = light["glow"]
-	_air.glow_hdr_threshold = light["glow_from"]
+	for name: String in HOURS:
+		(get_node("Suns/" + name) as DirectionalLight3D).visible = name == now
+	($World as WorldEnvironment).environment = environments[now]
 	if streamer != null:
-		streamer.assets.set_lights(light["shine"], light["pools"])
+		streamer.assets.set_lights(HOURS[now]["shine"], HOURS[now]["pools"])
 
 
 func _build_hud() -> void:

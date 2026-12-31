@@ -11,6 +11,9 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 ## Narrowest wing and shallowest notch that are worth having.
 const WING := 5.0
 const NOTCH := 2.6
+## Nobody can use a part of a building narrower than this, nor a whole one smaller than SMALLEST square metres.
+const NARROW := 4.6
+const SMALLEST := 44.0
 ## How often each shape occurs; what is missing up to 1 stays a rectangle.
 const SHARES := {
 	Region.RESIDENTIAL: {&"L": 0.36, &"T": 0.14, &"U": 0.08},
@@ -22,8 +25,10 @@ const SHARES := {
 
 static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 	_add_church(result, zone)
-	for building in result.world.get_buildings():
+	for building: FoundationBuildingRecord in result.world.get_buildings().duplicate():
 		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
+		if not _make_usable(result, building, parcel, zone != Region.COMMERCIAL):
+			continue
 		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church"):
 			continue
 		var rng := RandomNumberGenerator.new()
@@ -41,7 +46,7 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 		var cut := outline(local, size, shape, rng)
 		if zone == Region.COMMERCIAL and cut["wings"].is_empty() and shape != &"octagon" and parcel.frontage_references.size() > 1:
 			cut = _cut_corner(local, size, frame, parcel)
-		if cut.is_empty() or cut["shape"].size() < 5:
+		if cut.is_empty() or cut["shape"].size() < 5 or _without_tips(cut["shape"]) != cut["shape"]:
 			continue
 		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(frame * (cut["shape"] as PackedVector2Array), FoundationBuildingGenerationProfile.new()))
 		building.refresh_metrics(parcel.area)
@@ -49,6 +54,76 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 		building.set_meta(&"shape", shape if not cut["wings"].is_empty() or shape == &"octagon" else &"corner")
 		if not cut["wings"].is_empty():
 			building.set_meta(&"wings", cut["wings"].map(func(wing: PackedVector2Array) -> PackedVector2Array: return frame * wing))
+
+
+## Follows the plot only as far as that leaves rooms people can use: a wedge becomes the largest plain
+## house that fits on it or, downtown, loses its thin end. False when nothing fits; the plot then stays open ground.
+static func _make_usable(result: Gen.AreaResult, building: FoundationBuildingRecord, parcel: FoundationParcelRecord, plain: bool) -> bool:
+	if parcel == null or building.has_meta(&"church"):
+		return true
+	var whole := building.footprint
+	var shape := whole
+	if plain and _skew(whole) > 0.12:
+		var frame := front_frame(whole, building.frontage_direction)
+		shape = frame * _largest_box(frame.affine_inverse() * whole)
+	shape = _without_tips(shape)
+	if shape.size() < 3 or absf(FoundationBlockRecord._signed_area(shape)) < SMALLEST:
+		result.world.unregister_record(building.stable_id)
+		return false
+	if shape != whole:
+		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(shape, FoundationBuildingGenerationProfile.new()))
+		building.refresh_metrics(parcel.area)
+		building.refresh_massing()
+	return true
+
+
+## The cosine of the corner that is farthest from square.
+static func _skew(outline: PackedVector2Array) -> float:
+	var most := 0.0
+	for index in outline.size():
+		var before := (outline[index - 1] - outline[index]).normalized()
+		most = maxf(most, absf(before.dot((outline[(index + 1) % outline.size()] - outline[index]).normalized())))
+	return most
+
+
+## The outline without its parts narrower than NARROW. The same outline when it has none.
+static func _without_tips(outline: PackedVector2Array) -> PackedVector2Array:
+	var best := PackedVector2Array()
+	for core in Geometry2D.offset_polygon(outline, -NARROW * 0.5, Geometry2D.JOIN_MITER):
+		for grown in Geometry2D.offset_polygon(core, NARROW * 0.5 + 0.01, Geometry2D.JOIN_MITER):
+			for part in Geometry2D.intersect_polygons(grown, outline):
+				if absf(FoundationBlockRecord._signed_area(part)) > absf(FoundationBlockRecord._signed_area(best)):
+					best = part
+	return outline if absf(FoundationBlockRecord._signed_area(best)) > absf(FoundationBlockRecord._signed_area(outline)) * 0.985 else best
+
+
+## The largest box along the axes inside a convex outline, rather at the street than behind it.
+static func _largest_box(outline: PackedVector2Array) -> PackedVector2Array:
+	const STEPS := 12
+	var bounds := FoundationBlockRecord._bounds_for_boundary(outline)
+	var room: PackedVector2Array = Geometry2D.offset_polygon(outline, 0.05, Geometry2D.JOIN_MITER)[0]
+	var inside: Dictionary = {}
+	for x in STEPS + 1:
+		for y in STEPS + 1:
+			inside[Vector2i(x, y)] = Geometry2D.is_point_in_polygon(bounds.position + Vector2(x, y) / STEPS * bounds.size, room)
+	var best := PackedVector2Array()
+	var most := 0.0
+	for left in STEPS:
+		for right in range(left + 1, STEPS + 1):
+			for near in STEPS / 2:
+				if not inside[Vector2i(left, near)] or not inside[Vector2i(right, near)]:
+					continue
+				for far in range(STEPS, near, -1):
+					if not inside[Vector2i(left, far)] or not inside[Vector2i(right, far)]:
+						continue
+					var box := Rect2(bounds.position + Vector2(left, near) / STEPS * bounds.size, Vector2(right - left, far - near) / STEPS * bounds.size)
+					# Long thin houses are no better than wedges.
+					var worth := box.get_area() * minf(1.0, 3.0 * minf(box.size.x, box.size.y) / maxf(box.size.x, box.size.y)) - box.size.x * (box.position.y - bounds.position.y) * 0.3
+					if worth > most:
+						most = worth
+						best = _box(box)
+					break
+	return best
 
 
 ## Origin at the left front corner seen from inside, x along the front, y into the building.

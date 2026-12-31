@@ -1,0 +1,24 @@
+[gd_resource type="Environment" format=3]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_knbgx"]
+sky_top_color = Color(0.3019608, 0.39607844, 0.7058824, 1)
+sky_horizon_color = Color(0.56078434, 0.827451, 1, 1)
+ground_bottom_color = Color(0.56078434, 0.827451, 1, 1)
+ground_horizon_color = Color(0.56078434, 0.827451, 1, 1)
+
+[sub_resource type="Sky" id="Sky_byufu"]
+sky_material = SubResource("ProceduralSkyMaterial_knbgx")
+
+[resource]
+background_mode = 2
+sky = SubResource("Sky_byufu")
+ambient_light_source = 2
+ambient_light_color = Color(0.8, 0.8, 0.9411765, 1)
+ambient_light_energy = 0.42
+glow_enabled = true
+glow_intensity = 0.4
+glow_blend_mode = 0
+fog_enabled = true
+fog_light_color = Color(0.56078434, 0.827451, 1, 1)
+fog_density = 0.0008
+fog_sky_affect = 0.0
