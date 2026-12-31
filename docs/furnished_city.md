@@ -16,6 +16,7 @@
 | `city_streamer.gd` | Loads and drops tiles around a moving point on worker threads. |
 | `city_border.gd` | The coarse ground of the skyline and the mountains, cliffs or forest at the edge. |
 | `city_water.gd` | The river and the sea: the channel in the ground, quays, bridges, piers, ships and the beach. |
+| `city_services.gd` | What the people of a city need, how many of each, on which tile, and what it is called in each period. |
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
@@ -90,6 +91,7 @@ Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the
 - **Bent streets**: local streets swing out by 22 m in the middle of some tiles, and some neighbourhoods have a grid turned by 12 to 22 degrees.
 - **River**: a city of radius 2 or more has a river that winds from the mountains to the sea, one tile from the centre, with a street on each bank. The channel is part of the ground, 4.5 m below the street. `region.river_side(point)` is the distance from its middle. Whatever street crosses it does so on a bridge.
 - **Sea**: one side of the city (`region.sea`) meets the ocean instead of the mountains. The ground falls away below the water (`region.bed_at(point)`, water at `Region.SEA`), with a harbour of quays, piers and a lighthouse at the river's mouth and a beach at the far end. Nobody digs ponds in such a city. The demo's player floats and climbs out over a quay wall with a jump.
+- **Services**: `Services.population(region)` estimates the people from the districts (about 17,000 in a city of radius 3), and `Services.NEEDS` says how many of them share a school, a clinic, a grocery and so on. Each one goes to the tile that brings it closest to the people who still lack it (`region.needs(tile)`). Those with a `site` claim ground inside a block before the houses are built: town hall, school, college, hospital, fire station, stadium, cemetery and gas station. The others move into the shop or office that suits them best. The map shows them in yellow.
 - **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
@@ -180,5 +182,7 @@ Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
 
 `tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
+
+`tests/run_services_tests.gd` counts the services of a city against its people, compares that estimate with the homes really built, and checks that every service is there, open, furnished for its work and not too far from where people live. It takes `--seed=42` and `--period=medieval`.
 
 In the demo F flies, and F again drops the player where the camera is. The map in the corner is north up: orange buildings can be entered, grey ones are shut, yellow lines are avenues. M enlarges it and names the districts. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.

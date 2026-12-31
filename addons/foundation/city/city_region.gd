@@ -8,6 +8,7 @@ extends RefCounted
 ## streets run inside. A tile is one district block, as in most cities where big roads divide
 ## neighbourhoods.
 
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 
 const TILE := 256.0
@@ -76,6 +77,7 @@ var _near_shore: Dictionary = {}
 var _bends := PackedFloat32Array()
 ## Tiles of the city within two tiles of those outside it.
 var _outskirts: Dictionary = {}
+var _needs: Dictionary = {}
 var _limit := PackedVector2Array()
 var _quays: Array[Array] = []
 ## District of every tile of a city with an end.
@@ -119,6 +121,7 @@ func _init(p_seed := 1337, p_radius := 3, p_border: StringName = &"") -> void:
 		_lay_water()
 	if radius > 0:
 		_limit = _find_limit()
+		_needs = Services.share_out(self)
 
 
 func rng_for(key: String) -> RandomNumberGenerator:
@@ -418,6 +421,18 @@ func _choices(tile: Vector2i) -> Array[StringName]:
 	return District.INNER if offset.length() < 2.5 else District.OUTER
 
 
+## What this tile has for the people of the city, see Services.NEEDS. Leaves out what the period does not know.
+func needs(tile: Vector2i) -> Array:
+	return _needs.get(tile, []).filter(func(need: StringName) -> bool: return not Services.title(need).is_empty())
+
+
+## Whether a tile has whole blocks: no river, boulevard, roundabout or cathedral.
+func has_room(tile: Vector2i, plain := true) -> bool:
+	if has_river(tile) or tile == cathedral_tile():
+		return false
+	return not plain or not _diagonal(tile, 0) and not _diagonal(tile, 1) and roundabouts(tile).is_empty()
+
+
 ## The tile whose cathedral the whole city can see: beside the centre, in the oldest quarter if there is one.
 func cathedral_tile() -> Vector2i:
 	var best := Vector2i.ZERO
@@ -525,6 +540,9 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	if has_river(tile):
 		return out + _bank_streets(tile)
 	var plan := _grid(tile)
+	if needs(tile).any(func(need: StringName) -> bool: return need != &"town_hall" and Services.NEEDS[need].get("site", Vector2.ZERO).x > 40.0):
+		# Blocks long and deep enough for a school or a stadium among the other plots.
+		plan = {"x": [STEP * 2.0], "y": [STEP * 1.5, STEP * 3.0], "angle": 0.0}
 	# Great diagonal avenues cut through the grid from corner to corner, and carry on in the next tile.
 	for way in 2:
 		if _diagonal(tile, way):

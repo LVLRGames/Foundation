@@ -106,7 +106,8 @@ func _test_tiles() -> void:
 		_check_stops(result, plan, zone)
 		_check_names(result, plan, zone)
 		_check_seams(region, tile, result, zone)
-		for item in plan.buildings:
+		# A school or a fire station looks like one in every district.
+		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.need.is_empty()):
 			looks.get_or_add(zone, {})[[item.look.wall, item.look.era, item.look.style]] = true
 		for plot in plan.plots:
 			kinds[plot["kind"]] = true
