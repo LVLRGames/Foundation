@@ -58,7 +58,7 @@ const DETAIL_RANGE := {
 	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
 	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
 	"parking_gear": 90.0, "utility_pole": 330.0, "shop_sign": 110.0, "storefront": 230.0, "entrance": 170.0, "door": 170.0,
-	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0,
+	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0, "tower_pier": 150.0, "tower_corner_outer": 150.0, "tower_corner_wide": 150.0, "tower_band": 150.0,
 }
 ## Farther away than this a window is also there as one flat picture. Less than the range of the real one,
 ## because the two are measured from the middles of different groups.

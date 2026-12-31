@@ -31,8 +31,8 @@ const WAITING: Array[String] = [
 	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "judge_bench", "jury_box", "keep_tower",
 	"library_shelf", "neon_wall", "observatory", "order_counter", "potion_shelf", "privy_seat", "produce_stand", "public_benches",
 	"pupil_desk", "quay_steps", "quay_wall", "river_plants", "ship", "stands_corner", "stands_upper", "stands_upper_corner", "stone_circle",
-	"tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", "tower_band", "tower_corner_outer", "tower_corner_wide", "tower_crown",
-	"tower_lobby", "tower_pier",
+	"tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", 
+	"tower_lobby", 
 	"trade_counter", "tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", "witness_stand",
 ]
 

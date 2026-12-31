@@ -299,6 +299,7 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 
 ## Walls, ledges and a top for the closed floors, with piers up the whole height and bands around them.
 static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
+	var pick: int = hash(look.tower_wall) + item.building.floor_count
 	for index in look.stages.size():
 		var stage: Dictionary = look.stages[index]
 		var outline: PackedVector2Array = stage["outline"]
@@ -319,9 +320,34 @@ static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary],
 				var corner := bay == 0 or bay == bays
 				var at := length * bay / bays
 				var foot: float = _pier_foot(item, walls, a.lerp(b, float(bay) / bays), facing) if stage["whole"] else stage["from"]
-				_box(look, face, at, foot, Vector3(1.0 if corner else 0.5, stage["to"] + (1.2 if corner else 0.5) - foot, 0.42 if corner else 0.34), tone)
+				var asset := &"tower_pier"
+				if corner:
+					# The piece for a corner belongs to the wall on its left.
+					var right: bool = facing.y * face["along"].x - facing.x * face["along"].y > 0.0
+					var beyond := outline[(side + 2) % outline.size()] - b if right else a - outline[side - 1]
+					var next := beyond.normalized().orthogonal() * out
+					var bend := absf(facing.angle_to(next))
+					asset = &"tower_corner_outer" if absf(bend - PI * 0.5) < 0.1 else &"tower_corner_wide" if absf(bend - PI * 0.25) < 0.1 else &""
+					if not asset.is_empty() and right != (bay == bays):
+						asset = &"skip"
+				if asset.is_empty() or not Kit.GROUPS.has(&"tower_pier"):
+					_box(look, face, at, foot, Vector3(1.0 if corner else 0.5, stage["to"] + (1.2 if corner else 0.5) - foot, 0.42 if corner else 0.34), tone)
+					continue
+				# A plain core shows from afar, where the carved pieces are left out.
+				_box(look, face, at, foot, Vector3(1.2 if corner else 0.4, stage["to"] + 0.4 - foot, 0.16), tone)
+				if asset == &"skip":
+					continue
+				var spot := a.lerp(b, float(bay) / bays)
+				var height: float = stage["to"]
+				while height > foot + 0.3:
+					var tall := minf(Shapes.STOREY, height - foot)
+					height -= tall
+					_add(look, Kit.one_of(asset, pick, look.era), Transform3D(turn, Vector3(spot.x, base + height, spot.y)), Vector3(1.0, tall / Shapes.STOREY, 1.0))
 			for level in range(6, roundi((stage["to"] - stage["from"]) / Shapes.STOREY) - 2, 6):
-				_box(look, face, length * 0.5, stage["from"] + level * Shapes.STOREY - 0.35, Vector3(length + 0.4, 0.7, 0.24), tone)
+				_box(look, face, length * 0.5, stage["from"] + level * Shapes.STOREY - 0.35, Vector3(length + 0.1, 0.7, 0.12), tone)
+				for bay in bays:
+					var spot := a.lerp(b, (bay + 0.5) / bays)
+					_add(look, Kit.one_of(&"tower_band", pick, look.era), Transform3D(turn, Vector3(spot.x, base + stage["from"] + level * Shapes.STOREY - 0.47, spot.y)), Vector3(length / bays / 4.0, 1.0, 1.0))
 			for bay in bays:
 				var at := a.lerp(b, (bay + 0.5) / bays)
 				var scale := Vector3(length / bays / 4.0, 1.0, 1.0)
@@ -331,9 +357,14 @@ static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary],
 		if index == look.stages.size() - 1:
 			var middle := FoundationBlockRecord._polygon_centroid(outline)
 			var stepped := look.stages.size() > 1
+			var narrow := Shapes._narrowest(outline)
+			# Three in four end in a crown as wide as the tower.
+			if narrow > 9.5 and Kit.GROUPS.has(&"tower_crown") and posmod(hash(outline[0]), 4) > 0:
+				_add(look, &"tower_crown", Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(narrow / 11.6, 0.8, 1.6))
+				return
 			var tops: Array = Kit.GROUPS.get(&"tower_top", []).filter(func(id: StringName) -> bool: return String(look.era) in Kit.PIECES[id].get("ages", [String(look.era)]))
 			var fitting := tops.filter(func(id: StringName) -> bool: return (String(id).contains("spire") or String(id).contains("crown") and not String(id).contains("water")) == stepped)
-			_add(look, &"tower_top" if fitting.is_empty() else fitting[posmod(hash(outline[0]), fitting.size())], Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(Shapes._narrowest(outline) / 9.0, 1.0, 2.2))
+			_add(look, &"tower_top" if fitting.is_empty() else fitting[posmod(hash(outline[0]), fitting.size())], Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(narrow / 9.0, 1.0, 2.2))
 
 
 ## Height above the ground floor from which a pier of a tower can run up the building below it.
