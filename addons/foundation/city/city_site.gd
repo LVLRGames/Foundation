@@ -98,7 +98,7 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 		var post: Array = Kit.SOLID[asset]
 		if not is_free(Gen.box_corners_2d(frame.translated_local(post[0] * scale * Vector3(1.0, 0.0, 1.0)), post[1] * scale)):
 			return false
-	if type == "home":
+	if type in Kit.HOLLOW:
 		# Room to step up to the door.
 		var door := (Kit.anchor(asset, "door_left") + Kit.anchor(asset, "door_right")) * 0.5
 		var step := Gen.box_corners_2d(frame.translated_local(Vector3(door.x, 0.0, door.z + 0.8) * scale), Vector3(1.8, 0.1, 1.6))

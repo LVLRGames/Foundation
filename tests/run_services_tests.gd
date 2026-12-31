@@ -33,6 +33,7 @@ func _initialize() -> void:
 				kinds[need] = true
 		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
 	_test_city(Region.new(seed, 3))
+	_test_outskirts(Region.new(seed, 3))
 	print("Foundation services assertions: %s" % ("PASS" if _failures.is_empty() else "FAIL (%d)" % _failures.size()))
 	quit(0 if _failures.is_empty() else 1)
 
@@ -100,3 +101,29 @@ func _test_city(region: Region) -> void:
 			var near: float = where[rule[0]].map(func(at: Vector2i) -> float: return Vector2(at).distance_to(tile)).min()
 			far += near * Services.PEOPLE.get(region.district(tile), 0) / float(people)
 		_check(far < rule[1], "people live %.1f tiles from a %s on average" % [far, rule[0]])
+
+
+## Farms are few and large; suburbs repeat a handful of houses with a fenced yard behind each.
+func _test_outskirts(region: Region) -> void:
+	for tile in region.city_tiles():
+		var district := region.district(tile)
+		if not district in [&"country", &"suburb", &"gated"] or region.has_river(tile):
+			continue
+		var result := Tile.generate(region, tile)
+		var plan := Planner.survey(result)
+		var problems := CityTests.street_problems(result, plan)
+		_check(problems.is_empty(), "%s: nothing stands in the way of anything else %s" % [tile, problems.slice(0, 3)])
+		var count := func(type: String) -> int: return plan.street.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == type).size()
+		if district == &"country":
+			var farms := plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"farm"))
+			_check(farms.size() >= 2 and plan.buildings.size() <= 12, "%s: %d farms and %d buildings in all" % [tile, farms.size(), plan.buildings.size()])
+			_check(farms.all(func(item: Planner.BuildingPlan) -> bool: return item.enterable), "%s: every farmhouse is open" % tile)
+			_check(not Kit.TYPES.has("crop_field") or count.call("crop_field") > farms.size() * 40, "%s: %d pieces of field, %d rows of trees" % [tile, count.call("crop_field"), count.call("tree_line")])
+			continue
+		var shapes: Dictionary = {}
+		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"plan")):
+			shapes.get_or_add(item.building.get_meta(&"plan"), []).append(snappedf(item.building.footprint_area, 0.5))
+		var houses: int = shapes.values().reduce(func(sum: int, areas: Array) -> int: return sum + areas.size(), 0)
+		_check(shapes.size() in [3, 4] and shapes.values().all(func(areas: Array) -> bool: return areas.max() - areas.min() <= 1.0), "%s: %d houses of %d plans" % [tile, houses, shapes.size()])
+		_check(not Kit.TYPES.has("garage") or count.call("garage") > houses / 10, "%s: %d garages" % [tile, count.call("garage")])
+		_check(not Kit.TYPES.has("privacy_fence") or count.call("privacy_fence") > houses * 4, "%s: %d pieces of fence round the yards" % [tile, count.call("privacy_fence")])

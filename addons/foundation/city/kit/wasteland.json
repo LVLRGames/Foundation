@@ -5190,6 +5190,8 @@
 "station_canopy_tin_canopy": {"anchors":{"foot":[0.0,0.0,-0.0312]},"color":"61775d","max":[5.3125,5.4375,3.1563],"min":[-5.3125,0.0,-3.1562],"type":"station_canopy"},
 "silo_steel_silo": {"anchors":{"foot":[0.0,0.0,-0.0352]},"color":"794834","max":[1.6875,10.3125,1.6804],"min":[-1.6875,0.0,-1.6804],"type":"silo"},
 "garden_deck_plate_deck": {"anchors":{"foot":[0.0,0.0,-0.4031]},"color":"794532","max":[2.6563,0.5,2.425],"min":[-2.6562,0.0,-2.425],"type":"garden_deck"},
+"garage_scrap_garage_single": {"anchors":{"door_left":[-1.3125,0.0,3.0],"door_right":[1.3125,2.3125,3.0],"foot":[0.0,0.0,0.0],"inner_0":[-1.6406,2.3438,2.8438],"inner_1":[1.6406,2.3438,2.8438],"inner_2":[1.6406,2.3438,-2.8437],"inner_3":[-1.6406,2.3438,-2.8437]},"color":"9a7569","max":[1.875,3.25,3.1875],"min":[-1.875,0.0,-3.1875],"type":"garage"},
+"garage_scrap_garage_double": {"anchors":{"door_left":[-2.3437,0.0,3.0],"door_right":[2.3438,2.3125,3.0],"foot":[0.0,0.0,0.0],"inner_0":[-2.9375,2.3438,2.8438],"inner_1":[2.9375,2.3438,2.8438],"inner_2":[2.9375,2.3438,-2.8437],"inner_3":[-2.9375,2.3438,-2.8437]},"color":"997268","max":[3.1719,3.25,3.1875],"min":[-3.1719,0.0,-3.1875],"type":"garage"},
 "privacy_fence_sheet_screen": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"7b6851","max":[1.0,1.9688,0.0781],"min":[-1.0,0.0,-0.0781],"type":"privacy_fence"},
 "ruin_broken_corner_1": {"anchors":{"foot":[0.0,0.0,-2.5094]},"color":"a99379","max":[3.5938,7.1875,2.6656],"min":[-3.5937,0.0,-2.6656],"type":"ruin"},
 "ruin_broken_corner_2": {"anchors":{"foot":[0.0,0.0,-2.5094]},"color":"aa9379","max":[3.5938,7.1875,2.6656],"min":[-3.5937,0.0,-2.6656],"type":"ruin"},

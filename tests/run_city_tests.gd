@@ -27,13 +27,13 @@ const STATE_PATH := "user://city_tests/area_state.json"
 const WAITING: Array[String] = [
 	"bleachers", 
 	"cauldron", "claw_machine", "cook_hearth",
-	"crop_field", "double_door", "ferris_wheel", 
+	"double_door", "ferris_wheel", 
 	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "keep_tower",
 	"neon_wall", "observatory", "privy_seat", 
 	"stone_circle",
 	"tall_idol", "tapestry", 
 	"tower_lobby", 
-	"tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", 
+	"wall_sconce", "wash_tub", "water_tower", "wine_rack", 
 ]
 
 var _failures := PackedStringArray()
@@ -475,7 +475,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 			if not homes.any(func(home: PackedVector2Array) -> bool: return Geometry2D.clip_polygons(shape, home).is_empty()):
 				bad.append("%s is not inside a home" % piece["id"])
 			continue
-		if Kit.type_of(piece["asset"]) == "home":
+		if Kit.type_of(piece["asset"]) in Kit.HOLLOW:
 			homes.append(Grounds.home_inside(piece).get("outline", PackedVector2Array()))
 		var type := Kit.type_of(piece["asset"])
 		var others: Array[PackedVector2Array] = blocked.duplicate()
@@ -661,7 +661,7 @@ func _test_homes(plan: Planner.CityPlan, player: CharacterBody3D) -> void:
 	var homes := 0
 	var entered := 0
 	for piece in plan.street:
-		if Kit.type_of(piece["asset"]) != "home":
+		if not Kit.type_of(piece["asset"]) in Kit.HOLLOW:
 			continue
 		var home := Grounds.home_inside(piece)
 		if home.is_empty():

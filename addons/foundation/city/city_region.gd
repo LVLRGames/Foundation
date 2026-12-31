@@ -611,9 +611,10 @@ func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
 
 
 ## Whether a diagonal avenue runs through a tile: one line in four, for each of the two ways.
+## Not between the fields.
 func _diagonal(tile: Vector2i, way: int) -> bool:
 	var line := tile.x - tile.y if way == 0 else tile.x + tile.y
-	return is_city(tile) and not has_river(tile) and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
+	return is_city(tile) and not has_river(tile) and district(tile) != &"country" and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
 
 
 ## Centres of the roundabouts in and at the corners of a tile, where diagonal avenues meet other streets.
@@ -647,7 +648,7 @@ static func circle(spot: Vector2, distance: float) -> PackedVector2Array:
 
 
 func _grid(tile: Vector2i) -> Dictionary:
-	if _diagonal(tile, 0) or _diagonal(tile, 1):
+	if _diagonal(tile, 0) or _diagonal(tile, 1) or district(tile) == &"country":
 		return {"angle": 0.0, "x": [STEP * 2.0], "y": [STEP * 2.0]}
 	var pick := posmod(hash([seed, tile.x, tile.y, "grid"]), 12)
 	var half := [STEP * 2.0]

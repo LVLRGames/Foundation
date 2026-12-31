@@ -56,6 +56,8 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	for need: StringName in region.needs(tile):
 		if Services.NEEDS[need].has("site"):
 			Shapes.claim_site(result, streets, need)
+	if district == &"country":
+		Shapes.claim_farms(result, streets)
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)

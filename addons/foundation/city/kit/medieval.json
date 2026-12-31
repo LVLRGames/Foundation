@@ -3743,6 +3743,8 @@
 "crypt_barrow": {"anchors":{"foot":[0.0,0.0,0.0938]},"color":"676757","max":[3.325,2.4375,3.2],"min":[-3.325,0.0,-3.2],"type":"crypt"},
 "cemetery_gate_lychgate": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"a54044","max":[2.4375,4.2188,1.5],"min":[-2.4375,0.0,-1.5],"type":"cemetery_gate"},
 "silo_grain_pit": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"a55e57","max":[1.5625,7.6312,1.486],"min":[-1.5625,0.0,-1.486],"type":"silo"},
+"garage_cart_shed_single": {"anchors":{"door_left":[-1.4531,0.0052,3.0],"door_right":[1.4531,2.3177,3.0],"foot":[0.0,0.0052,0.0],"inner_0":[-1.6406,2.3489,2.8438],"inner_1":[1.6406,2.3489,2.8438],"inner_2":[1.6406,2.3489,-2.8437],"inner_3":[-1.6406,2.3489,-2.8437]},"color":"bc9766","max":[2.0156,3.4739,3.2969],"min":[-2.0156,0.0,-3.2969],"type":"garage"},
+"garage_cart_shed_double": {"anchors":{"door_left":[-2.75,0.0065,3.0],"door_right":[2.75,2.319,3.0],"foot":[0.0,0.0065,0.0],"inner_0":[-2.9375,2.3503,2.8438],"inner_1":[2.9375,2.3503,2.8438],"inner_2":[2.9375,2.3503,-2.8437],"inner_3":[-2.9375,2.3503,-2.8437]},"color":"bf9964","max":[3.3125,3.4753,3.2969],"min":[-3.3125,0.0,-3.2969],"type":"garage"},
 "privacy_fence_reed_screen": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"933332","max":[1.0,1.9688,0.0781],"min":[-1.0,0.0,-0.0781],"type":"privacy_fence"},
 "ruin_broken_corner_1": {"anchors":{"foot":[0.0,0.0,-2.5094]},"color":"a98f78","max":[3.5938,7.1875,2.6656],"min":[-3.5937,0.0,-2.6656],"type":"ruin"},
 "ruin_broken_corner_2": {"anchors":{"foot":[0.0,0.0,-2.5094]},"color":"99a8b0","max":[3.5938,7.1875,2.6656],"min":[-3.5937,0.0,-2.6656],"type":"ruin"},

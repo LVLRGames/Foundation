@@ -17,6 +17,8 @@ const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const DOOR_HEIGHT := 2.4
 ## Share of the free floor that furniture may not cut off from the door.
 const OPEN_SHARE := 0.85
+## Share of the empty room that a walker must still be able to stand on.
+const LEFT_SHARE := 0.1
 const DOOR_DEPTH := 1.2
 const WINDOW_SIZE := 1.5
 ## How far a window may slide along its wall to clear an inner wall, and the free width beside it.
@@ -327,7 +329,7 @@ static func _center_door(item: BuildingPlan) -> void:
 
 
 static func _seed_for(result: Gen.AreaResult, building: FoundationBuildingRecord) -> int:
-	return FoundationSeed.derive(result.world.metadata.seed, StringName("city_building:%s" % building.stable_id))
+	return FoundationSeed.derive(result.world.metadata.seed, StringName("city_building:%s" % (building.get_meta(&"plan") if building.has_meta(&"plan") else building.stable_id)))
 
 
 static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String:
@@ -336,13 +338,13 @@ static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String
 	if not Gen.entry_safe_for(result, item.building, item.ramp):
 		return "entrance ramp is too steep or obstructed"
 	item.street = ChairPin.street_point(result, item.building, item.ramp)
-	if not item.street.is_finite() and result.inputs.has("tile"):
+	if result.inputs.has("tile"):
 		# street_point() does not count an avenue on the east or south edge of the tile as inside it.
 		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		var out := (bottom - Vector2(item.ramp["top"].x, item.ramp["top"].z)).normalized()
 		var end := result.rect.end
 		for point: Vector2 in [Vector2(end.x, bottom.y), Vector2(bottom.x, end.y)]:
-			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < 20.0 and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
+			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < minf(20.0, item.street.distance_to(bottom)) and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
 				item.street = point - out * 0.05
 	if not item.street.is_finite():
 		return "no clear approach from the street"
@@ -957,7 +959,7 @@ static func _connected(grid: AStarGrid2D, stops: Array[Vector2], groups: Array[D
 			if not seen.has(next) and grid.is_in_boundsv(next) and not grid.is_point_solid(next):
 				seen[next] = true
 				queue.append(next)
-	var connected := origin.x >= 0 and float(seen.size()) >= float(free) * OPEN_SHARE
+	var connected := origin.x >= 0 and float(seen.size()) >= maxf(float(free) * OPEN_SHARE, float(grid.get_meta(&"open")) * LEFT_SHARE)
 	for stop in stops:
 		connected = connected and seen.has(_open_cell(grid, stop))
 	for cell in filled:
