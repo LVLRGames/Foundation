@@ -16,8 +16,6 @@ const EVERY := 0.1
 var streets := 0.0
 
 var _lights: Array[OmniLight3D] = []
-## Lamp position of every light in use.
-var _held: Dictionary = {}
 var _wait := 0.0
 
 
@@ -61,16 +59,13 @@ func _process(delta: float) -> void:
 		wanted[entry[1][0]] = entry[1]
 	var free: Array[OmniLight3D] = []
 	for light in _lights:
-		if not light.visible or not wanted.has(light.position):
+		# What is left in `wanted` has no light yet.
+		if not light.visible or not wanted.erase(light.position):
 			light.visible = false
-			_held.erase(light.position)
 			free.append(light)
 	for at: Vector3 in wanted:
-		if _held.has(at):
-			continue
 		var lamp: Array = wanted[at]
 		var light: OmniLight3D = free.pop_back()
-		_held[at] = true
 		light.position = at
 		light.light_color = lamp[1]
 		light.light_energy = lamp[2] * (1.0 if lamp[4] else streets)
