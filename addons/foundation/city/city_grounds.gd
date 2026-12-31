@@ -24,6 +24,9 @@ const PLOT_NAMES := {LOT: "Car park", GARAGE: "Parking garage", PARK: "Park"}
 const STALL := Vector2(2.6, 5.0)
 const AISLE := 6.2
 const DRIVE := 5.6
+## Garage doors side by side, and the steepest way up to one.
+const GATE_STEP := 4.4
+const GATE_SLOPE := 0.2
 ## Garage: decks one parking module wide with a straight ramp beside them.
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
@@ -487,7 +490,9 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 		var end: Vector2 = item.street - out * (Gen.ROAD_HALF_WIDTH + 0.9)
 		if (end - door).dot(out) > 0.0:
 			site.paint(PackedVector2Array([door - side - out * 0.3, end - side, end + side, door + side - out * 0.3]), Color.WHITE, 0.07, {Style.OLD: BRICK, Style.MID: CONCRETE, Style.NEW: PAVING}[item.look.era])
-	if zone == Region.COMMERCIAL or (zone == Region.RESIDENTIAL and item.kind != Layout.HOUSE) or item.building.has_meta(&"farm"):
+	if item.kind == Layout.WAREHOUSE:
+		_gates(site, item, front)
+	if not item.gates.is_empty() or zone == Region.COMMERCIAL or (zone == Region.RESIDENTIAL and item.kind != Layout.HOUSE) or item.building.has_meta(&"farm"):
 		return
 	if item.building.has_meta(&"garage"):
 		var local: Vector2 = item.building.get_meta(&"garage") - front["a"]
@@ -516,6 +521,64 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 				site.put(_car(rng), _at(front, x + wide * 0.5, 3.2), front["in"] if rng.randf() < 0.6 else -front["in"], Vector3.ONE, 0.0, 0.1)
 			site.block(drive)
 			return
+
+
+## Garage doors go where lorries can drive straight in from the street: in a row on the longest wall that faces
+## it, as far from the front door as they can. Each has a ramp up to the floor and a drive to the road.
+static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
+	var asset := Style.gate_for(item)
+	if asset.is_empty():
+		return
+	var footprint: PackedVector2Array = item.building.footprint
+	var floor_height: float = item.base()
+	var door: Vector2 = (item.door_start + item.door_end) * 0.5
+	var best: Array[Dictionary] = []
+	var at_door := false
+	for index in footprint.size():
+		var a := footprint[index]
+		var b := footprint[(index + 1) % footprint.size()]
+		var length := a.distance_to(b)
+		var along := (b - a) / maxf(length, 0.01)
+		# Walls that face the street run along it with the building behind them.
+		if length < GATE_STEP + 0.6 or absf(along.dot(front["along"])) < 0.99 or not Geometry2D.is_point_in_polygon((a + b) * 0.5 + front["in"] * 0.2, footprint):
+			continue
+		var row: Array[Dictionary] = []
+		var from_start := not door.is_finite() or a.distance_to(door) > b.distance_to(door)
+		var x := GATE_STEP * 0.5 + 0.3
+		while x < length - GATE_STEP * 0.5 and row.size() < clampi(floori(length / 8.0), 1, 3):
+			var at := a + along * (x if from_start else length - x)
+			var deep: float = (at - front["a"]).dot(front["in"]) + front["gap"]
+			var top := Vector3(at.x, floor_height, at.y)
+			var reach := deep - 0.3
+			for step in range(1, 12):
+				var foot: Vector2 = at - front["in"] * minf(step * 0.75, reach)
+				var drop := floor_height - site.height(foot)
+				if absf(drop) <= GATE_SLOPE * at.distance_to(foot):
+					reach = at.distance_to(foot)
+					break
+			var bottom: Vector2 = at - front["in"] * reach
+			var drive := PackedVector2Array([at - along * 1.7 - front["in"] * 0.35, at + along * 1.7 - front["in"] * 0.35, at + along * 1.7 - front["in"] * (deep - 0.05), at - along * 1.7 - front["in"] * (deep - 0.05)])
+			var clear := not door.is_finite() or Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) > 0.1 or at.distance_to(door) > 3.2
+			if clear and absf(floor_height - site.height(bottom)) <= GATE_SLOPE * reach + 0.02 and site.is_free(drive, 1):
+				row.append({"wall": index, "x": (at - a).dot(along), "asset": asset, "drive": [bottom, along, deep - reach], "ramp": {"top": top, "bottom": Vector3(bottom.x, site.height(bottom), bottom.y), "width": 3.4, "thickness": 0.3}})
+			x += GATE_STEP if not row.is_empty() else 0.5
+		# The hall is behind the wall with the front door, so that wall comes first.
+		if row.size() > best.size() and not at_door:
+			best = row
+			at_door = door.is_finite() and Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) < 0.1
+		elif not row.is_empty() and door.is_finite() and Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) < 0.1:
+			best = row
+			at_door = true
+	for gate in best:
+		var bottom: Vector2 = gate["drive"][0]
+		var side: Vector2 = gate["drive"][1] * 1.7
+		var end: Vector2 = bottom - front["in"] * (gate["drive"][2] - 0.05)
+		if gate["drive"][2] > 0.3:
+			site.paint(PackedVector2Array([bottom - side, bottom + side, end + side, end - side]), Color.WHITE, 0.1, CONCRETE)
+		var up := Vector2(gate["ramp"]["top"].x, gate["ramp"]["top"].z)
+		site.block(PackedVector2Array([up - side, up + side, end + side, end - side]))
+		gate.erase("drive")
+	item.gates.assign(best)
 
 
 ## A footprint seen from the street: (first x, last x, distance of the nearest wall).

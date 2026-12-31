@@ -22,15 +22,15 @@ const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
-## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of
+## In the kit, but not placed yet: parts of towers and churches, kerbs and road pieces, and the insides of
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
 	"bleachers", 
 	"cauldron", "claw_machine", "cook_hearth",
-	"double_door", "ferris_wheel", 
-	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "keep_tower",
+	"double_door", "ferris_wheel", "gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal",
+	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "keep_tower",
 	"neon_wall", "observatory", "privy_seat", 
-	"stone_circle",
+	"stone_circle", "swing_door",
 	"tall_idol", "tapestry", 
 	"tower_lobby", 
 	"wall_sconce", "wash_tub", "water_tower", "wine_rack", 
@@ -147,6 +147,9 @@ func _test_catalog() -> void:
 		for piece: Array in group:
 			words[piece[0]] = true
 	var name := RegEx.create_from_string("\"([a-z_]+)\"")
+	for makes: Array in Planner.MAKES.values() + [Planner.PLAIN_MAKES]:
+		for make: String in makes:
+			words[make] = true
 	for file in ["style", "streets", "grounds", "district", "border", "builder", "water", "services"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
@@ -161,7 +164,8 @@ func _test_catalog() -> void:
 			var type := Kit.type_of(asset)
 			if not words.has(type) and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
 				idle[type] = true
-		for type in WAITING:
+		# The parts of a door are hung with it.
+		for type: String in WAITING + Array(Kit.PARTS):
 			idle.erase(type)
 		_check(idle.is_empty(), "%s: all %d models are of a type the city places or that waits for its place %s" % [period, Kit.PIECES.size(), idle.keys()])
 		var bare := PackedStringArray()
@@ -375,6 +379,10 @@ func _test_plan(seed: int) -> void:
 
 	_check(climbable * 4 >= tall * 3, "seed %d: at least three in four open multistorey buildings have stairs (%d of %d)" % [seed, climbable, tall])
 	_check_windows(result, plan, seed)
+	var odd := PackedStringArray()
+	for item in plan.buildings:
+		odd.append_array(opening_problems(item))
+	_check(odd.is_empty(), "seed %d: glass, garage doors and doors are the same inside and outside, and lead somewhere %s" % [seed, odd.slice(0, 4)])
 	_check_street(result, plan, seed)
 
 
@@ -410,6 +418,56 @@ func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 	return problems
 
 
+## What is wrong with the holes in the walls of a building and with its doors.
+static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
+	var problems := PackedStringArray()
+	var id := item.building.stable_id
+	var gates := 0
+	for wall in Planner.walls(item):
+		var holes := Planner.holes(wall)
+		for index in holes.size():
+			if holes[index].position.x < -0.01 or holes[index].end.x > wall["length"] + 0.01 or holes[index].end.y > item.building.height + 0.01:
+				problems.append("%s has a hole beyond its wall" % id)
+			for other in range(index + 1, holes.size()):
+				if holes[index].grow(-0.01).intersects(holes[other]):
+					problems.append("%s has two holes in one place" % id)
+		for pane: Rect2 in wall["panes"]:
+			if floori(pane.position.y / item.building.floor_height) != floori((pane.end.y - 0.01) / item.building.floor_height):
+				problems.append("%s has a shop window across a floor" % id)
+		for gate: Rect2 in wall["gates"]:
+			gates += 1
+			if not item.enterable:
+				continue
+			var middle: Vector2 = wall["a"] + wall["along"] * gate.get_center().x - wall["out"] * 1.2
+			var behind := item.levels[0].rooms.filter(func(room: Planner.RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(middle, room.room.boundary))
+			var bay := Planner._door_zone(middle - wall["along"] * 1.4, middle + wall["along"] * 1.4, -wall["out"], 1.5, 0.0)
+			if behind.is_empty() or behind[0].type in Layout.PRIVATE:
+				problems.append("%s has a garage door that leads into %s" % [id, "a wall" if behind.is_empty() else behind[0].type])
+			elif behind[0].furniture.any(func(piece: Dictionary) -> bool: return piece["transform"].origin.y < item.floor.elevation + 0.3 and not Geometry2D.intersect_polygons(Gen.box_corners_2d(piece["transform"], piece["size"]), bay).is_empty()):
+				problems.append("%s has furniture in the way of a garage door" % id)
+	if gates != item.gates.size():
+		problems.append("%s shows %d of %d garage doors" % [id, gates, item.gates.size()])
+	for gate in item.gates:
+		var way: Vector3 = gate["ramp"]["bottom"] - gate["ramp"]["top"]
+		if absf(way.y) > 0.21 * Vector2(way.x, way.z).length() + 0.02:
+			problems.append("%s has a garage door no car can get up to" % id)
+	if item.fronts.any(func(front: Dictionary) -> bool: return Kit.panes(front["asset"]).is_empty() and Kit.PIECES[front["asset"]].has("glass")):
+		problems.append("%s has a shop front without glass" % id)
+	if not item.enterable:
+		return problems
+	for door in item.doors:
+		if Kit.opens(door["asset"]) == "fixed" or Kit.door_part(door["asset"], "_frame").is_empty():
+			problems.append("%s has a door that cannot open: %s" % [id, door["asset"]])
+	for level in item.levels:
+		for portal in level.portals:
+			var middle := (portal.start + portal.end) * 0.5
+			var hung := item.doors.any(func(door: Dictionary) -> bool: return door["level"] == level.index and Vector2(door["frame"].origin.x, door["frame"].origin.z).distance_to(middle) < 0.05)
+			var shut := level.rooms.any(func(room: Planner.RoomPlan) -> bool: return room.type in Planner.SHUT_ROOMS and room.room.room_id in [portal.room_a_id, portal.room_b_id])
+			if shut and not hung:
+				problems.append("%s has a bathroom or store without a door" % id)
+	return problems
+
+
 ## Samples each window's inside face and looks for anything built within reach of it.
 func _check_windows(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -> void:
 	var crossed := 0
@@ -421,7 +479,11 @@ func _check_windows(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) -
 			if facade.parent_id != item.building.stable_id:
 				continue
 			var fitted: Array = item.windows[facade.stable_id]
-			before += Planner.window_rects(facade).size()
+			var edge := Planner.wall_index(item.building.footprint, facade.start, facade.end)
+			var reversed := facade.start.distance_to(item.building.footprint[edge]) > 1.0
+			for rect in Planner.window_rects(facade):
+				# A shop front or a garage door takes the place of the windows behind it.
+				before += int(not Planner._behind_front(item, edge, rect if not reversed else Rect2(facade.start.distance_to(facade.end) - rect.end.x, rect.position.y, rect.size.x, rect.size.y)))
 			after += fitted.size()
 			for level in item.levels:
 				original += Planner.window_rects(facade, level.index).filter(func(rect: Rect2) -> bool: return _window_crossed(item, level, facade, rect)).size()
@@ -630,6 +692,7 @@ func _test_demo(seed: int) -> void:
 				var above := space.intersect_ray(probe)
 				clear = clear and (above.is_empty() or not String(above["collider"].get_path()).contains("/Terrain/"))
 	_check(clear, "no terrain pokes through the floor of an open building")
+	await _test_doors(demo, player, open)
 	_test_light(demo, open[0])
 
 	# A closed building and the edge of the map are both solid.
@@ -710,6 +773,45 @@ func _test_light(demo: Node3D, item: Planner.BuildingPlan) -> void:
 	camera.global_transform = was
 	var hidden: Array = demo.find_children("Occluder", "OccluderInstance3D", true, false)
 	_check(not hidden.is_empty() and hidden.any(func(node: Node) -> bool: return String(node.get_path()).contains(String(item.building.stable_id))), "houses hide what is behind them")
+
+
+## Key E opens the street door for whoever stands in front of it, and shuts it behind them.
+func _test_doors(demo: Node3D, player: CharacterBody3D, open: Array[Planner.BuildingPlan]) -> void:
+	var item := open[0]
+	var door := item.doors[0]
+	var frame: Transform3D = door["frame"]
+	var out := frame.basis.z
+	var space := demo.get_world_3d().direct_space_state
+	var free := func() -> bool:
+		var probe := PhysicsRayQueryParameters3D.create(frame.origin + Vector3.UP + out, frame.origin + Vector3.UP - out)
+		probe.exclude = [player.get_rid()]
+		return space.intersect_ray(probe).is_empty()
+	var seen := []
+	door["open"] = true
+	for step in 3:
+		# From outside, then from inside; the first press shuts what the walk through the house left open.
+		player.global_position = frame.origin + Vector3.UP + out * (1.4 if step < 2 else -1.4)
+		player.call("face_point", frame.origin)
+		await physics_frame
+		await process_frame
+		_press(demo, KEY_E)
+		for tick in 240:
+			await physics_frame
+		seen.append(free.call())
+	_check(seen == [false, true, false], "E opens and shuts the street door %s" % [seen])
+	var all: Array = []
+	for each in open:
+		all.append_array(each.doors.filter(func(one: Dictionary) -> bool: return one["kind"] == &"room"))
+	_check(all.size() > open.size(), "there are doors between rooms (%d)" % all.size())
+
+
+## Opens the shut doors around the player, as key E does.
+func _open_doors(player: CharacterBody3D) -> void:
+	for doors in get_nodes_in_group(&"foundation_doors"):
+		for index in doors.doors.size():
+			var way: Vector3 = doors.doors[index]["frame"].origin - player.global_position
+			if not doors.doors[index]["open"] and absf(way.y + 0.9) < 0.6 and Vector2(way.x, way.z).length() < 1.6:
+				doors.use(index)
 
 
 ## Tents and huts are single models: walk from in front of the door to just inside it.
@@ -933,6 +1035,7 @@ func _walk(player: CharacterBody3D, route: PackedVector3Array) -> String:
 		var ticks := 0
 		while Vector2(player.global_position.x - target.x, player.global_position.z - target.z).length() > 0.15:
 			player.call("face_point", target)
+			_open_doors(player)
 			await physics_frame
 			ticks += 1
 			if ticks > limit:
