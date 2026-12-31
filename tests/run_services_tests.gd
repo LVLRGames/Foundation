@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_test_city(Region.new(seed, 3))
 	_test_outskirts(Region.new(seed, 3))
 	_test_rooms(Region.new(seed, 3))
+	_test_skyline(Region.new(seed, 3))
 	print("Foundation services assertions: %s" % ("PASS" if _failures.is_empty() else "FAIL (%d)" % _failures.size()))
 	quit(0 if _failures.is_empty() else 1)
 
@@ -188,3 +189,53 @@ func _test_rooms(region: Region) -> void:
 	_check(lacks * 25 <= wanted, "at most one essential piece of furniture in 25 has no room: %d of %d %s" % [lacks, wanted, lacking])
 	_check(turned.is_empty(), "all %d rows of seats face the stage %s" % [seats, turned.slice(0, 3)])
 	_check(District.level()["motor"] or lifts == 0, "%d lifts" % lifts)
+
+
+## Buildings are as high as their time could build, every floor stands on the one below, and a tower is one
+## building from the pavement to its top.
+func _test_skyline(region: Region) -> void:
+	var limit: int = District.level().get("rise", District.level()["floors"])
+	var highest := 0
+	var wrong := PackedStringArray()
+	var towers := 0
+	var makes: Dictionary = {}
+	var street := Vector2.ZERO
+	for tile in region.city_tiles():
+		var result := Tile.generate(region, tile)
+		var plan := Planner.survey(result)
+		for item in plan.buildings:
+			var floors: int = item.building.floor_count
+			var below := item.building.footprint
+			var at := item.building.height
+			for stage: Dictionary in item.look.stages:
+				floors += stage["floors"]
+				if absf(stage["from"] - at) > 0.01 or Geometry2D.offset_polygon(below, 0.05).is_empty() or not Geometry2D.clip_polygons(stage["outline"], Geometry2D.offset_polygon(below, 0.05)[0]).is_empty():
+					wrong.append("%s: a floor hangs in the air" % item.building.stable_id)
+				below = stage["outline"]
+				at = stage["to"]
+			highest = maxi(highest, floors)
+			if item.look.family.is_empty():
+				if floors > 13 and not item.building.has_meta(&"church"):
+					wrong.append("%s: %d floors, but no tower" % [item.building.stable_id, floors])
+				continue
+			towers += 1
+			makes[item.look.family] = true
+			Planner.outline(result, item)
+			for wall in Planner.walls(item):
+				for level in item.building.floor_count:
+					var bays: Array = item.fronts.filter(func(front: Dictionary) -> bool: return front["wall"] == wall["index"] and front["level"] == level)
+					var covered: float = bays.reduce(func(sum: float, front: Dictionary) -> float: return sum + 4.0 * front["scale"], 0.0)
+					if covered < wall["length"] - 0.9 or bays.any(func(front: Dictionary) -> bool: return not String(front["asset"]).contains(item.look.family.trim_suffix("_ruin")) and Kit.PIECES[front["asset"]].get("family", "") != item.look.family):
+						wrong.append("%s: floor %d is not part of the tower" % [item.building.stable_id, level])
+				for pane: Rect2 in wall["panes"]:
+					street.x += pane.get_area() if pane.position.y < 3.0 else 0.0
+				for pane: Rect2 in wall["blank"]:
+					street.y += pane.get_area() if pane.position.y < 3.0 else 0.0
+			for wall: Dictionary in item.look.upper:
+				if wall["out"].dot(Planner._inward(item.look.stages[wall["stage"]]["outline"], wall["a"], wall["b"])) > -0.9:
+					wrong.append("%s: an upper wall faces inwards" % item.building.stable_id)
+	_check(wrong.is_empty(), "every storey stands on the one below, and every tower is one building %s" % [wrong.slice(0, 4)])
+	_check(highest <= limit, "the highest of all buildings has %d floors, %d are possible" % [highest, limit])
+	if limit > 12:
+		_check(highest > limit / 2 and towers > 20, "%d towers in %d styles" % [towers, makes.size()])
+		_check(street.x > street.y * 2.0, "%.0f of %.0f square metres of glass at street level have a room behind them" % [street.x, street.x + street.y])

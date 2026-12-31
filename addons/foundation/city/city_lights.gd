@@ -20,6 +20,10 @@ var _wait := 0.0
 
 
 func _ready() -> void:
+	# Room for the shadows of 32 lamps, all of one size. With places of different sizes, lamps keep moving to
+	# a better one, and every move draws the shadow anew, each frame.
+	for quadrant in 4:
+		get_viewport().set_positional_shadow_atlas_quadrant_subdiv(quadrant, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16)
 	for index in COUNT:
 		var light := OmniLight3D.new()
 		light.visible = false

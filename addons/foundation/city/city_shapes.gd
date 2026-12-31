@@ -514,33 +514,65 @@ static func _add_cathedral(result: Gen.AreaResult) -> bool:
 # --- Towers
 
 const STOREY := 3.2
-## Share of the large plots downtown that carry a tower: a few high ones among many low ones.
-const TOWERS := 0.3
-## Share of the towers that rise straight from the street instead of standing on an older building.
-const WHOLE := 0.75
+## Share of the buildings of a district that go on above the floors people can walk through, in the centre
+## of town. It falls to a third of that at the edge.
+const RISING := {&"business": 0.85, &"commercial": 0.6, &"condo": 0.6, &"projects": 0.55, &"administrative": 0.4, &"innercity": 0.4,
+	&"entertainment": 0.35, &"shopping": 0.25, &"seaside": 0.2, &"rundown": 0.2}
+## How the floors of a high building are divided from below, as [share of the floors, form]: "same" is as wide
+## as what is below it, "in" steps back on all sides and "cut" on one.
+const FORMS := [[[1.0, "same"]], [[0.72, "same"], [0.28, "in"]], [[0.6, "same"], [0.4, "cut"]], [[0.5, "same"], [0.3, "in"], [0.2, "in"]], [[1.0, "in"]], [[0.45, "same"], [0.3, "cut"], [0.25, "in"]]]
 
-## The closed floors of a skyscraper above the ones people can walk through, each part narrower than
-## the one below: {"outline", "from", "to"} with heights above the ground floor.
-static func tower(building: FoundationBuildingRecord, density: float, stepped: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	var stages: Array[Dictionary] = []
-	if density < 0.5 or building.floor_count < 3 or rng.randf() > TOWERS:
-		return stages
-	var foot: PackedVector2Array = building.get_meta(&"wings")[0] if building.has_meta(&"wings") else building.footprint
-	var floors := roundi(rng.randf_range(9.0, 26.0) * density)
-	var shares: Array = [0.5, 0.3, 0.2] if stepped else [[1.0], [0.68, 0.32]][rng.randi_range(0, 1)]
+
+## How many closed floors stand on top of the ones people can walk through. Many buildings get a few and a few
+## get many, the more the nearer to the centre of town, up to `limit` floors in all.
+static func closed_floors(building: FoundationBuildingRecord, district: StringName, density: float, limit: int, rng: RandomNumberGenerator) -> int:
+	if building.floor_count < mini(3, limit) or rng.randf() > RISING.get(district, 0.0) * (0.33 + 0.67 * density):
+		return 0
+	var least := minf(7.0, limit - 2.0)
+	return maxi(0, roundi(lerpf(least, maxf(least + 2.0, limit * density * density), pow(rng.randf(), 1.6))) - building.floor_count)
+
+
+## The parts of a building above its walkable floors, each standing on the one before: {"outline", "from", "to",
+## "floors"} with heights above the ground floor. `joints` gives the places where a wall can be divided.
+static func stages(building: FoundationBuildingRecord, floors: int, forms: Array, joints: Callable, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	var outline := building.footprint
 	var at := building.height
-	var inset := rng.randf_range(0.8, 2.0)
-	if rng.randf() < WHOLE and not building.has_meta(&"wings"):
-		inset = 0.0
-	for share: float in shares:
-		var outline: Array = [foot] if inset == 0.0 else Geometry2D.offset_polygon(foot, -inset, Geometry2D.JOIN_MITER)
-		if outline.size() != 1 or _narrowest(outline[0]) < 8.5:
+	for part: Array in forms:
+		var next := outline
+		if part[1] == "in":
+			var pieces := Geometry2D.offset_polygon(outline, -rng.randf_range(1.8, 3.2), Geometry2D.JOIN_MITER)
+			next = pieces[0] if pieces.size() == 1 else PackedVector2Array()
+		elif part[1] == "cut":
+			next = _cut(outline, joints, rng)
+		if next.size() < 3 or _narrowest(next) < (8.0 if floors > 2 else 5.0):
 			break
-		var high := maxi(2, roundi(floors * share)) * STOREY
-		stages.append({"outline": outline[0], "from": at, "to": at + high, "whole": inset == 0.0})
-		at += high
-		inset += rng.randf_range(1.6, 2.6)
-	return stages
+		if Geometry2D.is_polygon_clockwise(next) != Geometry2D.is_polygon_clockwise(outline):
+			next.reverse()
+		var count := maxi(1, roundi(floors * float(part[0])))
+		list.append({"outline": next, "from": at, "to": at + count * STOREY, "floors": count})
+		at += count * STOREY
+		outline = next
+	return list
+
+
+## One side of an outline, divided across its longest edge.
+static func _cut(outline: PackedVector2Array, joints: Callable, rng: RandomNumberGenerator) -> PackedVector2Array:
+	var longest := 0
+	for index in outline.size():
+		if outline[index].distance_to(outline[(index + 1) % outline.size()]) > outline[longest].distance_to(outline[(longest + 1) % outline.size()]) + 0.01:
+			longest = index
+	var a := outline[longest]
+	var b := outline[(longest + 1) % outline.size()]
+	var along := (b - a).normalized()
+	var places: Array = Array(joints.call(a, b)).filter(func(at: float) -> bool: return at > 0.38 * a.distance_to(b) and at < 0.68 * a.distance_to(b))
+	if places.is_empty():
+		return PackedVector2Array()
+	var middle: Vector2 = a + along * places[rng.randi_range(0, places.size() - 1)]
+	var side := along * (1.0 if rng.randf() < 0.5 else -1.0) * 500.0
+	var across := along.orthogonal() * 500.0
+	var pieces := Geometry2D.intersect_polygons(outline, PackedVector2Array([middle - across, middle + across, middle + across + side, middle - across + side]))
+	return pieces[0] if pieces.size() == 1 else PackedVector2Array()
 
 
 static func _narrowest(outline: PackedVector2Array) -> float:

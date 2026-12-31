@@ -391,11 +391,13 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 		var type := &"reception" if draft.kind in [OFFICE, CLINIC] else &"lobby"
 		level.root = _cell(level, draft, type, draft.s0, s0, draft.foyer_span.x, draft.foyer_span.y)
 		level.cells[hall].links.append(level.root)
-		var beside: Array = {OFFICE: [&"meeting", &"waiting"], CLINIC: [&"waiting", &"office"]}.get(draft.kind, [&"storage", &"laundry"])
+		# These rooms have the windows to the street, so no stores go here.
+		var beside: Array = {OFFICE: [&"meeting", &"waiting"], CLINIC: [&"waiting", &"office"], SHOP: [SHOP, SHOP], CAFE: [CAFE, CAFE], FLATS_OVER_SHOP: [SHOP, SHOP], APARTMENTS: [&"office", &"break_room"]}.get(draft.kind, [&"office", &"storage"])
 		for side in 2:
 			var t := Vector2(draft.t0, draft.foyer_span.x) if side == 0 else Vector2(draft.foyer_span.y, draft.t1)
 			if t.y - t.x > 0.1:
-				_cell(level, draft, beside.pop_front(), draft.s0, s0, t.x, t.y, [level.root])
+				var kind: StringName = beside.pop_front()
+				_cell(level, draft, kind if t.y - t.x > 2.6 else &"storage", draft.s0, s0, t.x, t.y, [level.root])
 	var has_lobby := ground and draft.lobby != Vector2.ZERO
 	if has_lobby:
 		var type: StringName = {HOUSE: &"hall", OFFICE: &"reception", CLINIC: &"reception"}.get(draft.kind, &"lobby")

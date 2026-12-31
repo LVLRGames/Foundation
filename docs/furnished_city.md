@@ -8,7 +8,7 @@
 | `city_layout.gd` | Node-free floor plans: what a building is, and which rooms go where on each floor. |
 | `city_region.gd` | The whole city as a function of its seed: districts, density, ground height, streets and their names, and what closes the city in. |
 | `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
-| `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the closed floors of towers. |
+| `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the floors added on top of a building. |
 | `city_style.gd` | How a building looks: age, name, walls, roof, entrance, signs and rooftop. |
 | `city_grounds.gd` | Paving, gardens, yards, car parks, parking garages and parks. |
 | `city_streets.gd` | Street names, power lines, lamps, signals, signs, bus stops, parked cars and sidewalk furniture. |
@@ -150,14 +150,16 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 ## Limits
 
 - Buildings on wedge-shaped plots get a plain box or lose their thin end; a plot too small for that stays open ground.
-- Only the lower floors of a tower can be entered; the stepped part above them is solid.
+- Only the lower floors of a tower can be entered; the floors above them are closed, with dark rooms behind the glass.
+- **Skylines**: `District.LEVELS[...]["rise"]` is the most floors a building may have in a period (modern 36, future 44, noir 30, wasteland 26, western 7, medieval 5). `Style._raise` decides how a building grows: as a tower from one family of kit pieces (`"family"` in the `.json`) from the pavement to the crown, or by adding floors of its own walls, set back or not, up to about 13. A family needs at least `tower_wall` and `tower_entrance`; everything else (base, lobby, pier, corners, ledges, bands, top, crown) is used if it is there. A tower's walls have bays of 4 m by one storey; the rooms behind them get the same glass, and rooms without daylight get dark panes.
+- `Style._dress_roof` gives every roof level what belongs on it: stairs and lift houses, plant, terraces, gardens, greenhouses, sawtooth or lantern lights on halls.
 - Courtyards are open at the back (U, E): a footprint cannot have a hole, so there is no O shape.
 - The seed decides the shapes, so a city differs from the one the same seed gave before they were added.
 - The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
 - All surface colours come from a palette of 64 (`Resurrect 64`). `Surface.row_for` and `ground.gdshader` pick the nearest one, so any colour may be asked for. Light and fog then shade it. Small flat pictures (vines, signs, hanging things) are the second surface of a mesh, drawn by `sprite.gdshader`.
 - `Assets.set_lights` sets how bright lit things are and the light under street lamps. In the demo, L goes through day, dusk and night.
-- **Lamps**: `city_lights.gd` holds 20 real lights and gives them to the lamps nearest to the camera (`Builder.LAMPS` sets the light of each type). Farther street lamps only show as pools on the ground, which fade out where the real light takes over. Their shadows are kept until something in reach changes, so no shader that casts shadows may use `TIME`: `sprite.gdshader` gets its time from the streamer.
-- **Glass** mirrors the sky and a skyline (`glass.gdshaderinc`). On shop fronts, towers and shut houses it also shows a drawn room; open houses have real rooms behind clear panes. Shop fronts and tower walls need `"glass": [x0, y0, x1, y1, z]` in the kit's `.json`; mall fronts have theirs in `Kit.MALLS`. `Kit.open_front` takes the panes out of a shop front, since the builder puts clear ones into the wall.
+- **Lamps**: `city_lights.gd` holds 20 real lights and gives them to the lamps nearest to the camera (`Builder.LAMPS` sets the light of each type). Farther street lamps only show as pools on the ground, which fade out where the real light takes over. Their shadows are kept until something in reach changes, so no shader that casts shadows may use `TIME` (`sprite.gdshader` gets its time from the streamer), and all places in the shadow atlas have one size: with several sizes, lamps move between them in every frame.
+- **Glass** mirrors the sky and a skyline (`glass.gdshaderinc`). On shop fronts, towers and shut houses it also shows a drawn room; open houses have real rooms behind clear panes. Shop fronts and tower walls need `"glass": [x0, y0, x1, y1, z]` in the kit's `.json`; mall fronts have theirs in `Kit.MALLS`. `Kit.unglazed` gives the same piece without its panes, since the builder puts clear ones into the wall.
 - **Hidden parts**: buildings, floors and roofs are occluders, those of open houses with holes for windows and doors. Trim and things under 0.7 m throw no sun shadow, and suns skip furniture (`INDOOR_LAYER`).
 - From about 60 m a window is a flat picture of two triangles (`_add_panes`); the real one stops at 100 m.
 - Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
