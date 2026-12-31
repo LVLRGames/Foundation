@@ -296,12 +296,30 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 		if portal.portal_kind == FoundationInteriorPortal.KIND_EXTERIOR:
 			item.door_start = portal.start
 			item.door_end = portal.end
+	if building.has_meta(&"church") and item.door_start.is_finite():
+		_center_door(item)
 	item.ramp = result.ramp if selected else Gen.entry_ramp_for(result, building, item.floor)
 	item.closed_reason = _entry_problem(result, item)
 	if not item.closed_reason.is_empty():
 		return item
 	item.enterable = true
 	return item
+
+
+## The door of a church is in the middle of its front, and that of a cathedral is wide.
+static func _center_door(item: BuildingPlan) -> void:
+	var wall := wall_index(item.building.footprint, item.door_start, item.door_end)
+	if wall < 0:
+		return
+	var a := item.building.footprint[wall]
+	var b := item.building.footprint[(wall + 1) % item.building.footprint.size()]
+	var half := (item.door_end - item.door_start).normalized() * (1.1 if item.building.has_meta(&"cathedral") else item.door_start.distance_to(item.door_end) * 0.5)
+	for portal in item.floor.portals:
+		if portal.portal_kind == FoundationInteriorPortal.KIND_EXTERIOR:
+			portal.start = (a + b) * 0.5 - half
+			portal.end = (a + b) * 0.5 + half
+			item.door_start = portal.start
+			item.door_end = portal.end
 
 
 static func _seed_for(result: Gen.AreaResult, building: FoundationBuildingRecord) -> int:
@@ -365,11 +383,14 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 					openings.append(rect)
 		if item.building.has_meta(&"church"):
 			openings.clear()
-			var count := floori((length - 1.6) / 3.4)
-			for step in count:
+			var grand: bool = item.building.has_meta(&"cathedral")
+			var count := Style.church_bays(item.building, length)
+			for step in count if not (grand and door.has_area()) else 0:
 				var middle := length * (step + 0.5) / count
-				var rect := Rect2(middle - 0.55, 1.0, 1.1, 3.3)
+				var rect := Rect2(middle - 0.55, 1.0, 1.1, 3.3) if not grand else Rect2(middle - 1.0, 3.2, 2.0, 5.6)
 				var hidden := Geometry2D.offset_polygon(item.building.get_meta(&"church"), 1.0)[0]
+				if grand and Geometry2D.is_point_in_polygon(a + along * middle, Geometry2D.offset_polygon(item.building.get_meta(&"cathedral")[1], 1.0)[0]):
+					continue
 				if not (door.has_area() and rect.intersects(door.grow(0.7))) and not Geometry2D.is_point_in_polygon(a + along * middle, hidden):
 					openings.append(rect)
 		list.append({"a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "door": door})

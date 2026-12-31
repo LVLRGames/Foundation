@@ -696,7 +696,9 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		var steeple := StaticBody3D.new()
 		steeple.name = "Steeple"
 		node.add_child(steeple)
-		_add_solid(steeple, building.get_meta(&"church"), ground, base + 14.0)
+		_add_solid(steeple, building.get_meta(&"church"), ground, base + (14.0 if not building.has_meta(&"cathedral") else 34.0))
+		if building.has_meta(&"cathedral"):
+			_add_solid(steeple, building.get_meta(&"cathedral")[1], ground, base + 34.0)
 	if not look.stages.is_empty():
 		var tower := StaticBody3D.new()
 		tower.name = "Tower"
@@ -939,6 +941,8 @@ static func _woodwork(item: Planner.BuildingPlan) -> Color:
 ## Surface of the walls or the floor of a room.
 static func _lining(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, part: String) -> Surface:
 	var look: Style.Look = item.look
+	if part == "walls" and item.building.has_meta(&"cathedral"):
+		return context.surface("indoor:" + look.wall)
 	var homely: bool = item.kind in [Layout.HOUSE, Layout.APARTMENTS] or room.flat > 0
 	var kind := "home" if homely else "public"
 	for name: String in LININGS:
@@ -1114,8 +1118,26 @@ static func _tidy(polygon: PackedVector2Array) -> PackedVector2Array:
 	return points
 
 
+## Stone ribs from corbels between the windows of a cathedral up to the middle of its ceiling.
+static func _vault(stone: Surface, item: Planner.BuildingPlan, ceiling: float) -> void:
+	for wall in Planner.walls(item):
+		if wall["length"] < 20.0:
+			continue
+		var bays := Style.church_bays(item.building, wall["length"])
+		var turn := Basis(Vector3.UP, atan2(-wall["out"].x, -wall["out"].y))
+		var half: float = Style.Shapes.CATHEDRAL.size.x * 0.5
+		var rise := ceiling - 7.4
+		for bay in range(1, bays):
+			var at: Vector2 = wall["a"] + wall["along"] * wall["length"] * bay / bays
+			var foot := Transform3D(turn, Vector3(at.x, item.floor.elevation, at.y))
+			stone.box(foot.translated_local(Vector3(0.0, 5.1, WALL + 0.14)), Vector3(0.45, 4.8, 0.28), Color.WHITE)
+			stone.box(foot.translated_local(Vector3(0.0, 7.4 + rise * 0.5, half * 0.5)) * Transform3D(Basis(Vector3.RIGHT, -atan2(rise, half)), Vector3.ZERO), Vector3(0.4, 0.4, Vector2(rise, half).length()), Color.WHITE)
+
+
 static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor: Surface, body: StaticBody3D) -> void:
 	var ceiling := item.building.floor_height - CEILING_DROP
+	if item.building.has_meta(&"cathedral"):
+		_vault(context.surface("indoor:" + item.look.wall), item, ceiling)
 	for level in item.levels:
 		for segment in level.partitions:
 			_partition(context, item, level, body, segment, 0.0, ceiling)
@@ -1575,9 +1597,11 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 		var covering := Color(Kit.TONES[look.covering])
 		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
 		if item.building.has_meta(&"church"):
-			var steeple := {"outline": item.building.get_meta(&"church"), "from": 0.0, "to": 13.5}
-			_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
-			_flat_polygon(paint, steeple["outline"], base + 13.5, Vector3.UP, covering)
+			var grand: bool = item.building.has_meta(&"cathedral")
+			for outline: PackedVector2Array in [item.building.get_meta(&"church")] + ([item.building.get_meta(&"cathedral")[1]] if grand else []):
+				var steeple := {"outline": outline, "from": 0.0, "to": 28.0 if grand else 13.5}
+				_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
+				_flat_polygon(paint, outline, base + steeple["to"], Vector3.UP, covering)
 		for stage: Dictionary in look.stages:
 			_stage_walls(surfaces["far"], stage, base, 0.0, Color(Kit.PIECES[look.tower_wall]["color"]))
 			_flat_polygon(paint, stage["outline"], base + stage["to"], Vector3.UP, covering)

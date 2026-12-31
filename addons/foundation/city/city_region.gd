@@ -191,6 +191,15 @@ func _choices(tile: Vector2i) -> Array[StringName]:
 	return District.INNER if offset.length() < 2.5 else District.OUTER
 
 
+## The tile whose cathedral the whole city can see: beside the centre, in the oldest quarter if there is one.
+func cathedral_tile() -> Vector2i:
+	var best := Vector2i.ZERO
+	for tile in city_tiles():
+		if tile != Vector2i.ZERO and zone(tile) == COMMERCIAL and (best == Vector2i.ZERO or district(tile) == &"historic") and district(best) != &"historic":
+			best = tile
+	return best
+
+
 ## Year of construction. The middle is oldest, but much of it has been rebuilt since.
 func year_for(tile: Vector2i, id: StringName) -> int:
 	var rng := rng_for("city_year:%s" % id)

@@ -170,6 +170,8 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		site.block(Geometry2D.offset_polygon(item.building.footprint, 0.3, Geometry2D.JOIN_MITER)[0])
 		if item.building.has_meta(&"church"):
 			site.block(item.building.get_meta(&"church"))
+			for part: PackedVector2Array in item.building.get_meta(&"cathedral", []):
+				site.block(part)
 	for path in Streets.paths(city):
 		site.block(path)
 	var district := StringName(result.inputs.get("district", String(Region.RESIDENTIAL)))

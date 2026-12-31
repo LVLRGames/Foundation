@@ -45,6 +45,8 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
 	Gen._reserve_parcel_right_of_way(result)
 	_clear_roundabouts(result, region.roundabouts(tile))
+	if region.radius > 0 and tile == region.cathedral_tile():
+		Shapes.claim_cathedral(result, streets)
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)

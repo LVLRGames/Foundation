@@ -26,8 +26,8 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
 	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "bridge_pier", "bridge_side", "butcher_counter", "canteen_table",
-	"cathedral_front", "cathedral_tower", "cathedral_window", "cauldron", "cell_bars", "city_dome", "claw_machine", "cook_hearth",
-	"crop_field", "crossing_spire", "dock_deck", "double_door", "evidence_board", "ferris_wheel", "flying_buttress", "gear_rack",
+	"cauldron", "cell_bars", "city_dome", "claw_machine", "cook_hearth",
+	"crop_field", "dock_deck", "double_door", "evidence_board", "ferris_wheel", "gear_rack",
 	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "judge_bench", "jury_box", "keep_tower",
 	"library_shelf", "neon_wall", "observatory", "order_counter", "potion_shelf", "privy_seat", "produce_stand", "public_benches",
 	"pupil_desk", "quay_steps", "quay_wall", "river_plants", "ship", "stands_corner", "stands_upper", "stands_upper_corner", "stone_circle",
@@ -68,6 +68,7 @@ func _run() -> void:
 		_test_layouts()
 		for seed in plan_seeds:
 			_test_plan(seed)
+			_test_cathedral(seed)
 	if _part == _parts and _tile.is_empty():
 		_test_pinned_area()
 	await _test_demo(walk_seed)
@@ -279,6 +280,20 @@ func _comfort_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		if serves and level.hatches.is_empty():
 			problems.append("the kitchen of %s has no serving window" % item.building.stable_id)
 	return problems
+
+
+func _test_cathedral(seed: int) -> void:
+	if not Kit.GROUPS.has(&"cathedral_front"):
+		return
+	var region := Region.new(seed, 3)
+	var result := Tile.generate(region, region.cathedral_tile())
+	var grand: Array = Planner.survey(result).buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"cathedral"))
+	_check(grand.size() == 1 and grand[0].enterable, "seed %d: the city has one cathedral and its doors are open" % seed)
+	if grand.is_empty():
+		return
+	var taken: Array = [grand[0].building.footprint, grand[0].building.get_meta(&"church")] + grand[0].building.get_meta(&"cathedral")
+	_check(not result.world.get_buildings().any(func(building: FoundationBuildingRecord) -> bool:
+		return building != grand[0].building and taken.any(func(part: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(part, building.footprint).is_empty())), "seed %d: nothing stands in its way" % seed)
 
 
 func _test_plan(seed: int) -> void:
