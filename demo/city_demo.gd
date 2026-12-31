@@ -9,6 +9,7 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
+const Doors = preload("res://addons/foundation/city/city_doors.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
@@ -16,7 +17,7 @@ const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 const Minimap = preload("res://demo/minimap.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   L day, dusk, night\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nElevator: E call or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   L day, dusk, night\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nE open or shut a door, call the elevator or go up   1-9 choose floor"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -240,6 +241,10 @@ func _physics_process(_delta: float) -> void:
 	var elevator := elevator_here() if not _flying else null
 	if elevator != null:
 		_place.text += "\n" + ("E next floor, or press 1-%d" % elevator.heights.size() if elevator.is_inside(_player.global_position) else "E call elevator")
+	elif not _flying:
+		var doors := doors_here()
+		if doors != null:
+			_place.text += "\nE %s" % ("shut" if doors.doors[_door(doors)]["open"] else "open")
 
 
 func _ground_height(at: Vector2) -> float:
@@ -294,6 +299,26 @@ func elevator_here() -> Elevator:
 	return null
 
 
+## The doors of the building with a door in reach, or null.
+func doors_here() -> Doors:
+	for node in get_tree().get_nodes_in_group(Doors.GROUP):
+		if _city.is_ancestor_of(node) and _door(node) >= 0:
+			return node
+	return null
+
+
+func _door(doors: Doors) -> int:
+	var camera := get_viewport().get_camera_3d()
+	return doors.find(_player.global_position, -camera.global_basis.z if camera != null else Vector3.ZERO)
+
+
+## Opens or shuts the door in reach.
+func use_door() -> void:
+	var doors := doors_here()
+	if doors != null and not _flying:
+		doors.use(_door(doors), _player.global_position)
+
+
 ## E calls the car or rides one floor up; a number rides to that floor.
 func use_elevator(floor_number := 0) -> void:
 	var elevator := elevator_here()
@@ -318,7 +343,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match event.keycode:
 		KEY_E:
-			use_elevator()
+			if elevator_here() != null:
+				use_elevator()
+			else:
+				use_door()
 		KEY_F:
 			if _flying:
 				_drop()

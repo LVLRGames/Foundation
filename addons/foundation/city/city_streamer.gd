@@ -128,6 +128,10 @@ func _exit_tree() -> void:
 	_leaving = true
 	_waiting = [[], [], []]
 	for id: int in _tasks:
+		# A worker that reads a mesh waits until this thread has served the renderer's queue.
+		while not WorkerThreadPool.is_task_completed(id):
+			RenderingServer.force_sync()
+			OS.delay_msec(1)
 		WorkerThreadPool.wait_for_task_completion(id)
 	_tasks.clear()
 	for job in _done:

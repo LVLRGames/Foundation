@@ -42,6 +42,17 @@ const SWAPS := {
 	"service_vehicle": ["classic_vehicle", "wagon"], "clock_tower": ["totem"], "noir_stand": ["market_stall"], "noodle_stall": ["market_stall"], "siege": ["wagon"],
 }
 
+## Mall fronts: the opening that people walk through, and their glass with the depth of its face.
+const MALLS := {
+	"mall_front_glass_mall": [Rect2(-1.56, 0.0, 3.12, 2.24), 0.437, [Rect2(-3.719, 0.0, 7.438, 4.837)]],
+	"mall_front_strip_mall": [Rect2(0.25, 0.0, 1.915, 2.45), 0.062, [Rect2(-4.58, 0.187, 1.915, 2.25), Rect2(-2.165, 0.187, 1.915, 2.25), Rect2(0.25, 0.187, 1.915, 2.25), Rect2(2.665, 0.187, 1.914, 2.25)]],
+	"mall_front_arcade_front": [Rect2(-0.65, 0.0, 1.3, 2.5), 0.062, [Rect2(-4.721, 0.125, 1.282, 2.362), Rect2(-2.681, 0.125, 1.282, 2.362), Rect2(-0.641, 0.125, 1.282, 2.362), Rect2(1.399, 0.125, 1.282, 2.362), Rect2(3.439, 0.125, 1.282, 2.362)]],
+	"mall_front_market_hall": [Rect2(0.17, 0.0, 1.32, 2.6), 0.0, []],
+}
+## Parts of a piece and versions of it, which are asked for by their full name and never chosen from a group.
+const PARTS: PackedStringArray = ["door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain"]
+const VERSIONS: PackedStringArray = ["_amber", "_green", "_3x3", "_4x4"]
+
 static var period := &""
 static var _catalog: Dictionary
 static var _indoor: Dictionary
@@ -98,6 +109,8 @@ static func use(name: StringName) -> Dictionary:
 var skins: Array[Material] = []
 var _meshes: Dictionary = {}
 var _library: MeshLibrary
+var _fronts: Dictionary = {}
+var _cutting := Mutex.new()
 
 
 ## Returns the kit mesh, or a plain box of the same size when the asset cannot be loaded.
@@ -126,11 +139,112 @@ func mesh(asset: StringName) -> Mesh:
 	return found
 
 
+## The glass of a shop front, as rectangles on the wall seen from its origin.
+static func panes(asset: StringName) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var glass: Array = PIECES[asset].get("glass", [])
+	if not glass.is_empty():
+		out.append(Rect2(glass[0], glass[1], glass[2] - glass[0], glass[3] - glass[1]))
+	out.assign(out + MALLS.get(String(asset).get_slice("@", 0), [0, 0, []])[2])
+	return out
+
+
+## Where people walk through a mall front.
+static func doorway(asset: StringName) -> Rect2:
+	return MALLS.get(String(asset).get_slice("@", 0), [Rect2()])[0]
+
+
+## The name of a part of a door: "_frame", "_leaf" or "_leaf_right". Empty when it has none.
+static func door_part(asset: StringName, part: String) -> StringName:
+	var name := String(asset).split("@")
+	name[0] += part
+	return StringName("@".join(name)) if PIECES.has(StringName("@".join(name))) else &""
+
+
+## How a door opens: swing, slide, lift, curtain, turn, vanish, or fixed when it does not.
+static func opens(asset: StringName) -> String:
+	var leaf := door_part(asset, "_leaf")
+	return PIECES[leaf].get("opens", "swing") if not leaf.is_empty() else "fixed"
+
+
+## The mesh of a shop front without its panes, which the builder puts into the wall behind it, and with its
+## doorway clear. Cut on first use, by any thread.
+func open_front(asset: StringName) -> Mesh:
+	_cutting.lock()
+	if not _fronts.has(asset):
+		_fronts[asset] = _open_front(asset, mesh(asset))
+	_cutting.unlock()
+	return _fronts[asset]
+
+
+func _open_front(asset: StringName, source: Mesh) -> Mesh:
+	var glass := panes(asset)
+	var face: float = MALLS.get(String(asset).get_slice("@", 0), [0, 0.05])[1] + 0.01
+	var way := doorway(asset)
+	return _rebuilt(source, func(a: Vector3, b: Vector3, c: Vector3) -> Array:
+		for pane in glass:
+			if [a, b, c].all(func(p: Vector3) -> bool: return minf(absf(p.x - pane.position.x), absf(p.x - pane.end.x)) < 0.01 and minf(absf(p.y - pane.position.y), absf(p.y - pane.end.y)) < 0.01 and p.z < face):
+				return []
+		var low := a.min(b).min(c)
+		var high := a.max(b).max(c)
+		var kept := [Vector3(-INF, -INF, INF)]
+		if not way.has_area() or low.y > way.end.y - 0.02 or high.x < way.position.x + 0.02 or low.x > way.end.x - 0.02:
+			return kept
+		if low.x > way.position.x - 0.02 and high.x < way.end.x + 0.02:
+			# Posts end above the doorway.
+			return [] if high.y < way.end.y + 0.02 else [Vector3(-INF, way.end.y, INF)]
+		# Rails end beside it.
+		kept.clear()
+		if low.x < way.position.x:
+			kept.append(Vector3(-INF, -INF, way.position.x))
+		if high.x > way.end.x:
+			kept.append(Vector3(way.end.x, -INF, INF))
+		return kept)
+
+
+## Copies a mesh. `keep` gets the corners of each triangle and returns how it goes on: an empty array drops
+## it, and each Vector3 in it is a copy pushed to x >= .x, y >= .y and x <= .z.
+static func _rebuilt(source: Mesh, keep: Callable) -> Mesh:
+	var out := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var count := points.size()
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(count))
+		var kept := PackedInt32Array()
+		var extra: Array[Array] = []
+		for index in range(0, indices.size(), 3):
+			for push: Vector3 in keep.call(points[indices[index]], points[indices[index + 1]], points[indices[index + 2]]):
+				for corner in 3:
+					var from := indices[index + corner]
+					if push == Vector3(-INF, -INF, INF):
+						kept.append(from)
+					else:
+						kept.append(count + extra.size())
+						extra.append([from, push])
+		if kept.is_empty():
+			continue
+		for kind in arrays.size() if not extra.is_empty() else 0:
+			if kind == Mesh.ARRAY_INDEX or arrays[kind] == null:
+				continue
+			var each: int = arrays[kind].size() / count
+			for entry in extra:
+				for step in each:
+					var value: Variant = arrays[kind][entry[0] * each + step]
+					if kind == Mesh.ARRAY_VERTEX:
+						value = Vector3(clampf(value.x, entry[1].x, entry[1].z), maxf(value.y, entry[1].y), value.z)
+					arrays[kind].append(value)
+		arrays[Mesh.ARRAY_INDEX] = kept
+		# The upper bits of the format say how the custom arrays are stored.
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, source.surface_get_format(surface) >> Mesh.ARRAY_FORMAT_CUSTOM_BASE << Mesh.ARRAY_FORMAT_CUSTOM_BASE)
+		out.surface_set_material(out.get_surface_count() - 1, source.surface_get_material(surface))
+	return out
+
+
 ## Loads everything now, so worker threads only ever read.
 func warm() -> void:
 	for asset: StringName in SIZES:
 		mesh(asset)
-
 
 ## Pattern and palette row of a wall, roof or ground.
 func surface(name: String) -> Vector2:
@@ -196,9 +310,10 @@ static func _sizes() -> Dictionary:
 static func _groups() -> Dictionary:
 	var out := {}
 	for id: StringName in PIECES:
-		if _indoor.has(PIECES[id]["type"]) or String(id).contains("@"):
+		var name := String(id)
+		if _indoor.has(PIECES[id]["type"]) or name.contains("@") or PIECES[id]["type"] in PARTS or Array(VERSIONS).any(func(version: String) -> bool: return name.contains(version)):
 			continue
-		var parts := String(id).split("_")
+		var parts := name.split("_")
 		for count in range(1, parts.size() + 1):
 			(out.get_or_add(StringName("_".join(parts.slice(0, count))), []) as Array).append(id)
 	return out

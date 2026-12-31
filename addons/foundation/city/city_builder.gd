@@ -9,6 +9,7 @@ const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Doors = preload("res://addons/foundation/city/city_doors.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 const SurfaceDrape = preload("res://addons/foundation/runtime/surface_drape.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
@@ -756,18 +757,18 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 			var xz := a + along * distance - out * depth
 			return Vector3(xz.x, base + height, xz.y)
 		var door: Rect2 = wall["door"]
-		var openings: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
-		for rect in openings:
-			if door.has_area() and rect.position.y < building.floor_height * 0.9 and look.fronts.any(func(front: Vector2) -> bool: return front.x < rect.end.x and front.y > rect.position.x):
-				continue
+		for rect: Rect2 in wall["openings"]:
 			var spot: Vector3 = point.call(rect.get_center().x, rect.position.y, 0.0)
 			context.place(StringName(look.windows[posmod(hash(Vector3i(spot * 10.0)), look.windows.size())]), Transform3D(facing, spot))
 			if building.has_meta(&"church"):
 				# Stained glass for the people inside as well.
 				context.place(StringName(look.windows[0]), Transform3D(facing.rotated(Vector3.UP, PI), point.call(rect.get_center().x, rect.position.y, Planner.WALL)))
-		if door.has_area():
-			openings.append(door)
+		var openings := Planner.holes(wall)
 		if not item.enterable:
+			for gate: Rect2 in wall["gates"]:
+				# Shut for good, with the wall whole behind it.
+				openings.erase(gate)
+				context.place(item.gates[0]["asset"], Transform3D(facing, point.call(gate.get_center().x, 0.0, 0.0)), Vector3(1.0, Planner.gate_scale(item, item.gates[0]["asset"]), 1.0))
 			_glaze(context.glass, wall, point, 0.1)
 			if door.has_area():
 				context.place(StringName(look.pieces["door"]), Transform3D(facing, point.call(door.get_center().x, 0.0, 0.0)), Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0))
@@ -805,6 +806,12 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 			# Seen from afar once the real walls of the tower are out of range.
 			_stage_walls(context.surface("far"), stage, base, 0.12, Color(Kit.PIECES[look.tower_wall]["color"]))
 			_flat_polygon(covering, stage["outline"], base + stage["to"], Vector3.UP, Color.WHITE)
+	for gate in item.gates:
+		var way := StaticBody3D.new()
+		way.name = "Drive"
+		node.add_child(way)
+		paint.box(AreaBuilder.ramp_transform(gate["ramp"]), AreaBuilder.ramp_size(gate["ramp"]), SIDEWALK)
+		_add_box(way, AreaBuilder.ramp_transform(gate["ramp"]), AreaBuilder.ramp_size(gate["ramp"]))
 	if item.enterable:
 		var step := StaticBody3D.new()
 		step.name = "Ramp"
@@ -867,7 +874,7 @@ static func _glaze(surface: Surface, wall: Dictionary, point: Callable, depth: f
 	var normal := Vector3(wall["out"].x, 0.0, wall["out"].y)
 	# Seen from outside, right is the other way on every second wall.
 	var turned: bool = Vector3.UP.cross(normal).dot(Vector3(wall["along"].x, 0.0, wall["along"].y)) < 0.0
-	for rect: Rect2 in wall["openings"]:
+	for rect: Rect2 in wall["openings"] + wall["panes"]:
 		var from := surface.vertices.size()
 		var x0 := rect.position.x - 0.1
 		var x1 := rect.end.x + 0.1
@@ -888,20 +895,18 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 	var surface := assets.surface("paint")
 	for wall in Planner.walls(item):
 		var out: Vector2 = wall["out"]
-		var facing := Basis(Vector3.UP, atan2(out.x, out.y))
 		var point := func(distance: float, height: float, depth: float) -> Vector3:
 			var xz: Vector2 = wall["a"] + wall["along"] * distance - out * depth
 			return Vector3(xz.x, base + height, xz.y)
-		var door: Rect2 = wall["door"]
-		if door.has_area():
+		_glaze(surface, wall, point, 0.1)
+	for door in item.doors:
+		if door["kind"] != &"room":
 			var leaf := MeshInstance3D.new()
-			leaf.name = "Leaf"
-			leaf.mesh = assets.kit.mesh(StringName(item.look.pieces["door"]))
+			leaf.mesh = assets.kit.mesh(door["asset"])
 			if leaf.mesh.get_surface_count() == 1:
 				leaf.material_override = assets.outdoors
-			leaf.transform = Transform3D(facing.scaled_local(Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0)), point.call(door.get_center().x, 0.0, 0.0))
+			leaf.transform = Doors.hung(door)
 			shut.add_child(leaf)
-		_glaze(surface, wall, point, 0.1)
 	var mesh := ArrayMesh.new()
 	Surface.add_glass(mesh, surface, assets.windows)
 	var instance := MeshInstance3D.new()
@@ -998,10 +1003,7 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 			var xz: Vector2 = wall["a"] + wall["along"] * distance - wall["out"] * depth
 			return Vector3(xz.x, base + height, xz.y)
 		_glaze(panes, wall, point, 0.1)
-		var holes: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
-		if (wall["door"] as Rect2).has_area():
-			holes.append(wall["door"])
-		_wall_face(hiding, point, holes, wall["length"], item.building.height, WALL * 0.5, Vector3.UP, Color.WHITE)
+		_wall_face(hiding, point, Planner.holes(wall), wall["length"], item.building.height, WALL * 0.5, Vector3.UP, Color.WHITE)
 	var indices := Geometry2D.triangulate_polygon(footprint)
 	for index in range(0, indices.size(), 3):
 		var corners: Array[Vector2] = [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]]
@@ -1017,6 +1019,10 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 		_build_stairs(item, indoor, body)
 	if not item.lift.is_empty():
 		_build_elevator(assets, item, node)
+	var doors := Doors.new()
+	doors.name = "Doors"
+	doors.setup(item.doors, assets.kit, assets.outdoors, assets.furniture)
+	node.add_child(doors)
 	context.add_surfaces(node, "Rooms")
 	var glass := ArrayMesh.new()
 	Surface.add_glass(glass, panes, assets.pane)
@@ -1041,9 +1047,7 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 	var paint_indoor := context.surface("indoor")
 	var outward := Vector3(wall["out"].x, 0.0, wall["out"].y)
 	var door: Rect2 = wall["door"]
-	var openings: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
-	if door.has_area():
-		openings.append(door)
+	var openings := Planner.holes(wall)
 	var point := func(distance: float, height: float, depth: float) -> Vector3:
 		var xz: Vector2 = a + along * distance - wall["out"] * depth
 		return Vector3(xz.x, base + height, xz.y)
@@ -1063,9 +1067,7 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 					part.append(Rect2(from - stretch[0], rect.position.y, minf(rect.end.x, stretch[1]) - from, rect.size.y))
 			var stretch_point := func(distance: float, up: float, depth: float) -> Vector3: return level_point.call(distance + stretch[0], up, depth)
 			_wall_face(stretch[2], stretch_point, part, stretch[1] - stretch[0], ceiling, WALL, -outward, Color.WHITE)
-		var skirting: Array[Rect2] = []
-		if door.has_area() and level.index == 0:
-			skirting.append(door)
+		var skirting := inside.filter(func(rect: Rect2) -> bool: return rect.position.y < 0.12)
 		_wall_face(paint_indoor, level_point, skirting, length, 0.12, WALL + 0.012, -outward, trim)
 	for rect in openings:
 		if rect.position.y >= _inner_top(item) - base:
@@ -1082,10 +1084,15 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 			paint.quad(point.call(x0, y0, 0.0), point.call(x1, y0, 0.0), point.call(x1, y0, WALL), point.call(x0, y0, WALL), Vector3.UP, trim)
 	var frame := Basis(Vector3.UP, -along.angle())
 	var top := _inner_top(item) - base
-	var spans: Array[Vector2] = [Vector2(0.0, length)]
+	var ways: Array[Rect2] = wall["gates"].duplicate()
 	if door.has_area():
-		spans = [Vector2(0.0, door.position.x), Vector2(door.end.x, length)]
-		_add_box(body, Transform3D(frame, point.call(door.get_center().x, (door.end.y + top) * 0.5, WALL * 0.5)), Vector3(door.size.x, top - door.end.y, WALL))
+		ways.append(door)
+	ways.sort_custom(func(one: Rect2, other: Rect2) -> bool: return one.position.x < other.position.x)
+	var spans: Array[Vector2] = [Vector2(0.0, length)]
+	for way in ways:
+		spans[-1].y = way.position.x
+		spans.append(Vector2(way.end.x, length))
+		_add_box(body, Transform3D(frame, point.call(way.get_center().x, (way.end.y + top) * 0.5, WALL * 0.5)), Vector3(way.size.x, top - way.end.y, WALL))
 	for span in spans:
 		if span.y - span.x > 0.02:
 			_add_box(body, Transform3D(frame, point.call((span.x + span.y) * 0.5, top * 0.5, WALL * 0.5)), Vector3(span.y - span.x, top, WALL))
@@ -1543,7 +1550,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			fires += 1
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = context.assets.kit.mesh(asset)
+		multimesh.mesh = context.assets.kit.open_front(asset) if Kit.type_of(asset) in ["storefront", "mall_front"] else context.assets.kit.mesh(asset)
 		multimesh.instance_count = transforms.size()
 		for index in range(transforms.size()):
 			multimesh.set_instance_transform(index, transforms[index])

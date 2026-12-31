@@ -15,7 +15,7 @@ const LAYERS := ["wood", "wood_2", "wood_3", "wood_4", "wood_5", "oak", "oak_2",
 	"cyber", "deco", "tiles", "pantile", "slate", "wet", "oldboards", "cracked",
 	"wallpaper", "damask", "panelling", "carpet", "checker", "parquet", "rushes", "furrow", "stalks",     # for rooms and fields
 	"facade", "turf", "plain", "pane",     # for distant buildings, open ground, flat paint and distant windows
-	"pane_lit", "lamp", "neon", "screen", "neonpanel"]     # the second colour of these last ones shines
+	"pane_lit", "lamp", "neon", "screen", "neonpanel", "lamp_red", "lamp_amber", "lamp_green"]     # the second colour of these last ones shines
 ## The first patterns are the woods, each in five versions with the same edges. A face asks for the first version, and every
 ## 2 m tile of it shows one of the five, never the same as the tile beside it.
 const VERSIONS := 5
@@ -34,7 +34,7 @@ const ACCENTS := {leather = "f9c22b", plaid = "fdcbb0", stone = "547e64", block 
 	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "9e4539", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
 	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "4d65b4", oldboards = "2e222f", cracked = "547e64",
 	wallpaper = "fdcbb0", damask = "fbb954", carpet = "fbb954", checker = "ffffff", furrow = "676633", stalks = "f79617",
-	lamp = "fbff86", neon = "f04f78", screen = "30e1b9", neonpanel = "f04f78"}
+	lamp = "fbff86", neon = "f04f78", screen = "30e1b9", neonpanel = "f04f78", lamp_red = "ae2334", lamp_amber = "f79617", lamp_green = "239063"}
 ## Rows run level and leaves hang down however long the face is. The grain of the rest follows the piece.
 const UPRIGHT := ["brick", "block", "siding", "shingle", "leaf", "stone", "cobble", "thatch", "concrete", "adobe", "hull", "peeling",
 	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "mossbrick", "bared", "ivy", "rustplate", "graffiti", "cyber", "deco", "tiles", "pantile", "slate", "cracked", "screen", "neonpanel", "wallpaper", "damask", "panelling", "stalks"]
@@ -457,6 +457,7 @@ static func _px(kind: String, x: int, y: int) -> Array:      # [tone, accent]
 			if minf(a, b * 1.2) < 0.045 and moss > 0.55: return [3 if h(x / 2, y / 2, 214) > 700 else 2, 1]
 			return [3 if a < 0.026 else (1 if wave(x, y, 14, 215) > 0.84 else 2), 0]
 		"lamp": return [4 if (x / 2 + y / 2) % 9 == 0 else 3, 1]
+		"lamp_red", "lamp_amber", "lamp_green": return [2, 1]      # signals: the light must not wash the colour out
 		"neon": return [4 if y % 8 in [2, 3, 4] else 3, 1]
 		"screen":
 			var bar := h(y / 8, 221) % 90

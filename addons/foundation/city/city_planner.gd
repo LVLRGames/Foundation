@@ -21,6 +21,21 @@ const OPEN_SHARE := 0.85
 ## Share of the empty room that a walker must still be able to stand on.
 const LEFT_SHARE := 0.1
 const DOOR_DEPTH := 1.2
+## The clear opening of a garage door, and how far behind it a vehicle needs the floor.
+const GATE := Vector2(2.94, 3.0)
+const GATE_DEPTH := 5.0
+## Glass narrower or lower than this is wall.
+const PANE := 0.4
+## Makes of doors by what a building is, the most fitting first, and those for rooms that nobody looks into.
+const MAKES := {
+	Layout.HOUSE: ["interior_door_panel_door"], Layout.APARTMENTS: ["interior_door_flush_door"], Layout.FLATS_OVER_SHOP: ["interior_door_panel_door"],
+	Layout.OFFICE: ["interior_door_glass_door", "interior_door_slide_panel"], Layout.CLINIC: ["interior_door_flush_door", "interior_door_slide_panel"],
+	Layout.CAFE: ["swing_door_batwing", "swing_door_shop_glass", "swing_door_banded_door"], Layout.SHOP: ["swing_door_banded_door"], Layout.WAREHOUSE: ["swing_door_banded_door"],
+}
+const PLAIN_MAKES: Array[String] = ["interior_door_flush_door", "interior_door_panel_door", "interior_door_plank_door", "interior_door_hatch_door", "interior_door_hide_curtain"]
+## Rooms whose doors are shut when nobody is there, and those that people see each other through.
+const SHUT_ROOMS: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"storage", &"stock"]
+const GLAZED_ROOMS: Array[StringName] = [&"office", &"meeting", &"open_office", &"break_room", &"waiting", &"reception", &"lobby"]
 const WINDOW_SIZE := 1.5
 ## How far a window may slide along its wall to clear an inner wall, and the free width beside it.
 const WINDOW_SLIDE := 1.5
@@ -99,6 +114,14 @@ class BuildingPlan:
 	var levels: Array[LevelPlan] = []
 	## Window openings by facade ID, as in window_rects(), moved clear of inner walls and stairs.
 	var windows: Dictionary = {}
+	## Shop fronts: {"wall": footprint edge, "asset", "x": its middle from the start of the edge, "scale": width,
+	## "shut": {level: stretches of the edge where inner walls meet it}}.
+	var fronts: Array[Dictionary] = []
+	## Garage doors: {"wall", "x", "asset", "ramp": like the one above}.
+	var gates: Array[Dictionary] = []
+	## Every door that opens: {"level", "kind": &"street", &"room" or &"gate", "asset", "frame": where it hangs,
+	## "scale", "into": 1 or -1 for the side of the frame its leaves turn to, "open"}. Only "open" changes in play.
+	var doors: Array[Dictionary] = []
 	## Shared by all levels, empty without: {"corner", "run", "side", "width"} in world XZ.
 	var stairs: Dictionary = {}
 	## {"center", "out", "half"} in world XZ; `out` points through the elevator door.
@@ -174,7 +197,7 @@ class CityPlan:
 		var parts := PackedStringArray()
 		for item in buildings:
 			parts.append("%s|%s|%s|%s|%s|%s" % [item.building.stable_id, item.kind, item.enterable, item.closed_reason, var_to_str(item.stairs), var_to_str(item.lift)])
-			parts.append(var_to_str(item.windows))
+			parts.append(var_to_str([item.windows, item.fronts, item.gates, item.doors]))
 			parts.append(item.look.fingerprint())
 			for level in item.levels:
 				parts.append(var_to_str([level.partitions, level.hatches]))
@@ -263,8 +286,13 @@ static func lower_ground(terrain: FoundationTerrainData, origin: Vector2, footpr
 
 ## Rooms, doors, stairs and windows of one building.
 static func outline(result: Gen.AreaResult, item: BuildingPlan) -> void:
-	if item.enterable and item.levels.is_empty():
+	if item.look.dressed:
+		return
+	if item.enterable:
 		_plan_levels(result, item, _seed_for(result, item.building), item.building.stable_id == result.selected_building_id)
+		_plan_doors(item)
+	else:
+		_plan_fronts(item, null)
 	Style.dress(result, item, walls(item))
 
 
@@ -385,8 +413,9 @@ static func wall_index(footprint: PackedVector2Array, start: Vector2, end: Vecto
 	return -1
 
 
-## The outer walls: {"a", "b", "along", "out", "length", "openings", "door"} per footprint edge.
-## Openings and the door are Rect2(distance from a, height above the floor, width, height).
+## The outer walls: {"index", "a", "b", "along", "out", "length", "openings", "panes", "gates", "door"} per footprint
+## edge, for whoever draws, furnishes or walks through them, from either side. Openings are windows, panes the
+## glass of shop fronts and gates garage doors, all as Rect2(distance from a, height above the floor, width, height).
 static func walls(item: BuildingPlan) -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	var footprint := item.building.footprint
@@ -431,8 +460,78 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 					continue
 				if not (door.has_area() and rect.intersects(door.grow(0.7))) and not Geometry2D.is_point_in_polygon(a + along * middle, hidden):
 					openings.append(rect)
-		list.append({"a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "door": door})
+		var panes: Array[Rect2] = []
+		for front in item.fronts:
+			if front["wall"] == index:
+				panes.append_array(_front_glass(item, front, door))
+		var gates: Array[Rect2] = []
+		for gate in item.gates:
+			if gate["wall"] == index:
+				gates.append(Rect2(gate["x"] - GATE.x * 0.5, 0.0, GATE.x, GATE.y * gate_scale(item, gate["asset"])))
+		openings = openings.filter(func(rect: Rect2) -> bool: return not _behind_front(item, index, rect))
+		list.append({"index": index, "a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "panes": panes, "gates": gates, "door": door})
 	return list
+
+
+## Garage doors are lowered until the box of their curtain fits under the floor above.
+static func gate_scale(item: BuildingPlan, asset: StringName) -> float:
+	return minf(1.0, (item.building.floor_height - 0.03) / Kit.SIZES[asset].y)
+
+
+## Every hole in one of the walls().
+static func holes(wall: Dictionary) -> Array[Rect2]:
+	var list: Array[Rect2] = []
+	list.assign(wall["openings"] + wall["panes"] + wall["gates"])
+	if (wall["door"] as Rect2).has_area():
+		list.append(wall["door"])
+	return list
+
+
+## The holes behind a shop front: its panes, without the slabs, inner walls and door that cross them.
+static func _front_glass(item: BuildingPlan, front: Dictionary, door: Rect2) -> Array[Rect2]:
+	var list: Array[Rect2] = []
+	for pane in Kit.panes(front["asset"]):
+		var whole := Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y, pane.size.x * front["scale"], pane.size.y)
+		for level in item.building.floor_count:
+			var pieces: Array[Rect2] = [whole.intersection(Rect2(-1000.0, item.building.floor_height * level, 2000.0, item.building.floor_height - CEILING))]
+			for span: Vector2 in front["shut"].get(level, []):
+				pieces = _without(pieces, Rect2(span.x, -1.0, span.y - span.x, 100.0))
+			if door.has_area():
+				pieces = _without(pieces, door.grow_individual(0.12, 0.0, 0.12, 0.1))
+			list.append_array(pieces.filter(func(piece: Rect2) -> bool: return minf(piece.size.x, piece.size.y) > PANE))
+	return list
+
+
+## Rectangles with a hole that starts at or below their foot.
+static func _without(pieces: Array[Rect2], hole: Rect2) -> Array[Rect2]:
+	var rest: Array[Rect2] = []
+	for piece in pieces:
+		if not piece.intersects(hole):
+			rest.append(piece)
+			continue
+		rest.append(Rect2(piece.position, Vector2(hole.position.x - piece.position.x, piece.size.y)))
+		rest.append(Rect2(hole.end.x, piece.position.y, piece.end.x - hole.end.x, piece.size.y))
+		var from := maxf(piece.position.x, hole.position.x)
+		rest.append(Rect2(from, hole.end.y, minf(piece.end.x, hole.end.x) - from, piece.end.y - hole.end.y))
+	return rest.filter(func(piece: Rect2) -> bool: return piece.size.x > 0.0 and piece.size.y > 0.0)
+
+
+## Whether a shop front or garage door takes the place of a window of this wall.
+static func _behind_front(item: BuildingPlan, wall: int, rect: Rect2) -> bool:
+	return _front_spans(item, wall, rect.position.y).any(func(span: Vector2) -> bool: return span.x < rect.end.x and span.y > rect.position.x)
+
+
+## Stretches of a wall that shop fronts and garage doors take up at some height.
+static func _front_spans(item: BuildingPlan, wall: int, height: float) -> Array[Vector2]:
+	var spans: Array[Vector2] = []
+	for front in item.fronts:
+		var half: float = Kit.SIZES[front["asset"]].x * front["scale"] * 0.5
+		if front["wall"] == wall and height < Kit.SIZES[front["asset"]].y:
+			spans.append(Vector2(front["x"] - half, front["x"] + half))
+	for gate in item.gates:
+		if gate["wall"] == wall and height < Kit.SIZES[gate["asset"]].y:
+			spans.append(Vector2(gate["x"] - GATE.x * 0.5 - 0.2, gate["x"] + GATE.x * 0.5 + 0.2))
+	return spans
 
 
 ## Window openings of one footprint edge as Rect2(distance along edge, height above base, w, h).
@@ -458,6 +557,12 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 		for rect in window_rects(facade):
 			window_centers.append(facade.start + direction * rect.get_center().x)
 		item.windows[facade.stable_id] = window_rects(facade)
+	# Inner walls avoid garage doors as they do windows.
+	for gate in item.gates:
+		var a := item.building.footprint[gate["wall"]]
+		var along := (item.building.footprint[(gate["wall"] + 1) % item.building.footprint.size()] - a).normalized()
+		for step: float in [-1.0, 0.0, 1.0]:
+			window_centers.append(a + along * (gate["x"] + step))
 	var pinned: Array[Dictionary] = []
 	var obstacles: Array[PackedVector2Array] = []
 	if selected:
@@ -504,12 +609,111 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 	for hatch in source.hatches:
 		level.hatches.append(layout.frame * hatch)
 	_plan_partitions(item, level, shapes)
+	_plan_fronts(item, level)
 	var windows := _fit_windows(item, level, facades)
 	var entry_point := Vector2.INF
 	if index == 0:
 		entry_point = (item.door_start + item.door_end) * 0.5 + _inward(item.building.footprint, item.door_start, item.door_end) * 0.95
 	for plan in level.rooms:
 		item.pending.append([level, plan, windows, entry_point if Geometry2D.is_point_in_polygon(entry_point, plan.room.boundary) else Vector2.INF, layout.frame.x.angle(), pinned])
+
+
+# --- Shop fronts, garage doors and all doors that open.
+
+## Shop fronts come with the ground floor, or without one for a closed building. Each floor then says where its
+## inner walls meet them, and a garage door that an inner wall would cut in two is bricked up.
+static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
+	if item.building.has_meta(&"church"):
+		return
+	for wall in walls(item):
+		var a: Vector2 = wall["a"]
+		if wall["door"].has_area() and (level == null or level.index == 0):
+			Style.open_front(item, wall, func(x: float) -> bool:
+				var point: Vector2 = a + wall["along"] * x - wall["out"] * 0.7
+				return level != null and level.rooms.any(func(plan: RoomPlan) -> bool: return plan.type in Layout.PRIVATE and Geometry2D.is_point_in_polygon(point, plan.room.boundary)))
+		if level == null:
+			continue
+		var taken := _taken_wall(item, level, a, wall["b"], false)
+		for front in item.fronts:
+			if front["wall"] == wall["index"]:
+				front["shut"][level.index] = taken
+		if level.index == 0:
+			item.gates = item.gates.filter(func(gate: Dictionary) -> bool:
+				return gate["wall"] != wall["index"] or not taken.any(func(span: Vector2) -> bool: return span.x < gate["x"] + GATE.x * 0.5 and span.y > gate["x"] - GATE.x * 0.5))
+
+
+static func _plan_doors(item: BuildingPlan) -> void:
+	var inward := _inward(item.building.footprint, item.door_start, item.door_end)
+	var middle := (item.door_start + item.door_end) * 0.5
+	item.doors.append({
+		"level": 0, "kind": &"street", "asset": StringName(item.look.pieces["door"]), "scale": Vector3(item.door_start.distance_to(item.door_end) / Style.KIT_DOOR.x, 1.0, 1.0), "into": -1.0, "open": false,
+		"frame": Transform3D(Basis(Vector3.UP, atan2(-inward.x, -inward.y)), Vector3(middle.x, item.floor.elevation, middle.y)),
+	})
+	for wall in walls(item):
+		for gate in item.gates:
+			if gate["wall"] == wall["index"]:
+				var at: Vector2 = wall["a"] + wall["along"] * gate["x"]
+				# Work goes on behind the first one.
+				item.doors.append({"level": 0, "kind": &"gate", "asset": gate["asset"], "scale": Vector3(1.0, gate_scale(item, gate["asset"]), 1.0), "into": 1.0, "open": gate == item.gates[0], "frame": Transform3D(Basis(Vector3.UP, atan2(wall["out"].x, wall["out"].y)), Vector3(at.x, item.floor.elevation, at.y))})
+	for level in item.levels:
+		var rooms: Dictionary = {}
+		for plan in level.rooms:
+			rooms[plan.room.room_id] = plan
+		for portal in level.portals:
+			if rooms.has(portal.room_a_id) and rooms.has(portal.room_b_id):
+				_plan_room_door(item, level, portal, rooms[portal.room_a_id], rooms[portal.room_b_id])
+
+
+## Doors between rooms. Halls and open kitchens run into each other without one.
+static func _plan_room_door(item: BuildingPlan, level: LevelPlan, portal: FoundationInteriorPortal, a: RoomPlan, b: RoomPlan) -> void:
+	var rank := func(plan: RoomPlan) -> int: return 0 if plan.type in Layout.CIRCULATION else 2 if plan.type in Layout.PRIVATE else 1
+	var private: int = maxi(rank.call(a), rank.call(b))
+	if portal.width > Layout.WIDE_DOOR + 0.1 or &"elevator" in [a.type, b.type]:
+		return
+	var home := item.kind == Layout.HOUSE
+	var stairs := &"stairs" in [a.type, b.type]
+	if a.flat == b.flat and (private == 0 or stairs) and (home or not stairs):
+		return
+	if home and private == 1 and item.look.era == Style.NEW:
+		return
+	# It turns into the room it closes, against the nearer wall.
+	var inner: RoomPlan = a if rank.call(a) > rank.call(b) or (rank.call(a) == rank.call(b) and a.room.area < b.room.area) else b
+	var double := portal.width > Layout.DOOR + 0.5
+	var names: Array = MAKES.get(item.kind, [])
+	if inner.type in SHUT_ROOMS or stairs or (item.kind == Layout.OFFICE and not inner.type in GLAZED_ROOMS):
+		names = PLAIN_MAKES
+	var asset := _door_make(names, double, item.look.era, hash(String(item.building.stable_id)))
+	if asset.is_empty():
+		return
+	var into := _inward(inner.room.boundary, portal.start, portal.end)
+	var facing := into
+	var hinge := portal.start if _corner_near(portal.start, inner.room.boundary) < _corner_near(portal.end, inner.room.boundary) else portal.end
+	var middle := (portal.start + portal.end) * 0.5
+	# Leaves hang on the left of their frame.
+	if Vector2(-facing.y, facing.x).dot(hinge - middle) < 0.0:
+		facing = -facing
+	var open := not (inner.type in SHUT_ROOMS or a.flat != b.flat)
+	if open and private == 2 and not stairs:
+		open = posmod(hash(String(portal.portal_id)), 5) < 2
+	item.doors.append({
+		"level": level.index, "kind": &"room", "asset": asset, "scale": Vector3(portal.width / (Layout.WIDE_DOOR if double else Layout.DOOR), 1.0, 1.0), "into": signf(into.dot(facing)), "open": open,
+		"frame": Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.y)), Vector3(middle.x, level.elevation, middle.y)),
+	})
+
+
+static func _door_make(names: Array, double: bool, era: StringName, pick: int) -> StringName:
+	for name: String in names + PLAIN_MAKES:
+		var asset := StringName(name + ("_double" if double else ""))
+		if Kit.PIECES.has(asset):
+			return Kit.one_of(asset, pick, era)
+	return &""
+
+
+static func _corner_near(point: Vector2, polygon: PackedVector2Array) -> float:
+	var best := INF
+	for corner in polygon:
+		best = minf(best, corner.distance_to(point))
+	return best
 
 
 # --- Windows: slid along the facade until no inner wall or stair crosses them, or left out.
@@ -522,11 +726,22 @@ static func _fit_windows(item: BuildingPlan, level: LevelPlan, facades: Array[Fo
 		var length := facade.start.distance_to(facade.end)
 		var along := (facade.end - facade.start) / length
 		var taken := _taken_wall(item, level, facade.start, facade.end)
+		var edge := wall_index(item.building.footprint, facade.start, facade.end)
+		var reversed := edge >= 0 and facade.start.distance_squared_to(item.building.footprint[edge]) > 1.0
+		var shown_through: Array[Vector2] = []
+		for span in _front_spans(item, edge, storey_height * level.index + 1.0):
+			var shown := Vector2(length - span.y, length - span.x) if reversed else span
+			shown_through.append(shown)
+			taken.append(shown)
+			zones.append(_door_zone(facade.start + along * shown.x, facade.start + along * shown.y, -facade.outward_normal, 0.6, 0.0))
 		var kept: Array[Rect2] = []
 		var blocked: Array[Rect2] = []
 		for rect: Rect2 in item.windows[facade.stable_id]:
 			if floori(rect.position.y / storey_height) != level.index:
 				kept.append(rect)
+			elif shown_through.any(func(span: Vector2) -> bool: return span.x < rect.end.x and span.y > rect.position.x):
+				# The shop front is its window.
+				continue
 			elif _window_fits(rect.position.x, length, taken):
 				kept.append(rect)
 				taken.append(Vector2(rect.position.x, rect.end.x))
@@ -557,7 +772,7 @@ static func _window_fits(x: float, length: float, taken: Array[Vector2]) -> bool
 
 
 ## Stretches of an outer wall, as distances from `start`, where inner walls, stairs or the front door meet it.
-static func _taken_wall(item: BuildingPlan, level: LevelPlan, start: Vector2, end: Vector2) -> Array[Vector2]:
+static func _taken_wall(item: BuildingPlan, level: LevelPlan, start: Vector2, end: Vector2, with_door := true) -> Array[Vector2]:
 	var along := (end - start).normalized()
 	var solids: Array[PackedVector2Array] = []
 	for wall: PackedVector2Array in level.partitions + level.lintels:
@@ -576,7 +791,7 @@ static func _taken_wall(item: BuildingPlan, level: LevelPlan, start: Vector2, en
 				var distance := (point - start).dot(along)
 				span = Vector2(minf(span.x, distance), maxf(span.y, distance))
 			taken.append(span)
-	if level.index == 0 and wall_index(PackedVector2Array([start, end]), item.door_start, item.door_end) >= 0:
+	if with_door and level.index == 0 and wall_index(PackedVector2Array([start, end]), item.door_start, item.door_end) >= 0:
 		var a := (item.door_start - start).dot(along)
 		var b := (item.door_end - start).dot(along)
 		taken.append(Vector2(minf(a, b), maxf(a, b)))
@@ -700,6 +915,16 @@ static func _furnish(
 		if ahead == Vector2.ZERO:
 			entry = stops[-1]
 			ahead = inward
+	for gate in item.gates if level.index == 0 else []:
+		var a := item.building.footprint[gate["wall"]]
+		var b := item.building.footprint[(gate["wall"] + 1) % item.building.footprint.size()]
+		var along := (b - a).normalized()
+		var inward := _inward(item.building.footprint, a, b)
+		var middle: Vector2 = a + along * gate["x"] + inward * 0.95
+		if Geometry2D.is_point_in_polygon(middle, room.boundary):
+			# Room for a vehicle to come in.
+			doors.append(_door_zone(middle - along * GATE.x * 0.5, middle + along * GATE.x * 0.5, inward, minf(GATE_DEPTH, sqrt(room.area) * 0.5), 0.0))
+			stops.append(middle)
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
 	var groups: Array[Dictionary] = []
 	for piece in pinned:

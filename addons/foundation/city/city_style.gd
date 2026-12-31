@@ -98,7 +98,7 @@ class Look:
 	## Plain painted boxes: {"frame", "size", "color"}
 	var boxes: Array[Dictionary] = []
 	var labels: Array[Dictionary] = []
-	## Stretches of the front wall behind shop fronts, as [from, to]; its lower windows need no frames.
+	## Stretches of the front wall behind shop fronts, as [from, to].
 	var fronts: Array[Vector2] = []
 	var dressed := false
 
@@ -194,6 +194,11 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.covering = chosen["roof"]
 		look.windows = chosen["windows"]
 		look.pieces = chosen["pieces"]
+		if item.enterable and Kit.opens(look.pieces["door"]) == "fixed":
+			# Nobody goes in and out through a barricade: another house of the street lends its door.
+			for other: Dictionary in style["looks"].values():
+				if Kit.opens(other["pieces"]["door"]) != "fixed":
+					look.pieces = look.pieces.merged({"door": other["pieces"]["door"]}, true)
 		look.corners = chosen.get("corners", {})
 		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
 		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
@@ -281,6 +286,7 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		return
 	for wall in walls:
 		wall["base"] = base
+		wall["doors"] = wall["gates"].map(func(gate: Rect2) -> Vector2: return Vector2(gate.position.x - 0.35, gate.end.x + 0.35))
 		if wall["door"].has_area():
 			_dress_front(item, look, wall, storey, rng)
 		else:
@@ -591,11 +597,12 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 	var room := 2.0 * minf(middle, length - middle)
 	var use := purpose(item)
 	var entrance := StringName(look.pieces["entrance"])
-	var fit := Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, minf(1.2, room / Kit.SIZES[entrance].x)), minf(1.0, (top - 0.1) / Kit.SIZES[entrance].y), 1.0)
+	var fit := _entrance_fit(item, wall)
+	var mall: bool = item.fronts.any(func(front: Dictionary) -> bool: return Kit.type_of(front["asset"]) == "mall_front")
 	if use == "civic" and look.era == OLD and room > 5.4 and Kit.period == Kit.MODERN:
 		_portico(item, look, wall, middle)
-	elif look.district == &"shopping" and use in ["shop", "cafe"] and room > 11.2:
-		_mall_front(look, wall, middle, rng)
+	elif mall:
+		_mall_front(item, look, wall)
 		return
 	else:
 		_hang(look, entrance, wall, middle, 0.0, fit)
@@ -610,9 +617,7 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 	var half: float = Kit.SIZES[entrance].x * fit.x * 0.5 + 0.12
 	match String(Kit.PURPOSES[use]["ground"]):
 		"storefront":
-			_add_shop_fronts(look, wall, middle, half)
-		"roller_door":
-			_add_roller_doors(item, look, wall, rng)
+			_add_shop_fronts(item, look, wall, middle)
 	if Kit.PURPOSES[use]["balconies"] or (use == "flats_over_shop" and rng.randf() < 0.5):
 		_add_balconies(look, wall, storey)
 	# The proper name goes over the door unless a shop front already carries it.
@@ -650,9 +655,47 @@ static func _add_sign(item: RefCounted, look: Look, wall: Dictionary, storey: fl
 				return
 
 
-## A shopping centre's false front, wider and taller than the building needs, around its door.
-static func _mall_front(look: Look, wall: Dictionary, middle: float, rng: RandomNumberGenerator) -> void:
-	var asset := Kit.one_of(&"mall_front", rng.randi(), look.era)
+## How far the surround of the front door is stretched to fit door and wall.
+static func _entrance_fit(item: RefCounted, wall: Dictionary) -> Vector3:
+	var door: Rect2 = wall["door"]
+	var room := 2.0 * minf(door.get_center().x, wall["length"] - door.get_center().x)
+	var size: Vector3 = Kit.SIZES[StringName(item.look.pieces["entrance"])]
+	return Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, minf(1.2, room / size.x)), minf(1.0, (item.building.height - 0.1) / size.y), 1.0)
+
+
+## Chooses the shop fronts of the wall with the street door, which `private` keeps away from back rooms:
+## one wide front in a shopping centre, or else a row of bays on both sides of the door.
+static func open_front(item: RefCounted, wall: Dictionary, private: Callable) -> void:
+	var look: Look = item.look
+	var use := purpose(item)
+	var middle: float = wall["door"].get_center().x
+	if look.district == &"shopping" and use in ["shop", "cafe"]:
+		var mall := Kit.one_of(&"mall_front", hash(String(item.building.stable_id)), look.era)
+		var at := middle - Kit.doorway(mall).get_center().x if not mall.is_empty() else 0.0
+		if not mall.is_empty() and minf(at, wall["length"] - at) > Kit.SIZES[mall].x * 0.5 + 0.1:
+			item.fronts.append({"wall": wall["index"], "asset": mall, "x": at, "scale": 1.0, "shut": {}})
+			return
+	if String(Kit.PURPOSES[use]["ground"]) != "storefront":
+		return
+	var asset := StringName(look.pieces["storefront"])
+	var half: float = Kit.SIZES[StringName(look.pieces["entrance"])].x * _entrance_fit(item, wall).x * 0.5 + 0.12
+	for run: Vector2 in [Vector2(0.1, middle - half), Vector2(middle + half, wall["length"] - 0.1)]:
+		var count := int((run.y - run.x) / (BAY * 0.7))
+		if count < 1:
+			continue
+		count = clampi(roundi((run.y - run.x) / BAY), 1, count)
+		var wide := minf((run.y - run.x) / float(count), BAY * 1.25)
+		# A short run hugs the door.
+		var from := run.x if run.x > middle else run.y - wide * float(count)
+		for index in count:
+			var x := from + (float(index) + 0.5) * wide
+			if not private.call(x - wide * 0.3) and not private.call(x + wide * 0.3):
+				item.fronts.append({"wall": wall["index"], "asset": asset, "x": x, "scale": wide / Kit.SIZES[asset].x, "shut": {}})
+
+
+static func _mall_front(item: RefCounted, look: Look, wall: Dictionary) -> void:
+	var asset: StringName = item.fronts[0]["asset"]
+	var middle: float = item.fronts[0]["x"]
 	var half: float = Kit.SIZES[asset].x * 0.5
 	_hang(look, asset, wall, middle, 0.0)
 	wall["fronts"] = [Vector2(middle - half, middle + half)]
@@ -674,25 +717,21 @@ static func _portico(item: RefCounted, look: Look, wall: Dictionary, middle: flo
 	_text(look, look.title, wall, middle, size.y * 0.79, 0.34 * scale, Color("4a4438"), size.z + 0.06)
 
 
-## Shop fronts fill the ground floor on both sides of the door; the longest run carries the name.
-static func _add_shop_fronts(look: Look, wall: Dictionary, middle: float, half: float) -> void:
+## The shop fronts chosen by open_front(); the longest run of them carries the name.
+static func _add_shop_fronts(item: RefCounted, look: Look, wall: Dictionary, middle: float) -> void:
 	var asset := StringName(look.pieces["storefront"])
 	var text := Kit.anchor(asset, "sign_text")
 	var fronts: Array[Vector2] = []
 	var best := Vector2.ZERO
-	for run: Vector2 in [Vector2(0.1, middle - half), Vector2(middle + half, wall["length"] - 0.1)]:
-		var count := int((run.y - run.x) / (BAY * 0.7))
-		if count < 1:
-			continue
-		count = clampi(roundi((run.y - run.x) / BAY), 1, count)
-		var wide := minf((run.y - run.x) / float(count), BAY * 1.25)
-		# A short run hugs the door.
-		var from := run.x if run.x > middle else run.y - wide * float(count)
-		for index in count:
-			_hang(look, asset, wall, from + (float(index) + 0.5) * wide, 0.0, Vector3(wide / Kit.SIZES[asset].x, 1.0, 1.0))
-		fronts.append(Vector2(from, from + wide * float(count)))
-		if wide * float(count) > best.y - best.x:
-			best = fronts[-1]
+	for front: Dictionary in item.fronts:
+		var wide: float = Kit.SIZES[asset].x * front["scale"] * 0.5
+		_hang(look, asset, wall, front["x"], 0.0, Vector3(front["scale"], 1.0, 1.0))
+		if fronts.is_empty() or fronts[-1].y < front["x"] - wide - 0.05:
+			fronts.append(Vector2(front["x"] - wide, front["x"] + wide))
+		else:
+			fronts[-1].y = front["x"] + wide
+	for run in fronts:
+		best = run if run.y - run.x > best.y - best.x else best
 	wall["fronts"] = fronts
 	look.fronts = fronts
 	var ink := Color("f7edd4") if Color(Kit.PIECES[asset]["color"]).get_luminance() < 0.62 else Color("2f3438")
@@ -705,9 +744,7 @@ static func _add_shop_fronts(look: Look, wall: Dictionary, middle: float, half: 
 static func _dress_side(item: RefCounted, look: Look, wall: Dictionary, storey: float, rng: RandomNumberGenerator) -> void:
 	var use := purpose(item)
 	var length: float = wall["length"]
-	if use == "works":
-		_add_roller_doors(item, look, wall, rng)
-	elif use in ["shop", "cafe", "clinic"]:
+	if use in ["shop", "cafe", "clinic"]:
 		for rect: Rect2 in wall["openings"]:
 			if rect.position.y < storey and rect.end.y + 0.45 < storey and rng.randf() < 0.6:
 				_hang(look, StringName(look.pieces["awning"]), wall, rect.get_center().x, rect.end.y + 0.42)
@@ -722,7 +759,7 @@ static func _dress_side(item: RefCounted, look: Look, wall: Dictionary, storey: 
 				_hang(look, fitting[0], wall, fitting[1], fitting[2])
 
 
-## True where a roller door or dock already hangs on this wall.
+## True where there is a garage door in this wall.
 static func _taken(look: Look, wall: Dictionary, x: float, half: float) -> bool:
 	return wall.get("doors", []).any(func(door: Vector2) -> bool: return door.x < x + half and door.y > x - half)
 
@@ -756,27 +793,9 @@ static func _add_balconies(look: Look, wall: Dictionary, storey: float) -> void:
 		_hang(look, asset, wall, x, level * storey + 0.12)
 
 
-static func _add_roller_doors(item: RefCounted, look: Look, wall: Dictionary, rng: RandomNumberGenerator) -> void:
-	var asset := {OLD: &"roller_door_boards", MID: &"roller_door_roller", NEW: &"roller_door_sectional"}[look.era] as StringName
-	asset = Kit.one_of(asset, rng.randi(), look.era)
-	if asset.is_empty():
-		return
-	var size: Vector3 = Kit.SIZES[asset]
-	var doors: Array[Vector2] = []
-	var x := size.x * 0.5 + 0.5
-	while x < wall["length"] - size.x * 0.5 - 0.5 and doors.size() < 3:
-		var door: Rect2 = wall["door"]
-		if _blocked(wall, x, size.x * 0.5 + 0.1, 0.0, size.y) or (door.has_area() and absf(door.get_center().x - x) < size.x * 0.5 + 1.9):
-			x += 0.5
-			continue
-		# Lorries back up to a raised door with a dock below it, where there is height for one.
-		var dock: bool = not door.has_area() and wall["length"] > 12.0 and item.building.height > 4.7 and doors.is_empty() and rng.randf() < 0.6 and not _blocked(wall, x, 2.8, 0.0, 4.5)
-		if dock:
-			_hang(look, &"loading_dock", wall, x, 0.0)
-		_hang(look, asset, wall, x, 1.12 if dock else 0.0)
-		doors.append(Vector2(x - size.x * 0.5 - 0.3, x + size.x * 0.5 + (1.4 if dock else 0.3)))
-		x += size.x + rng.randf_range(1.6, 4.0)
-	wall["doors"] = doors
+## The make of garage door that suits a building.
+static func gate_for(item: RefCounted) -> StringName:
+	return Kit.one_of({OLD: &"roller_door_boards", MID: &"roller_door_roller", NEW: &"roller_door_sectional"}[item.look.era] if Kit.period == Kit.MODERN else &"roller_door", hash(String(item.building.stable_id)), item.look.era)
 
 
 static func _add_fire_escape(item: RefCounted, look: Look, walls: Array[Dictionary], storey: float) -> void:
