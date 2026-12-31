@@ -52,6 +52,9 @@ func _test_city(region: Region) -> void:
 	var empty := PackedStringArray()
 	var crowded := PackedStringArray()
 	var living := 0.0
+	var buildings := 0
+	var shut := 0
+	var stairs := 0
 	for tile in region.city_tiles():
 		var needs := region.needs(tile)
 		if needs.is_empty() and Kit.period != Kit.MODERN:
@@ -59,6 +62,9 @@ func _test_city(region: Region) -> void:
 		var result := Tile.generate(region, tile)
 		var plan := Planner.survey(result)
 		for item in plan.buildings:
+			buildings += 1
+			shut += int(item.closed_reason == Planner.NO_ENTRANCE)
+			stairs += int(item.enterable and item.ramp.has("steps"))
 			var floors: int = item.building.floor_count
 			living += {Layout.HOUSE: 1.0, Layout.APARTMENTS: 1.0, Layout.FLATS_OVER_SHOP: 1.0 - 1.0 / floors}.get(item.kind, 0.0) * item.building.gross_floor_area / 40.0
 		if needs.any(func(need: StringName) -> bool: return Services.NEEDS[need].has("site")):
@@ -85,6 +91,7 @@ func _test_city(region: Region) -> void:
 					empty.append("%s at %s has no %s" % [need, tile, INSIDE[need]])
 	_check(missing.is_empty(), "every service has its building or its place %s" % missing)
 	_check(closed.is_empty(), "every service is open %s" % closed)
+	_check(shut * 100 <= buildings, "%d of %d buildings have stairs to the door, and %d have no room for them" % [stairs, buildings, shut])
 	_check(empty.is_empty(), "they are furnished for what they do %s" % empty)
 	_check(crowded.is_empty(), "nothing on their grounds stands in the way of anything else %s" % crowded)
 	if Kit.period == Kit.MODERN:

@@ -38,8 +38,8 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 ## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
 const HOURS := {
 	"day": {"shine": 0.3, "pools": 0.0},
-	"dusk": {"shine": 0.9, "pools": 0.28},
-	"night": {"shine": 1.0, "pools": 0.5},
+	"dusk": {"shine": 0.9, "pools": 0.14},
+	"night": {"shine": 1.0, "pools": 0.25},
 }
 const HOUR_OF := {&"noir": "night", &"future": "night", &"wasteland": "dusk", &"medieval": "dusk"}
 

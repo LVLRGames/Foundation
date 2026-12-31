@@ -737,7 +737,11 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		node.add_child(step)
 		var ramp_size := AreaBuilder.ramp_size(item.ramp)
 		var ramp_frame := AreaBuilder.ramp_transform(item.ramp)
-		paint.box(ramp_frame, ramp_size, SIDEWALK)
+		if item.ramp.has("steps"):
+			_front_steps(paint, item.ramp, ground)
+		else:
+			paint.box(ramp_frame, ramp_size, SIDEWALK)
+		# Feet walk on a smooth slope either way.
 		_add_box(step, ramp_frame, ramp_size)
 	for part in look.parts:
 		context.place(part["asset"], part["transform"], part["scale"])
@@ -1215,6 +1219,23 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var shape := _add_box(body, (piece["transform"] as Transform3D).translated_local(solid[0] * scale), solid[1] * scale)
 	shape.set_meta("foundation_id", String(piece["id"]))
 	shape.set_meta("asset", String(asset))
+
+
+## Steps from the door down to the ground, between two low walls.
+static func _front_steps(paint: Surface, ramp: Dictionary, ground: float) -> void:
+	var top: Vector3 = ramp["top"]
+	var bottom: Vector3 = ramp["bottom"]
+	var run := (bottom - top) * Vector3(1, 0, 1)
+	var basis := Basis(Vector3.UP, atan2(run.x, run.z))
+	var count: int = ramp["steps"]
+	var width: float = ramp["width"]
+	var foot := minf(ground, bottom.y) - 0.3
+	for index in count:
+		var middle := top + run * (float(index) + 0.5) / float(count)
+		var high := top.y - (top.y - bottom.y) * float(index) / float(count)
+		for part: Array in [[0.0, width - 0.3, 0.0, SIDEWALK.darkened(0.06 * float(index % 2))], [width * 0.5 - 0.075, 0.15, 0.22, SIDEWALK.lightened(0.15)], [0.075 - width * 0.5, 0.15, 0.22, SIDEWALK.lightened(0.15)]]:
+			var tall: float = high + part[2] - foot
+			paint.box(Transform3D(basis, Vector3(middle.x, foot + tall * 0.5, middle.z) + basis.x * part[0]), Vector3(part[1], tall, run.length() / float(count)), part[3])
 
 
 ## Two flights with a half landing between them. Steps are drawn; feet walk on a smooth slope.
