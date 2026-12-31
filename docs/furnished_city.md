@@ -55,6 +55,16 @@ var street := city.plan_at(point).street_at(point)   # {"name", "distance", "cro
 
 The same area always gives the same plan; `plan.fingerprint()` is a hash of it. Lighting, sky and the player belong to your scene; `demo/city_demo.gd` is a complete example.
 
+### Adjusting light and camera effects
+
+Open these in the editor and change them in the Inspector:
+
+- `demo/look/day.tres`, `dusk.tres`, `night.tres`: the Environment of each hour (sky, ambient light, fog, glow, tonemap, colour adjustments).
+- `demo/look/camera.tres`: the CameraAttributes (exposure, depth of field) for every hour.
+- `demo/city_demo.tscn`, under `Suns`: the direction, colour, strength and shadows of the light of each hour.
+
+Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the Forward+ renderer. The project uses Compatibility, which ignores them. To switch, choose Forward+ at the top right of the editor. The city draws the same in both.
+
 ## Rules
 
 - A building opens when it has a front door, a ramp that passes the generator's own safety check, and a clear approach from the street. Otherwise `closed_reason` says why and the building is solid.
@@ -115,10 +125,11 @@ To add a type of furniture, pack it, add a group in `city_furniture.gd` and name
 
 Run `tools/pack_city.sh` in ArtBench Workshop. It writes `exports/city_pack/` in about two minutes: a `.res` and `.json` per period for `kit/`, and `pixel.gd`, `pixel.gdshader`, `sprite.gdshader` and `patterns.res` for `pixel/`. Copy them here and run `--import`. Repack every period after changing the list of patterns, and copy the `kit/` and `pixel/` files together: rows shift when a pattern is added. Workshop's `tests/check_pack.gd` checks that every stored pixel is one of the 64 palette colours.
 
-In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (not placed yet). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside. `Grounds.home_inside` reads them: the builder makes walls with a doorway from them, and the ground below is levelled. `"camps"` in `District.LEVELS` is the share of low buildings that such homes replace.
+In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`, `pieces`, `windows` (the same window with different things on it), `signs` and `corners` (fitted pieces for 90° and 135° corners of the trim; at other angles one wall runs on past the other). Homes that stand as models have the anchors `door_left`, `door_right` and `inner_0` onwards, the outline of the space inside. `Grounds.home_inside` reads them: the builder makes walls with a doorway from them, and the ground below is levelled. `"camps"` in `District.LEVELS` is the share of low buildings that such homes replace.
 
 ## Limits
 
+- Buildings on wedge-shaped plots get a plain box or lose their thin end; a plot too small for that stays open ground.
 - Only the lower floors of a tower can be entered; the stepped part above them is solid.
 - Courtyards are open at the back (U, E): a footprint cannot have a hole, so there is no O shape.
 - The seed decides the shapes, so a city differs from the one the same seed gave before they were added.
@@ -132,6 +143,7 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - All upper floors of a building share one floor plan, with different furniture.
 - Doorways are open: rooms and flats have no door leaves.
 - Buildings with a steep or blocked entrance stay closed.
+- Room walls and floors come from `finishes` in the kit (`LININGS` in `city_builder.gd` says which rooms count as wet, work or grand).
 - Rooms are unlit art with fixed brightness, not baked or dynamic lighting.
 - `Planner.plan()` and `Builder.build()` for a single area run on the calling thread and take several seconds.
 - A streamed city takes roughly ten seconds before the first building can be entered, and uses up to four worker threads.
