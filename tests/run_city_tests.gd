@@ -25,12 +25,14 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "canteen_table", "cauldron",
-	"cell_bars", "city_dome", "claw_machine", "cook_hearth", "crop_field",
-	"double_door", "evidence_board", "ferris_wheel", "gear_rack", "giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot",
-	"interior_door", "judge_bench", "jury_box", "keep_tower", "library_shelf", "neon_wall", "observatory", "order_counter", 
-	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "stands_corner", "stands_upper", "stands_upper_corner",
-	"stone_circle", "tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", "tower_lobby", 
+	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "bridge_pier", "bridge_side", "butcher_counter", "canteen_table",
+	"cathedral_front", "cathedral_tower", "cathedral_window", "cauldron", "cell_bars", "city_dome", "claw_machine", "cook_hearth",
+	"crop_field", "crossing_spire", "dock_deck", "double_door", "evidence_board", "ferris_wheel", "flying_buttress", "gear_rack",
+	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "judge_bench", "jury_box", "keep_tower",
+	"library_shelf", "neon_wall", "observatory", "order_counter", "potion_shelf", "privy_seat", "produce_stand", "public_benches",
+	"pupil_desk", "quay_steps", "quay_wall", "river_plants", "ship", "stands_corner", "stands_upper", "stands_upper_corner", "stone_circle",
+	"tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", "tower_band", "tower_corner_outer", "tower_corner_wide", "tower_crown",
+	"tower_lobby", "tower_pier",
 	"trade_counter", "tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", "witness_stand",
 ]
 
