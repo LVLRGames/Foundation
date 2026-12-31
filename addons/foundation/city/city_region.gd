@@ -31,6 +31,16 @@ const CENTER_SPACING := 11
 ## Scenery starts to rise this far beyond the outermost road, and nobody gets further than the wall.
 const FOOT := 9.0
 const WALL := 13.0
+## Water level of the sea and the river, between two steps of the terrain so they never lie in one plane, and the level of the streets beside them.
+const SEA := 2.9
+const QUAY := 5.0
+## Half the width of the river between its walls, and from its middle to the streets along both banks.
+const RIVER := 12.0
+const BANK := 21.0
+## Behind a quay wall the ground starts this much further back, below the paving.
+const BEHIND := 1.4
+## How far the sea reaches past the wall that stops everyone: swimmers and piers go this far.
+const OFFSHORE := 90.0
 ## Outer radius of the carriageway of a roundabout.
 const ROUND := 14.0
 
@@ -57,6 +67,17 @@ var seed := 1337
 var radius := 3
 var border := MOUNTAINS
 
+## Where the sea lies from the city centre and on which side of it the river passes; zero without water.
+var sea := Vector2i.ZERO
+var river := Vector2i.ZERO
+## Ends of the city's sides that face the sea, and those near each tile.
+var _shore: Array[PackedVector2Array] = []
+var _near_shore: Dictionary = {}
+var _bends := PackedFloat32Array()
+## Tiles of the city within two tiles of those outside it.
+var _outskirts: Dictionary = {}
+var _limit := PackedVector2Array()
+var _quays: Array[Array] = []
 ## District of every tile of a city with an end.
 var _districts: Dictionary = {}
 var _noise := FastNoiseLite.new()
@@ -86,6 +107,18 @@ func _init(p_seed := 1337, p_radius := 3, p_border: StringName = &"") -> void:
 		var turn: int = turns.get(list, 0)
 		turns[list] = turn + 1
 		_districts[tile] = list[turn % list.size()]
+	for y in range(-radius - 2, radius + 3) if radius > 0 else []:
+		for x in range(-radius - 2, radius + 3):
+			var near: Array[Rect2] = []
+			for tile in city_tiles() if not is_city(Vector2i(x, y)) else []:
+				# Those behind another tile are never the nearest.
+				if maxi(absi(tile.x - x), absi(tile.y - y)) <= 2 and not (is_city(tile + Vector2i(signi(x - tile.x), 0)) and is_city(tile + Vector2i(0, signi(y - tile.y)))):
+					near.append(tile_rect(tile))
+			_outskirts[Vector2i(x, y)] = near
+	if radius >= 2:
+		_lay_water()
+	if radius > 0:
+		_limit = _find_limit()
 
 
 func rng_for(key: String) -> RandomNumberGenerator:
@@ -103,6 +136,200 @@ func _shuffled(names: PackedStringArray, key: String) -> PackedStringArray:
 		out[index] = out[other]
 		out[other] = name
 	return out
+
+
+# --- River and sea
+
+## The river runs past the centre to the sea; the town hall is on the other side of the centre, industry
+## at the mouth. Everything here is a function of the seed, like the rest of the city.
+func _lay_water() -> void:
+	var turn := posmod(hash([seed, center_near(Vector2.ZERO)]), 4)
+	var around: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+	sea = around[(turn + 1) % 4]
+	river = around[(turn + 2) % 4]
+	# Sideways place of the river every 64 m, from far inland to the last street.
+	var rng := rng_for("city_river")
+	var phases := [rng.randf() * TAU, rng.randf() * TAU]
+	for index in 4 * (radius * 2 + 9):
+		_bends.append(34.0 * sin(index * STEP / 190.0 + phases[0]) + 14.0 * sin(index * STEP / 83.0 + phases[1]))
+	for tile in city_tiles():
+		for side in around:
+			var middle := tile_rect(tile).get_center() + Vector2(side) * TILE * 0.5
+			if not is_city(tile + side) and _bearing(middle) < deg_to_rad(50.0):
+				var half := Vector2(side).orthogonal() * TILE * 0.5
+				_shore.append(PackedVector2Array([middle - half, middle + half]))
+	for y in range(-radius - 2, radius + 3):
+		for x in range(-radius - 2, radius + 3):
+			var rect := tile_rect(Vector2i(x, y)).grow(100.0)
+			var near := _shore.filter(func(line: PackedVector2Array) -> bool: return rect.intersects(Rect2(line[0], Vector2.ZERO).expand(line[1]).grow(0.1)))
+			if not near.is_empty():
+				_near_shore[Vector2i(x, y)] = near
+	# The harbour belongs at the mouth of the river and seaside homes at the beach; whoever has the place
+	# moves to where they were.
+	var sands := city_tiles().filter(func(tile: Vector2i) -> bool: return not is_city(tile + sea) and beach(tile_rect(tile).get_center()) > 0.5 and _bearing(tile_rect(tile).get_center()) < deg_to_rad(46.0))
+	for wanted: Array in [[&"docks", [river + sea * radius_at_river()], District.WORKING], [&"seaside", sands, District.OUTER]]:
+		var from := city_tiles().filter(func(tile: Vector2i) -> bool: return _districts[tile] == wanted[0])
+		var to: Array = wanted[1].filter(func(tile: Vector2i) -> bool: return _choices(tile) == wanted[2])
+		if not from.is_empty() and not to.is_empty() and not _districts[to[0]] == wanted[0]:
+			_districts[from[0]] = _districts[to[0]]
+			_districts[to[0]] = wanted[0]
+
+
+## Angle between the direction of the sea and a point, seen from the centre.
+func _bearing(point: Vector2) -> float:
+	return absf(Vector2(sea).angle_to(point - Vector2.ONE * TILE * 0.5))
+
+
+## Metres along the river from the middle of the city towards the sea, and metres sideways from the middle of
+## its row of tiles.
+func _along_river(point: Vector2) -> Vector2:
+	var from := point - (Vector2.ONE * 0.5 + Vector2(river)) * TILE
+	return Vector2(from.dot(sea), from.dot(river))
+
+
+func _bend(along: float) -> float:
+	var at := (minf(along, (radius_at_river() + 0.5) * TILE) + (radius + 6.5) * TILE) / STEP
+	var index := clampi(floori(at), 0, _bends.size() - 2)
+	return lerpf(_bends[index], _bends[index + 1], clampf(at - index, 0.0, 1.0))
+
+
+## Tiles from the centre to the end of the row the river follows.
+func radius_at_river() -> int:
+	var count := 0
+	while sea != Vector2i.ZERO and is_city(river + sea * (count + 1)):
+		count += 1
+	return count
+
+
+## Metres sideways from the middle of the river, negative towards the centre of the city; INF without one.
+func river_side(point: Vector2) -> float:
+	if river == Vector2i.ZERO:
+		return INF
+	var at := _along_river(point)
+	return at.y - _bend(at.x)
+
+
+## The point so far along the river and to its side.
+func river_point(along: float, side := 0.0) -> Vector2:
+	return (Vector2.ONE * 0.5 + Vector2(river)) * TILE + Vector2(sea) * along + Vector2(river) * (_bend(along) + side)
+
+
+## How far along the river a tile starts, in its row of tiles, or INF for the other tiles.
+func river_start(tile: Vector2i) -> float:
+	var row := tile - river
+	return (row.x * sea.x + row.y * sea.y - 0.5) * TILE if river != Vector2i.ZERO and row.x * river.x + row.y * river.y == 0 else INF
+
+
+## Whether the river flows through a tile.
+func has_river(tile: Vector2i) -> bool:
+	return river_start(tile) <= (radius_at_river() - 0.5) * TILE
+
+
+## Whether part of a tile outside the city lies under the sea.
+func has_sea(tile: Vector2i) -> bool:
+	if sea == Vector2i.ZERO or is_city(tile):
+		return false
+	var rect := tile_rect(tile)
+	return [rect.position, rect.end, Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.position.y)].any(func(corner: Vector2) -> bool: return _bearing(corner) < deg_to_rad(58.0))
+
+
+## 1 on the open sea, 0 where the mountains stand.
+func _sea_share(point: Vector2) -> float:
+	return 1.0 - smoothstep(deg_to_rad(46.0), deg_to_rad(58.0), _bearing(point)) if sea != Vector2i.ZERO else 0.0
+
+
+## 1 where the shore is a beach, 0 where it is a quay. The beach is on the side away from the river.
+func beach(point: Vector2) -> float:
+	return smoothstep(TILE * 0.75, TILE * 0.95, -(point - Vector2.ONE * TILE * 0.5).dot(river))
+
+
+## Metres to the nearest street end of the shore, from inside the city.
+func _to_shore(point: Vector2) -> float:
+	var best := INF
+	for line: PackedVector2Array in _near_shore.get(tile_at(point), []):
+		best = minf(best, Geometry2D.get_closest_point_to_segment(point, line[0], line[1]).distance_to(point))
+	return best
+
+
+## Height of the ground with the river bed cut into it. height_at() is the level of the streets, which
+## cross the river on bridges.
+func bed_at(point: Vector2) -> float:
+	var side := absf(river_side(point))
+	if side > RIVER + BEHIND or _along_river(point).x > (radius_at_river() + 0.5) * TILE + FOOT + BEHIND:
+		return height_at(point)
+	return 0.4 + 0.5 * smoothstep(2.0, RIVER, side)
+
+
+func is_water(point: Vector2) -> bool:
+	return sea != Vector2i.ZERO and (absf(river_side(point)) < RIVER and _along_river(point).x < (radius_at_river() + 0.5) * TILE + FOOT + 1.0 or not is_city(tile_at(point)) and height_at(point) < SEA)
+
+
+## Bridges in or at the edges of a tile: {"at", "across", "along", "avenue"}, where "across" leads from bank to
+## bank. Avenues always cross, and so does every second of the streets between them.
+func bridges(tile: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var from := river_start(tile)
+	# The first tile of the sea has the outer half of the last bridge.
+	if from > (radius_at_river() + 0.5) * TILE:
+		return out
+	for step in 3:
+		var beside := tile + sea * (step - 1)
+		if is_city(tile) and (step != 1 or _crosses(tile)) or step != 1 and is_city(beside):
+			out.append({"at": river_point(from + step * TILE * 0.5), "across": Vector2(river), "along": Vector2(sea), "avenue": step != 1})
+	return out
+
+
+func _crosses(tile: Vector2i) -> bool:
+	return posmod(roundi(river_start(tile) / TILE - 0.5), 2) == 0
+
+
+## How far one can go: past the last street to the foot of the mountains, and out onto the sea.
+func _find_limit() -> PackedVector2Array:
+	# Also finds the edge of the quays, which follows the same outline.
+	var outline := PackedVector2Array()
+	for tile in city_tiles():
+		var rect := tile_rect(tile)
+		var square := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+		outline = square if outline.is_empty() else Geometry2D.merge_polygons(outline, square)[0]
+	var limit := Geometry2D.offset_polygon(outline, WALL, Geometry2D.JOIN_MITER)[0]
+	if sea == Vector2i.ZERO:
+		return limit
+	var edge := Geometry2D.offset_polygon(outline, FOOT, Geometry2D.JOIN_ROUND)[0]
+	var from := edge[0]
+	for index in edge.size():
+		var to := edge[(index + 1) % edge.size()]
+		var length := from.distance_to(to)
+		if length < 2.6:
+			continue
+		var count := maxi(1, roundi(length / 4.0))
+		var away := (to - from).orthogonal() / length
+		if beyond((from + to) * 0.5 + away) < beyond((from + to) * 0.5 - away):
+			away = -away
+		for step in count:
+			_quays.append([from.lerp(to, float(step) / count), from.lerp(to, float(step + 1) / count), away])
+		from = to
+	var middle := Vector2.ONE * TILE * 0.5
+	var wedge := PackedVector2Array([middle, middle + Vector2(sea).rotated(deg_to_rad(-44.0)) * 9000.0, middle + Vector2(sea).rotated(deg_to_rad(44.0)) * 9000.0])
+	return Geometry2D.merge_polygons(limit, Geometry2D.intersect_polygons(wedge, Geometry2D.offset_polygon(outline, OFFSHORE, Geometry2D.JOIN_MITER)[0])[0])[0]
+
+
+## Sides of the city that face the sea: [from, to, direction of the sea].
+func shore() -> Array[Array]:
+	var out: Array[Array] = []
+	for line in _shore:
+		var away := (line[1] - line[0]).orthogonal().normalized()
+		out.append([line[0], line[1], -away if is_city(tile_at((line[0] + line[1]) * 0.5 + away)) else away])
+	return out
+
+
+## The water's edge where the shore is a quay, in lengths of about 4 m: [from, to, direction of the water].
+func shoreline() -> Array[Array]:
+	return _quays
+
+
+## The line nobody gets past, or nothing when the city has no end.
+func limit() -> PackedVector2Array:
+	return _limit
 
 
 # --- Tiles and districts
@@ -195,7 +422,7 @@ func _choices(tile: Vector2i) -> Array[StringName]:
 func cathedral_tile() -> Vector2i:
 	var best := Vector2i.ZERO
 	for tile in city_tiles():
-		if tile != Vector2i.ZERO and zone(tile) == COMMERCIAL and (best == Vector2i.ZERO or district(tile) == &"historic") and district(best) != &"historic":
+		if tile != Vector2i.ZERO and not has_river(tile) and zone(tile) == COMMERCIAL and (best == Vector2i.ZERO or district(tile) == &"historic") and district(best) != &"historic":
 			best = tile
 	return best
 
@@ -217,26 +444,45 @@ func beyond(point: Vector2) -> float:
 	if is_city(tile):
 		return 0.0
 	var best := TILE * 2.0
-	for y in range(tile.y - 2, tile.y + 3):
-		for x in range(tile.x - 2, tile.x + 3):
-			if is_city(Vector2i(x, y)):
-				var rect := tile_rect(Vector2i(x, y))
-				best = minf(best, point.distance_to(point.clamp(rect.position, rect.end)))
+	for rect: Rect2 in _outskirts.get(tile, []):
+		best = minf(best, point.distance_to(point.clamp(rect.position, rect.end)))
 	return best
 
 
 func height_at(point: Vector2) -> float:
-	var at := point / TILE - Vector2(0.5, 0.5)
-	# Cities start on level ground; hills begin in the suburbs.
-	var hills := smoothstep(0.7, _reach(), at.distance_to(center_near(at)))
-	var height := 6.0 + _noise.get_noise_2d(point.x, point.y) * lerpf(1.2, 7.0, hills)
+	var height := _street_level(point)
 	# Level ground for the middle of a roundabout.
 	var spot := (point / (TILE * 0.5)).round() * TILE * 0.5
 	var away := point.distance_to(spot)
 	if away < ROUND * 2.5 and _is_round(spot):
-		height = lerpf(6.0 + _noise.get_noise_2d(spot.x, spot.y) * lerpf(1.2, 7.0, hills), height, smoothstep(ROUND + 2.0, ROUND * 2.5, away))
+		height = lerpf(_street_level(spot), height, smoothstep(ROUND + 2.0, ROUND * 2.5, away))
 	var outside := beyond(point)
-	return height if outside <= FOOT else height + _rise(point, outside - FOOT)
+	if outside <= FOOT:
+		return height
+	outside -= FOOT
+	var wild := height + _rise(point, outside)
+	if sea == Vector2i.ZERO:
+		return wild
+	# The river comes down through a valley.
+	wild = lerpf(QUAY, wild, smoothstep(RIVER + 5.0, 95.0, absf(river_side(point))))
+	var share := _sea_share(point)
+	if share == 0.0:
+		return wild
+	var bed := 0.4 - 7.0 * smoothstep(60.0, 220.0, outside)
+	var sand := beach(point)
+	var shore := lerpf(bed, maxf(QUAY - outside * 0.085, bed), sand)
+	return lerpf(wild, shore, share)
+
+
+func _street_level(point: Vector2) -> float:
+	var at := point / TILE - Vector2(0.5, 0.5)
+	# Cities start on level ground; hills begin in the suburbs.
+	var hills := smoothstep(0.7, _reach(), at.distance_to(center_near(at)))
+	var height := 6.0 + _noise.get_noise_2d(point.x, point.y) * lerpf(1.2, 7.0, hills)
+	if sea == Vector2i.ZERO:
+		return height
+	height = lerpf(QUAY, maxf(height, SEA + 1.2), smoothstep(BANK + 6.0, 110.0, absf(river_side(point))))
+	return lerpf(QUAY, height, smoothstep(12.0, 95.0, _to_shore(point)))
 
 
 func _rise(point: Vector2, distance: float) -> float:
@@ -276,6 +522,8 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 		out.append({"key": "avenue_%d" % side, "name": _line_name(side % 2 == 1, a.x if side % 2 == 1 else a.y), "a": a, "b": b, "avenue": true})
 	if not inside:
 		return out
+	if has_river(tile):
+		return out + _bank_streets(tile)
 	var plan := _grid(tile)
 	# Great diagonal avenues cut through the grid from corner to corner, and carry on in the next tile.
 	for way in 2:
@@ -314,10 +562,40 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	return out
 
 
+## A street along each bank, and streets down to them from the avenues on both sides.
+func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var from := river_start(tile)
+	var vertical := river.x == 0
+	for side: float in [-1.0, 1.0]:
+		var name := "Quay Street" if side < 0.0 else "Embankment"
+		for step in 4:
+			var a := river_point(from + step * STEP, side * BANK)
+			var b := river_point(from + (step + 1) * STEP, side * BANK)
+			var run := (b - a).normalized() * 8.0
+			out.append({"key": "bank_%d_%d%s" % [int(side), step, "_on" if step > 0 else ""], "name": name, "a": a - run if step == 0 else a, "b": b + run if step == 3 else b, "avenue": false})
+	var quarters := zone(tile) in [COMMERCIAL, RESIDENTIAL]
+	for step in [1, 2, 3]:
+		if step != 2 and not quarters:
+			continue
+		var along: float = from + step * STEP
+		var middle := river_point(along)
+		var name := _line_name(vertical, middle.x if vertical else middle.y)
+		var bend := _bend(along)
+		var out_from := river_point(along, -bend - TILE * 0.5 - 8.0)
+		var out_to := river_point(along, -bend + TILE * 0.5 + 8.0)
+		if step == 2 and _crosses(tile):
+			out.append({"key": "cross_%d" % step, "name": name, "a": out_from, "b": out_to, "avenue": false})
+			continue
+		out.append({"key": "cross_%d_0" % step, "name": name, "a": out_from, "b": river_point(along, -BANK + 1.0), "avenue": false})
+		out.append({"key": "cross_%d_on" % step, "name": name, "a": river_point(along, BANK - 1.0), "b": out_to, "avenue": false})
+	return out
+
+
 ## Whether a diagonal avenue runs through a tile: one line in four, for each of the two ways.
 func _diagonal(tile: Vector2i, way: int) -> bool:
 	var line := tile.x - tile.y if way == 0 else tile.x + tile.y
-	return is_city(tile) and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
+	return is_city(tile) and not has_river(tile) and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
 
 
 ## Centres of the roundabouts in and at the corners of a tile, where diagonal avenues meet other streets.

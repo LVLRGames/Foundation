@@ -43,6 +43,11 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 		return result
 	FoundationBlockExtractor.generate(result.world)
 	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
+	if region.has_river(tile):
+		# Nobody owns the river.
+		for parcel in result.world.get_parcels():
+			if absf(region.river_side(parcel.centroid)) < Region.BANK:
+				result.world.unregister_record(parcel.stable_id)
 	Gen._reserve_parcel_right_of_way(result)
 	_clear_roundabouts(result, region.roundabouts(tile))
 	if region.radius > 0 and tile == region.cathedral_tile():

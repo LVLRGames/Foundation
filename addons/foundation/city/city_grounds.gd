@@ -166,6 +166,13 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 			var asset := Kit.one_of(&"roundabout", hash(spot))
 			if not asset.is_empty():
 				city.street.append({"asset": asset, "transform": Transform3D(Basis.IDENTITY, Vector3(spot.x, site.height(spot) + 0.05, spot.y)), "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": &"roundabout_%d" % city.street.size()})
+	if result.has_meta(&"region"):
+		var region: Region = result.get_meta(&"region")
+		var from := region.river_start(Region.tile_at(result.rect.get_center()))
+		for step in 4 if from != INF else 0:
+			var a := from + step * Region.STEP
+			var b := a + Region.STEP
+			site.block(PackedVector2Array([region.river_point(a, -Region.RIVER - 0.8), region.river_point(b, -Region.RIVER - 0.8), region.river_point(b, Region.RIVER + 0.8), region.river_point(a, Region.RIVER + 0.8)]))
 	for item in city.buildings:
 		site.block(Geometry2D.offset_polygon(item.building.footprint, 0.3, Geometry2D.JOIN_MITER)[0])
 		if item.building.has_meta(&"church"):
@@ -264,7 +271,8 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 	site.block(way)
 	var facings := [-front["in"], -front["in"], front["along"], -front["along"]]
 	var size: float = clampf(wide * deep / 750.0, 0.6, 3.0)
-	if scene.has("water"):
+	# With a real sea nobody digs ponds, nor on ground left over between buildings.
+	if scene.has("water") and plot.has("kind") and (not site.ground.has_meta(&"region") or site.ground.get_meta(&"region").sea == Vector2i.ZERO):
 		var basin := Geometry2D.intersect_polygons(_quad(front, 2.5, wide - 2.5, deep * (1.0 - float(scene["water"])), deep - 2.5), Geometry2D.offset_polygon(inner[0], -1.5)[0])
 		if not basin.is_empty():
 			_basin(site, plot, basin[0])

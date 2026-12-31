@@ -24,12 +24,13 @@ const INK := Color("2e222f")
 
 var large := false: set = set_large
 ## Names the districts on the large map; null for a single area.
-var region: Region
+var region: Region: set = set_region
 var at := Vector2.ZERO
 var yaw := 0.0
 
 var _world := Node2D.new()
 var _top := Control.new()
+var _sea: Polygon2D
 ## Tile to its drawing; the drawing holds its plan as metadata.
 var _sheets: Dictionary = {}
 
@@ -47,6 +48,24 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_large(large)
+
+
+## The sea lies under everything else and is drawn once.
+func set_region(value: Region) -> void:
+	if value == region:
+		return
+	region = value
+	if _sea != null:
+		_sea.free()
+		_sea = null
+	if region == null or region.sea == Vector2i.ZERO:
+		return
+	_sea = Polygon2D.new()
+	_sea.color = WATER
+	var middle := Vector2.ONE * Region.TILE * 0.5
+	_sea.polygon = PackedVector2Array([middle, middle + Vector2(region.sea).rotated(deg_to_rad(-52.0)) * 4000.0, middle + Vector2(region.sea).rotated(deg_to_rad(52.0)) * 4000.0])
+	_world.add_child(_sea)
+	_world.move_child(_sea, 0)
 
 
 func set_large(value: bool) -> void:
@@ -111,11 +130,20 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 			points.append(polygon[index])
 			colors.append(color)
 	var ground: Rect2 = plan.ground.rect
-	add.call(PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)]), LAND)
+	# Outside the city are the sea and the mountains.
+	if plan.ground.inputs.get("zone", "") != String(Region.WILD):
+		add.call(PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)]), LAND)
 	for plot in plan.plots:
 		add.call(plot["polygon"], GROUND.get(plot["kind"], PLACE))
 		if plot.has("water"):
 			add.call(plot["water"], WATER)
+	var river: Region = plan.ground.get_meta(&"region") if plan.ground.has_meta(&"region") else null
+	if river != null and river.has_river(Region.tile_at(ground.get_center())):
+		var from := river.river_start(Region.tile_at(ground.get_center()))
+		for step in 4:
+			var a := from + step * Region.STEP
+			var b := a + Region.STEP
+			add.call(PackedVector2Array([river.river_point(a, -Region.RIVER), river.river_point(b, -Region.RIVER), river.river_point(b, Region.RIVER), river.river_point(a, Region.RIVER)]), WATER)
 	for avenue: bool in [false, true]:
 		for line in plan.lines:
 			if line["avenue"] == avenue:
@@ -130,6 +158,8 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 			add.call(PackedVector2Array(range(16).map(func(step: int) -> Vector2: return spot + Vector2.from_angle(TAU * step / 16.0) * 6.0)), GROUND[&"park"])
 	for item in plan.buildings:
 		add.call(item.building.footprint, OPEN if item.enterable else CLOSED)
+	if points.is_empty():
+		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = PackedVector2Array(points)

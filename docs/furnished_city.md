@@ -15,6 +15,7 @@
 | `city_site.gd` | Keeps track of free ground, so outdoor pieces never overlap. |
 | `city_streamer.gd` | Loads and drops tiles around a moving point on worker threads. |
 | `city_border.gd` | The coarse ground of the skyline and the mountains, cliffs or forest at the edge. |
+| `city_water.gd` | The river and the sea: the channel in the ground, quays, bridges, piers, ships and the beach. |
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
@@ -87,6 +88,8 @@ Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the
 - **Boulevards** cut diagonally through the grid from corner to corner of a tile and carry on in the next: one line of tiles in four, each way. `region.streets(tile)` lists them with the avenues.
 - **Roundabouts** stand where boulevards meet other streets (`region.roundabouts(tile)`), on level ground, with a fountain, statue or garden in the middle. Plots around them are cut back, and there are no signals or crosswalks.
 - **Bent streets**: local streets swing out by 22 m in the middle of some tiles, and some neighbourhoods have a grid turned by 12 to 22 degrees.
+- **River**: a city of radius 2 or more has a river that winds from the mountains to the sea, one tile from the centre, with a street on each bank. The channel is part of the ground, 4.5 m below the street. `region.river_side(point)` is the distance from its middle. Whatever street crosses it does so on a bridge.
+- **Sea**: one side of the city (`region.sea`) meets the ocean instead of the mountains. The ground falls away below the water (`region.bed_at(point)`, water at `Region.SEA`), with a harbour of quays, piers and a lighthouse at the river's mouth and a beach at the far end. Nobody digs ponds in such a city. The demo's player floats and climbs out over a quay wall with a jump.
 - **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
@@ -154,6 +157,7 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - A streamed city takes roughly ten seconds before the first building can be entered, and uses up to four worker threads.
 - Streamed ground collides as a height map, which can differ from the visible ground by up to 12 cm on slopes.
 - Streaming under `--headless` can log `Initializing already initialized RID` or, rarely, crash: Godot 4.7's stand-in renderer does not guard mesh creation against threads. The real renderers do.
+- Water has no current and no swimming animation. One can swim about 90 m out from the shore.
 - A streamed city is not saved: it follows from its seed. Pinned chairs and authoring overrides belong to single areas.
 - Cars are parked scenery; nothing drives.
 
@@ -174,5 +178,7 @@ The city ends in ground too steep to climb or a wall of trees, with an invisible
 Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, climbs its parking garage and walks into every hut and tent.
 
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
+
+`tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
 
 In the demo F flies, and F again drops the player where the camera is. The map in the corner is north up: orange buildings can be entered, grey ones are shut, yellow lines are avenues. M enlarges it and names the districts. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.

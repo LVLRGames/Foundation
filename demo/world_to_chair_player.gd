@@ -15,6 +15,9 @@ const CAPSULE_HEIGHT := 1.8
 const CAPSULE_RADIUS := 0.35
 const PITCH_LIMIT := 1.48
 
+## Level of the water where the player is; they swim when it reaches their waist.
+var water_level := -INF
+
 var _control_enabled := false
 var _jump_was_down := false
 var _head: Node3D
@@ -51,19 +54,27 @@ func _physics_process(delta: float) -> void:
 			float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
 		)
 	var speed := move_speed * (sprint_multiplier if accepts_input and Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	var depth := water_level - global_position.y
+	var swimming := depth > -0.25
+	if swimming:
+		speed *= 0.6
 	var target := Vector3.ZERO
 	if axis != Vector2.ZERO:
 		target = (Basis(Vector3.UP, rotation.y) * Vector3(axis.x, 0.0, axis.y)).normalized() * speed
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target, (ground_acceleration if is_on_floor() else air_acceleration) * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
-	if not is_on_floor():
+	if swimming and velocity.y <= 2.5:
+		# Floats with the head above the water.
+		velocity.y = move_toward(velocity.y, clampf((depth - 0.35) * 4.0, -2.0, 2.5), 25.0 * delta)
+	elif not is_on_floor():
 		velocity.y -= float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * delta
 	elif velocity.y < 0.0:
 		velocity.y = 0.0
 	var jump_down := accepts_input and Input.is_key_pressed(KEY_SPACE)
-	if jump_down and not _jump_was_down and is_on_floor():
-		velocity.y = jump_velocity
+	if jump_down and not _jump_was_down and (is_on_floor() or swimming):
+		# Out of the water that is enough to climb a quay.
+		velocity.y = 8.8 if swimming else jump_velocity
 	_jump_was_down = jump_down
 	move_and_slide()
 
