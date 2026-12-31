@@ -156,6 +156,12 @@ static func purpose(item: RefCounted) -> String:
 const PAINTS := 6
 
 
+## A single large room under its own roof is higher than the floors of a house.
+const HALL_AREA := 200.0
+const HALL_HEIGHT := 4.6
+const TALL_HALL := 6.0
+const TALL_ROOMS: Array[StringName] = [&"theatre", &"warehouse", &"engine_hall"]
+
 ## Gives every building its age, materials and name.
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
@@ -244,6 +250,12 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			if not used.has(look.title):
 				break
 		used[look.title] = true
+	# The records of a single area are saved as they are, those of a streamed tile are its own.
+	for item in (order if region != null else []):
+		var building: FoundationBuildingRecord = item.building
+		if item.enterable and building.floor_count == 1 and building.footprint_area > HALL_AREA and item.kind in [Layout.SHOP, Layout.CAFE, Layout.WAREHOUSE] and not building.has_meta(&"church"):
+			building.floor_height = TALL_HALL if item.look.rooms.get(item.kind, item.kind) in TALL_ROOMS else HALL_HEIGHT
+			building.refresh_massing()
 
 
 ## The lower floors of a tower that rises from the street are faced like the tower itself, and the nave of a

@@ -29,6 +29,9 @@ const WIDE_DOOR := 2.4
 ## Doorway between rooms that are meant as one space.
 const OPENING := 4.0
 const LIFT_DOOR := 1.1
+## Washrooms and stores need the wall more than the way in.
+const SMALL_DOOR := 1.1
+const SMALL_DOORS: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"storage", &"laundry"]
 ## Width of the hallway: two people pass each other at home, a trolley and a person at work.
 const HALLS := {HOUSE: 1.8, APARTMENTS: 2.1, FLATS_OVER_SHOP: 2.0, OFFICE: 2.3, CLINIC: 2.5}
 const HALL := 2.0
@@ -151,6 +154,8 @@ class Draft:
 	var core_side := 1
 	var core_deep := true
 	var core_flip := false
+	## Whether this age has lifts, and whether this building has one.
+	var lifts := true
 	var has_lift := false
 	var stairs: Dictionary = {}
 	var lift: Dictionary = {}
@@ -184,7 +189,7 @@ static func kind_for(building: FoundationBuildingRecord, use: StringName, allows
 ## `obstacles` are world outlines that walls, doors and stairs must miss; `windows` are world centres.
 static func generate(
 	footprint: PackedVector2Array, door_start: Vector2, door_end: Vector2, floor_count: int, kind: StringName, seed: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false, lifts := true
 ) -> Layout:
 	var along := (door_end - door_start).normalized()
 	var middle := (door_start + door_end) * 0.5
@@ -216,7 +221,7 @@ static func generate(
 		for attempt in range(ATTEMPTS):
 			var rng := RandomNumberGenerator.new()
 			rng.seed = FoundationSeed.derive(seed, StringName("city_layout:%d" % attempt))
-			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open)
+			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open, lifts)
 			if layout != null and (best == null or layout.penalty < best.penalty - 0.001):
 				best = layout
 				if best.penalty < GOOD:
@@ -245,7 +250,7 @@ static func _open_plan(usable: PackedVector2Array, kind: StringName) -> Layout:
 
 static func _attempt(
 	usable: PackedVector2Array, floors: int, kind: StringName, rng: RandomNumberGenerator, attempt: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool, lifts: bool
 ) -> Layout:
 	var draft := Draft.new()
 	draft.kind = kind
@@ -254,6 +259,7 @@ static func _attempt(
 	draft.rng = rng
 	draft.floors = floors
 	draft.compact = kind == HOUSE and floors == 1 and rng.randf() < 0.35
+	draft.lifts = lifts
 	draft.open = open and kind == HOUSE and not draft.compact and attempt % 3 != 2 and _area(usable) > 90.0
 	var size := draft.bounds.size
 	var layout := Layout.new()
@@ -344,7 +350,7 @@ static func _set_out_bands(draft: Draft) -> bool:
 			if draft.s1 - draft.lobby.y < 2.2:
 				draft.lobby.y = draft.s1
 	if draft.floors > 1:
-		draft.has_lift = draft.floors >= 3 and _area(draft.usable) > 80.0
+		draft.has_lift = draft.lifts and draft.floors >= 3 and _area(draft.usable) > 80.0
 		var first := 1 if rng.randf() < 0.7 else -1
 		for side: int in [first, -first]:
 			if not draft.turned and side < 0:
@@ -638,14 +644,25 @@ static func _add_flats(level: Level, draft: Draft, a: float, b: float, near: flo
 			var l1 := u1 - wing if mirrored else u1
 			var w0 := l1 if mirrored else u0
 			var w1 := u1 if mirrored else l0
-			var second := l1 - l0 > 6.2
+			var second := l1 - l0 > minf(maxf(6.2, 3.0 + depth / 3.4), 7.5)
+			# A bedroom at most twice as deep as wide; what lies behind it is for the washing machine.
+			var bed := far - side * minf(depth - absf(split - near), wing * 2.0)
+			if absf(bed - split) < 1.8:
+				split = bed
 			var x0 := l0 + (3.0 if second and mirrored else 0.0)
 			var x1 := l1 - (3.0 if second and not mirrored else 0.0)
 			var living := _cell(level, draft, &"living_kitchen", x0, x1, near, far, links)
 			_cell(level, draft, &"bathroom", w0, w1, near, split, [living])
-			_cell(level, draft, &"bedroom", w0, w1, split, far, [living])
+			_cell(level, draft, &"bedroom", w0, w1, bed, far, [living])
+			if absf(bed - split) > 0.1:
+				_cell(level, draft, &"laundry", w0, w1, split, bed, [living])
 			if second:
-				_cell(level, draft, &"small_bedroom", l0 if mirrored else x1, x0 if mirrored else l1, near, far, [living])
+				var small := far - side * minf(depth, 6.0)
+				if absf(small - near) < 1.8:
+					small = near
+				else:
+					_cell(level, draft, &"storage", l0 if mirrored else x1, x0 if mirrored else l1, near, small, [living])
+				_cell(level, draft, &"small_bedroom", l0 if mirrored else x1, x0 if mirrored else l1, small, far, [living])
 		elif depth >= 5.0:
 			# Studio: entry and bathroom side by side, one room behind them.
 			var split := near + side * 2.2
@@ -916,19 +933,20 @@ static func _join(level: Level, index: int, parent: int, optional: bool) -> bool
 	var length := best_start.distance_to(best_end)
 	var tight := cell.door_rect.has_area() or other.door_rect.has_area() or cell.type == &"passage" or other.type == &"passage"
 	var margin := 0.05 if tight else 0.25
-	if length < DOOR + margin * 2.0 - 0.02 or (optional and length < 2.4):
+	var narrow := cell.type in SMALL_DOORS or other.type in SMALL_DOORS
+	if length < (SMALL_DOOR if narrow else DOOR) + margin * 2.0 - 0.02 or (optional and length < 2.4):
 		return false
 	var public := not cell.type in PRIVATE and not other.type in PRIVATE and cell.unit == other.unit and not tight
 	# Staff use a plain door at the end of the wall, which leaves its middle for the serving window.
 	public = public and cell.type != &"galley" and other.type != &"galley"
-	var width := DOOR
+	var width := SMALL_DOOR if narrow else DOOR
 	if &"elevator" in [cell.type, other.type]:
 		width = LIFT_DOOR
 	elif public and length >= DOOR + 0.8:
 		width = minf(OPENING if &"great_room" in [cell.type, other.type] else WIDE_DOOR, length - 0.8)
 	var direction := (best_end - best_start) / length
 	var slots: Array[float] = [length * 0.5]
-	if not public and length > 3.0:
+	if not public and length > (2.0 if narrow else 3.0):
 		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, length * 0.5]
 	for slot in slots:
 		var middle := best_start + direction * slot

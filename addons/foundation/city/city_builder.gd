@@ -1118,7 +1118,7 @@ static func _lining(context: Context, item: Planner.BuildingPlan, room: Planner.
 		kind = "poor"
 	var ages: Dictionary = Kit.finishes
 	var names: Array = ages.get(String(look.era), ages.values()[0])[kind][part]
-	return context.surface("indoor:" + names[posmod(hash([String(item.building.stable_id), String(room.room.room_id), part]), names.size())])
+	return context.surface("indoor:" + names[posmod(hash([String(item.building.stable_id), room.flat, part]), names.size())])
 
 
 static func _ceiling(context: Context) -> Surface:

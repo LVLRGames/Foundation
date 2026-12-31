@@ -341,11 +341,15 @@ func _test_streaming() -> void:
 		for at: Vector2 in [far, home]:
 			demo.call("travel", at)
 			await _settle(demo, at)
-		for frame in 400:
+		# The tiles next door are still being built when this one is ready.
+		var quiet := 0
+		var start := Time.get_ticks_msec()
+		while quiet < 30 and Time.get_ticks_msec() - start < 200000:
 			await process_frame
+			quiet = quiet + 1 if streamer.is_idle() else 0
 		counts.append(_nodes(streamer))
 	_check(_shape(streamer.plan_at(home)) == first, "returning to a tile shows the same tile")
-	_check(absi(counts[1] - counts[0]) < counts[0] * 0.35, "nothing piles up after travelling to and fro (%d, then %d nodes)" % [counts[0], counts[1]])
+	_check(absi(counts[1] - counts[0]) < counts[0] * 0.01, "nothing piles up after travelling to and fro (%d, then %d nodes)" % [counts[0], counts[1]])
 
 	# The way out of the city is closed on foot.
 	Engine.physics_ticks_per_second = 240

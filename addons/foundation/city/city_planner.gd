@@ -7,6 +7,7 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const ChairPin = preload("res://addons/foundation/world_to_chair/chair_pin.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
@@ -18,8 +19,10 @@ const DOOR_HEIGHT := 2.4
 const NO_ENTRANCE := "neither a ramp nor stairs fit in front of the door"
 ## Share of the free floor that furniture may not cut off from the door.
 const OPEN_SHARE := 0.85
+## In a small room the corner behind a tub is already a large share.
+const OPEN_SHARE_SMALL := 0.5
 ## Share of the empty room that a walker must still be able to stand on.
-const LEFT_SHARE := 0.1
+const LEFT_SHARE := 0.15
 const DOOR_DEPTH := 1.2
 ## The clear opening of a garage door, and how far behind it a vehicle needs the floor.
 const GATE := Vector2(2.94, 3.0)
@@ -44,13 +47,17 @@ const WALL_GAP := 0.09
 ## Pieces taller than this stay away from windows.
 const TALL := 1.13
 const WALK_CELL := 0.15
-## Lattice for repeated groups and the free width kept around each.
-const FILL_STEP := 0.6
+## The free width kept around repeated groups, and how many places are tried for their rows each way.
 const AISLE := 1.1
+## From this many square metres on, a room for one person becomes a room for many.
+const ROOMY := {&"office": [44.0, &"open_office"], &"exam": [40.0, &"med_bay"], &"meeting": [90.0, &"open_office"]}
+const SLIDES := 3
 ## Free floor in front of whatever stands against a wall, in ordinary rooms and in small ones.
 const CLEAR := 0.9
 const CLEAR_SMALL := 0.55
 const SMALL_ROOM := 9.0
+const TRIES := 8
+const WIDE_ROOM := 150.0
 const BIG_ROOM := 150.0
 ## Kitchens and their guests see each other through an opening between these heights.
 const HATCH_SILL := 1.0
@@ -62,6 +69,7 @@ const PARTITION := 0.15
 const CEILING := 0.2
 ## Wider than the 0.35 m player capsule, so furniture never leaves a hair-width aisle.
 const WALK_RADIUS := 0.5
+const WALK_RADIUS_SMALL := 0.4
 
 
 class RoomPlan:
@@ -570,7 +578,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 			var frame := Gen.furniture_world_transform(result, chair)
 			pinned.append({"asset": &"chair", "transform": frame, "size": Kit.SIZES[&"chair"], "id": chair.stable_id})
 			obstacles.append(Gen.box_corners_2d(frame, Kit.SIZES[&"chair"], 0.1))
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW)
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"])
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -599,7 +607,10 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		var plan := RoomPlan.new()
 		plan.room = FoundationInteriorRoom.new(ids[number], index, shapes[number])
 		plan.type = cell.type
-		plan.theme = item.look.rooms.get(cell.type, cell.type)
+		var type := cell.type
+		if ROOMY.has(type) and not item.look.rooms.has(type) and plan.room.area > ROOMY[type][0]:
+			type = ROOMY[type][1]
+		plan.theme = item.look.rooms.get(type, type)
 		plan.flat = (index + 1) * 100 + cell.unit if cell.unit > 0 else 0
 		level.rooms.append(plan)
 	for door in source.doors:
@@ -910,7 +921,7 @@ static func _furnish(
 		if not (portal.room_a_id == room.room_id or portal.room_b_id == room.room_id):
 			continue
 		var inward := _inward(room.boundary, portal.start, portal.end)
-		doors.append(_door_zone(portal.start, portal.end, inward, DOOR_DEPTH, 0.0))
+		doors.append(_door_zone(portal.start, portal.end, inward, DOOR_DEPTH if room.area > SMALL_ROOM * 0.7 else 1.0, 0.0))
 		stops.append((portal.start + portal.end) * 0.5 + inward * 0.6)
 		if ahead == Vector2.ZERO:
 			entry = stops[-1]
@@ -940,7 +951,7 @@ static func _furnish(
 	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height)
 	var grid: AStarGrid2D
 	if not stops.is_empty() and (theme.has("center") or theme.has("wall")):
-		grid = _walk_grid(room.boundary)
+		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 else WALK_RADIUS_SMALL)
 		for index in range(stops.size()):
 			stops[index] = _standing_room(grid, stops[index])
 	var small := room.area < SMALL_ROOM
@@ -958,6 +969,33 @@ static func _furnish(
 			skipped = theme.get("instead", [])
 	if theme.has("desk"):
 		_place_desk(center_group.call(theme["desk"]), room.boundary, elevation, entry, ahead, doors, groups, grid, stops)
+	if theme.has("focus"):
+		_place_focus(theme["focus"], wall_group, center_group, room.boundary, elevation, ahead, doors, groups)
+	var along_walls: Array = theme.get("wall", []).duplicate()
+	var must: Array = along_walls.slice(0, theme.get("must", 0))
+	along_walls = along_walls.slice(must.size())
+	var before := groups.duplicate()
+	var most := -1
+	# A small room often has just one arrangement that holds everything.
+	for attempt in (TRIES if room.area < SMALL_ROOM * 3.0 else 1):
+		var tried := before.duplicate()
+		for choice: Variant in must:
+			var names: Array = choice.duplicate() if choice is Array else [choice]
+			if attempt >= TRIES / 2:
+				# A shower instead of a tub, a narrower bed.
+				names.reverse()
+			var stands: bool = names.any(func(name: StringName) -> bool: return name in skipped)
+			var free := windows
+			for clear: float in ([CLEAR_SMALL, 0.3] if small or attempt % 2 == 1 else [CLEAR, CLEAR_SMALL]):
+				for name: StringName in names:
+					# Rather in front of a window than nowhere. The way through a big room is checked once, at the end.
+					stands = stands or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, free, tried, rng, clear, entry, _pull(theme, name) if attempt < 2 else 0.0, grid if room.area < WIDE_ROOM else null, stops)
+				free = []
+		if tried.size() > most:
+			most = tried.size()
+			groups = tried
+		if most >= before.size() + must.size():
+			break
 	for name: StringName in theme.get("center", []):
 		var placed := false
 		var pieces: Array[Array] = center_group.call(name)
@@ -972,7 +1010,6 @@ static func _furnish(
 				groups.pop_back()
 		if placed:
 			break
-	var along_walls: Array = theme.get("wall", []).duplicate()
 	var some: Array = theme.get("some", []).duplicate()
 	for count in mini(3, some.size()):
 		along_walls.append(some.pop_at(rng.randi_range(0, some.size() - 1)))
@@ -981,25 +1018,29 @@ static func _furnish(
 		along_walls.append_array(theme.get("wall", []).filter(func(choice: Variant) -> bool: return not (choice[0] if choice is Array else choice) in theme.get("far", [])))
 	for choice: Variant in along_walls:
 		for name: StringName in (choice if choice is Array else [choice]):
-			# Tills stand by the door, bars and stages at the far end.
-			var pull := 1.0 if name in theme.get("near", []) else -1.0 if name in theme.get("far", []) else 0.0
-			if name in skipped or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, windows, groups, rng, CLEAR_SMALL if small else CLEAR, entry, pull):
+			if name in skipped or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, windows, groups, rng, CLEAR_SMALL if small else CLEAR, entry, _pull(theme, name)):
 				break
 	if theme.has("fill"):
 		var zones: Array[Array] = []
 		for zone: Array in theme["fill"]:
-			var choices := zone.map(center_group).filter(func(pieces: Array) -> bool: return not pieces.is_empty())
+			var choices: Array = zone.map(func(name: StringName) -> Array: return [center_group.call(name), Furniture.RUNS.get(name, 1)]).filter(func(choice: Array) -> bool: return not choice[0].is_empty())
 			if not choices.is_empty():
 				zones.append(choices)
-		_fill(zones, room.boundary, Transform3D(Basis(Vector3.UP, -angle), Vector3(room.label_point.x, elevation, room.label_point.y)), ahead, doors, groups, maxi(theme.get("most", 1000), int(room.area / 30.0)))
+		_fill(zones, room.boundary, elevation, ahead, entry, doors, groups, maxi(theme.get("most", 1000), int(room.area / 30.0)))
 	# When a walker cannot use the furnished room, put the groups back one at a time and leave out
 	# those in the way. A room too tight for any of them stays empty.
 	if grid != null and not _connected(grid, stops, groups):
 		var kept: Array[Dictionary] = []
-		for group in groups:
-			kept.append(group)
-			if not group.has("keep") and not _connected(grid, stops, kept):
-				kept.pop_back()
+		var share := maxi(1, groups.size() / 8)
+		for first in range(0, groups.size(), share):
+			var part := groups.slice(first, first + share)
+			if share > 1 and _connected(grid, stops, kept + part):
+				kept.append_array(part)
+				continue
+			for group in part:
+				kept.append(group)
+				if not group.has("keep") and not _connected(grid, stops, kept):
+					kept.pop_back()
 		groups = kept
 	for group in groups:
 		for piece: Dictionary in group["pieces"]:
@@ -1016,12 +1057,19 @@ static func _make_group(pieces: Array[Array], frame: Transform3D) -> Dictionary:
 		var transform := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(piece[3])), Vector3(piece[1], piece[4], piece[2]))
 		group["pieces"].append({"asset": piece[0], "transform": transform, "scale": Vector3.ONE * piece[5], "size": size, "id": &""})
 		group["shapes" if piece[6] else "flat"].append(Gen.box_corners_2d(transform, size))
+	if not group["shapes"].is_empty():
+		var box := Rect2(group["shapes"][0][0], Vector2.ZERO)
+		for shape: PackedVector2Array in group["shapes"]:
+			for point in shape:
+				box = box.expand(point)
+		group["box"] = box
 	return group
 
 
 static func _place_on_wall(
 	pieces: Array[Array], boundary: PackedVector2Array, elevation: float, doors: Array[PackedVector2Array],
-	windows: Array[PackedVector2Array], groups: Array[Dictionary], rng: RandomNumberGenerator, clear: float, entry: Vector2, pull: float
+	windows: Array[PackedVector2Array], groups: Array[Dictionary], rng: RandomNumberGenerator, clear: float, entry: Vector2, pull: float,
+	grid: AStarGrid2D = null, stops: Array[Vector2] = []
 ) -> bool:
 	if pieces.is_empty():
 		return false
@@ -1030,6 +1078,7 @@ static func _place_on_wall(
 		if Kit.SIZES[piece[0]].y * piece[5] + piece[4] > TALL:
 			blocked.append_array(windows)
 			break
+	var width := _extent(pieces).x
 	var count := boundary.size()
 	var first := rng.randi_range(0, count - 1)
 	var chosen: Dictionary = {}
@@ -1042,8 +1091,17 @@ static func _place_on_wall(
 		var basis := Basis(Vector3.UP, atan2(inward.x, inward.y))
 		var slots := floori(length / 0.4)
 		var offset := rng.randi_range(0, maxi(0, slots - 1))
+		# Snug in a corner first, where it leaves the most room.
+		var corner := width * 0.5 + WALL_GAP + 0.005
+		var spots: Array[float] = [length * 0.5]
+		if length > corner * 2.0:
+			spots = [corner, length - corner]
+		if rng.randf() < 0.5:
+			spots.reverse()
 		for slot in range(slots):
-			var point := a.lerp(b, (float((slot + offset) % slots) + 0.5) / float(slots)) + inward * WALL_GAP
+			spots.append((float((slot + offset) % slots) + 0.5) / float(slots) * length)
+		for spot in spots:
+			var point := a.lerp(b, spot / length) + inward * WALL_GAP
 			var group := _make_group(pieces, Transform3D(basis, Vector3(point.x, elevation, point.y)))
 			var hangs: bool = pieces[0][4] > 1.0
 			if not hangs:
@@ -1051,6 +1109,12 @@ static func _place_on_wall(
 			var distance := point.distance_to(entry) * pull
 			if distance >= nearest or not _fits(group, boundary, blocked, groups, 0.0):
 				continue
+			if grid != null and not hangs:
+				groups.append(group)
+				var passable := _connected(grid, stops, groups)
+				groups.pop_back()
+				if not passable:
+					continue
 			if hangs:
 				# Pictures hang clear of the furniture, and nobody walks into them.
 				group["shapes"] = []
@@ -1104,28 +1168,191 @@ static func _place_desk(
 				groups.pop_back()
 
 
-## Repeats groups over a lattice, with an aisle all round each of them. `zones` divide the room from
-## the entrance to the far end; each has groups of its own.
-static func _fill(zones: Array[Array], boundary: PackedVector2Array, frame: Transform3D, ahead: Vector2, doors: Array[PackedVector2Array], groups: Array[Dictionary], most: int) -> void:
-	if zones.is_empty():
-		return
-	var span := Vector2(INF, -INF)
+## Tills stand by the door, bars at the far end.
+static func _pull(theme: Dictionary, name: StringName) -> float:
+	return 1.0 if name in theme.get("near", []) else -1.0 if name in theme.get("far", []) else 0.0
+
+
+## What a room looks at, in the middle of the wall across from the entrance if it fits there, and the
+## seats in rows before it, with an aisle between them, along the sides and at the back.
+static func _place_focus(
+	focus: Dictionary, wall_group: Callable, center_group: Callable, boundary: PackedVector2Array, elevation: float, ahead: Vector2,
+	doors: Array[PackedVector2Array], groups: Array[Dictionary]
+) -> void:
+	var edges: Array[Vector3] = []
+	for index in boundary.size():
+		var a := boundary[index]
+		var b := boundary[(index + 1) % boundary.size()]
+		edges.append(Vector3(_inward(boundary, a, b).dot(ahead) - a.distance_to(b) * 0.01, index, 0.0))
+	edges.sort()
+	var before := groups.duplicate()
+	# The first wall that leaves room for an audience, else the first where the stage fits at all.
+	var bare: Array[Dictionary] = []
+	for name: StringName in focus["stage"]:
+		var pieces: Array[Array] = wall_group.call(name)
+		for edge in edges if not pieces.is_empty() else []:
+			var a := boundary[int(edge.y)]
+			var b := boundary[(int(edge.y) + 1) % boundary.size()]
+			var inward := _inward(boundary, a, b)
+			var along := (b - a).normalized()
+			for shift in range(0, floori(a.distance_to(b) / 1.2)):
+				var foot := (a + b) * 0.5 + along * 0.6 * (ceilf(shift * 0.5) * (1.0 if shift % 2 == 0 else -1.0)) + inward * WALL_GAP
+				var stage := _make_group(pieces, Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(foot.x, elevation, foot.y)))
+				if not _fits(stage, boundary, doors, groups, 0.0):
+					continue
+				groups.append(stage)
+				if _place_rows(focus, center_group, boundary, elevation, foot, along, inward, doors, groups):
+					return
+				if bare.is_empty():
+					bare = groups.duplicate()
+				groups.assign(before)
+				break
+	if not bare.is_empty():
+		groups.assign(bare)
+
+
+static func _place_rows(
+	focus: Dictionary, center_group: Callable, boundary: PackedVector2Array, elevation: float, foot: Vector2, along: Vector2, inward: Vector2,
+	doors: Array[PackedVector2Array], groups: Array[Dictionary]
+) -> bool:
+	var depth := 0.0
+	for shape: PackedVector2Array in groups[-1]["shapes"]:
+		for point in shape:
+			depth = maxf(depth, (point - foot).dot(inward))
+	var low := INF
+	var high := -INF
+	var end := 0.0
 	for point in boundary:
-		span = Vector2(minf(span.x, point.dot(ahead)), maxf(span.y, point.dot(ahead)))
-	var bounds := FoundationBlockRecord._bounds_for_boundary(boundary)
-	var reach := ceili(bounds.size.length() * 0.5 / FILL_STEP)
-	var placed := 0
-	for x in range(-reach, reach + 1):
-		for z in range(-reach, reach + 1):
-			var spot := frame * (Vector3(x, 0.0, z) * FILL_STEP)
-			var share := (Vector2(spot.x, spot.z).dot(ahead) - span.x) / maxf(span.y - span.x, 0.01)
-			var choices := zones[clampi(floori(share * zones.size()), 0, zones.size() - 1)]
-			for option in range(choices.size() if placed < most else 0):
-				var group := _make_group(choices[(placed + option) % choices.size()], frame.translated_local(Vector3(x, 0.0, z) * FILL_STEP))
-				if _fits(group, boundary, doors, groups, AISLE):
+		low = minf(low, (point - foot).dot(along))
+		high = maxf(high, (point - foot).dot(along))
+		end = maxf(end, (point - foot).dot(inward))
+	var at := func(x: float, z: float, towards: Vector2) -> Transform3D:
+		var point := foot + along * x + inward * z
+		return Transform3D(Basis(Vector3.UP, atan2(towards.x, towards.y)), Vector3(point.x, elevation, point.y))
+	var z: float = depth + focus.get("front", 1.6)
+	var row := _extent(center_group.call(focus["rows"][0]))
+	for name: StringName in focus.get("lead", []):
+		var pieces: Array[Array] = center_group.call(name)
+		if pieces.is_empty():
+			continue
+		var size := _extent(pieces)
+		# Rather a place for the public than a table that leaves none.
+		if z + size.y + AISLE * 2.0 + row.y > end:
+			continue
+		var stood := false
+		for x: float in ([-size.x * 0.75, size.x * 0.75] if size.x < 2.2 else [0.0]):
+			var group := _make_group(pieces, at.call(x, z + size.y * 0.5, inward))
+			if _fits(group, boundary, doors, groups, 0.3):
+				groups.append(group)
+				stood = true
+		if stood:
+			z += size.y + AISLE
+			break
+	var before := groups.size()
+	for name: StringName in focus["rows"]:
+		var pieces: Array[Array] = center_group.call(name)
+		if pieces.is_empty():
+			continue
+		var size := _extent(pieces)
+		var step: float = size.x + focus.get("gap", Furniture.GAP)
+		var room := high - low - 2.0 * AISLE
+		var middle := (low + high) * 0.5
+		var places: Array[float] = []
+		var half := floori((room - 1.3) * 0.5 / step)
+		if half > 0:
+			for number in half:
+				places.append_array([middle - 0.65 - step * (number + 0.5), middle + 0.65 + step * (number + 0.5)])
+		else:
+			for number in floori(room / step):
+				places.append(middle + step * (number - (floori(room / step) - 1) * 0.5))
+		z += size.y * 0.5
+		var near := depth * 0.5
+		while z + size.y * 0.5 < end - AISLE:
+			for x in places:
+				# Nobody watches from the side.
+				if absf(x) > (z - near) * 1.4:
+					continue
+				var group := _make_group(pieces, at.call(x, z, -inward))
+				if _fits(group, boundary, doors, groups, 0.0):
 					groups.append(group)
-					placed += 1
-					break
+			z += size.y + focus["legroom"]
+		return groups.size() > before
+	return false
+
+
+## Width and depth of a group from Furniture.arrange() on the floor.
+static func _extent(pieces: Array[Array]) -> Vector2:
+	var low := Vector2(INF, INF)
+	var high := -low
+	var group := _make_group(pieces, Transform3D.IDENTITY)
+	for shape: PackedVector2Array in group["shapes"] + group["flat"]:
+		for point in shape:
+			low = low.min(point)
+			high = high.max(point)
+	return high - low
+
+
+## Repeats groups in straight rows that lead from the entrance into the room, with an aisle all round
+## each row. `zones` divide the room from the entrance to the far end; each has choices of
+## [pieces, how many stand end to end]. Rows are slid to where most of them fit.
+static func _fill(zones: Array[Array], boundary: PackedVector2Array, elevation: float, ahead: Vector2, entry: Vector2, doors: Array[PackedVector2Array], groups: Array[Dictionary], most: int) -> void:
+	var along := ahead.orthogonal()
+	var low := Vector2(INF, INF)
+	var high := -low
+	for point in boundary:
+		low = low.min(Vector2(point.dot(ahead), point.dot(along)))
+		high = high.max(Vector2(point.dot(ahead), point.dot(along)))
+	var basis := Basis(Vector3.UP, atan2(-ahead.y, ahead.x))
+	var placed := 0
+	# In a room much wider than deep the zones lie side by side, the first where the entrance is.
+	var wide := high.y - low.y > (high.x - low.x) * 1.4
+	if wide and entry.is_finite() and entry.dot(along) > (low.y + high.y) * 0.5:
+		zones.reverse()
+	for zone in zones.size():
+		var from := low
+		var to := high
+		var axis := 1 if wide else 0
+		from[axis] = lerpf(low[axis], high[axis], float(zone) / zones.size())
+		to[axis] = lerpf(low[axis], high[axis], (zone + 1.0) / zones.size())
+		var runs: Array[Array] = []
+		var cell := Vector2.ZERO
+		for choice: Array in zones[zone]:
+			var lengths: Array[Array] = []
+			for count in range(choice[1], 0, -1):
+				var pieces: Array[Array] = []
+				var step := _extent(choice[0]).x + Furniture.GAP
+				for number in count:
+					for piece: Array in choice[0]:
+						var copy := piece.duplicate()
+						copy[1] += step * (number - (count - 1) * 0.5)
+						pieces.append(copy)
+				lengths.append(pieces)
+			runs.append(lengths)
+			cell = cell.max(_extent(lengths[0]) + Vector2(AISLE, AISLE))
+		var best: Array[Dictionary] = []
+		for slide in SLIDES * SLIDES:
+			var found: Array[Dictionary] = []
+			var x := from.x + cell.x * (0.5 + float(slide % SLIDES) / SLIDES)
+			while x < to.x and placed + found.size() < most:
+				var y := (from.y + to.y) * 0.5 + cell.y * (float(slide / SLIDES) / SLIDES - floorf((to.y - from.y) * 0.5 / cell.y))
+				while y < to.y and placed + found.size() < most:
+					var spot := ahead * x + along * y
+					var lengths: Array = runs[(placed + found.size()) % runs.size()]
+					for pieces: Array[Array] in lengths:
+						var group := _make_group(pieces, Transform3D(basis, Vector3(spot.x, elevation, spot.y)))
+						if _fits(group, boundary, doors, groups, AISLE):
+							found.append(group)
+							break
+					y += cell.y
+				x += cell.x
+			if _pieces_in(found) > _pieces_in(best):
+				best = found
+		groups.append_array(best)
+		placed += best.size()
+
+
+static func _pieces_in(groups: Array[Dictionary]) -> int:
+	return groups.reduce(func(count: int, group: Dictionary) -> int: return count + group["shapes"].size(), 0)
 
 
 static func _fits(group: Dictionary, boundary: PackedVector2Array, blocked: Array[PackedVector2Array], groups: Array[Dictionary], margin: float) -> bool:
@@ -1149,6 +1376,9 @@ static func _fits(group: Dictionary, boundary: PackedVector2Array, blocked: Arra
 			if not Geometry2D.intersect_polygons(shape, zone).is_empty():
 				return false
 		for other in groups:
+			# Too far apart for a margin or the floor in front of either.
+			if other.has("box") and group.has("box") and not other["box"].grow(CLEAR + 0.3).intersects(group["box"]):
+				continue
 			if other.has("clear") and not other["clear"].is_empty() and not Geometry2D.intersect_polygons(shape, other["clear"]).is_empty():
 				return false
 			for taken: PackedVector2Array in other["shapes"]:
@@ -1158,7 +1388,7 @@ static func _fits(group: Dictionary, boundary: PackedVector2Array, blocked: Arra
 
 
 ## Walking grid of one empty room: open wherever the middle of a walker fits between the walls.
-static func _walk_grid(boundary: PackedVector2Array) -> AStarGrid2D:
+static func _walk_grid(boundary: PackedVector2Array, radius: float) -> AStarGrid2D:
 	var bounds := FoundationBlockRecord._bounds_for_boundary(boundary)
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(Vector2i.ZERO, Vector2i((bounds.size / WALK_CELL).ceil()) + Vector2i.ONE)
@@ -1168,11 +1398,12 @@ static func _walk_grid(boundary: PackedVector2Array) -> AStarGrid2D:
 	grid.update()
 	grid.fill_solid_region(grid.region)
 	var count := 0
-	for open in Geometry2D.offset_polygon(boundary, -PARTITION * 0.5 - WALK_RADIUS, Geometry2D.JOIN_MITER):
+	for open in Geometry2D.offset_polygon(boundary, -PARTITION * 0.5 - radius, Geometry2D.JOIN_MITER):
 		for cell in _cells_in(grid, open):
 			grid.set_point_solid(cell, false)
 			count += 1
 	grid.set_meta(&"open", count)
+	grid.set_meta(&"radius", radius)
 	return grid
 
 
@@ -1193,7 +1424,7 @@ static func _connected(grid: AStarGrid2D, stops: Array[Vector2], groups: Array[D
 	var filled: Array[Vector2i] = []
 	for group in groups:
 		for shape: PackedVector2Array in group["shapes"]:
-			for cell in _cells_in(grid, Geometry2D.offset_polygon(shape, WALK_RADIUS, Geometry2D.JOIN_MITER)[0]):
+			for cell in _cells_in(grid, Geometry2D.offset_polygon(shape, grid.get_meta(&"radius"), Geometry2D.JOIN_MITER)[0]):
 				if not grid.is_point_solid(cell):
 					grid.set_point_solid(cell)
 					filled.append(cell)
@@ -1208,7 +1439,7 @@ static func _connected(grid: AStarGrid2D, stops: Array[Vector2], groups: Array[D
 			if not seen.has(next) and grid.is_in_boundsv(next) and not grid.is_point_solid(next):
 				seen[next] = true
 				queue.append(next)
-	var connected := origin.x >= 0 and float(seen.size()) >= maxf(float(free) * OPEN_SHARE, float(grid.get_meta(&"open")) * LEFT_SHARE)
+	var connected := origin.x >= 0 and float(seen.size()) >= maxf(float(free) * (OPEN_SHARE if grid.get_meta(&"radius") == WALK_RADIUS else OPEN_SHARE_SMALL), float(grid.get_meta(&"open")) * LEFT_SHARE)
 	for stop in stops:
 		connected = connected and seen.has(_open_cell(grid, stop))
 	for cell in filled:

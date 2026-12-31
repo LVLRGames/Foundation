@@ -122,13 +122,15 @@ One period is in use at a time, for the whole program. Call `await streamer.leav
 - What a period does not have is replaced (`Kit.SWAPS`), or left out.
 - Furniture is chosen by type and by the style of the building; `city_furniture.gd` never names a model.
 
-A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list of zones from the entrance to the far end, `most` limits how often one group repeats. `near` and `far` pull wall groups towards the door or away from it. `desk` faces the door, `hatch` stands at a serving window.
+A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list of zones from the entrance to the far end, `most` limits how often one group repeats. `near` and `far` pull wall groups towards the door or away from it. `desk` faces the door, `hatch` stands at a serving window. The first `must` entries of `wall` are what makes the room that room: they get their place before everything else, and a small room tries up to eight arrangements to hold them all. `focus` is for rooms where everybody looks one way: a `stage` across from the entrance, a `lead` before it and `rows` that face it, with an aisle.
+
+`Planner.ROOMY` turns an oversized room for one person into a room for many. A single-storey hall of more than 200 m² in the streamed city is 4.6 m high, a theatre, warehouse or fire station 6 m (`Style.assign`).
 
 To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places, unless it is in their `WAITING` list: the insides of schools, courts and shops are in the kit but have no place yet.
 
 ### Pieces with fixed ways to fit
 
-- **Room linings:** each period's `.json` has `finishes[age][kind]` with `walls` and `floors`, lists of names for `context.surface()`. Outside modern, the age is the period's own name. Kinds: `home`, `public` (shops, offices, classrooms), `grand` (lobbies, courts, halls), `work`, `wet` (kitchens, bathrooms, clinics) and `poor` (any room of a run-down house). Pick one of each by hashing the building and room; any wall goes with any floor of the same kind.
+- **Room linings:** each period's `.json` has `finishes[age][kind]` with `walls` and `floors`, lists of names for `context.surface()`. Outside modern, the age is the period's own name. Kinds: `home`, `public` (shops, offices, classrooms), `grand` (lobbies, courts, halls), `work`, `wet` (kitchens, bathrooms, clinics) and `poor` (any room of a run-down house). Pick one of each per building, or per flat; any wall goes with any floor of the same kind.
 - **`ceiling_lamp`** hangs from its `ceiling` anchor. **`wall_sconce`** has its origin on the wall face.
 - **`interior_door`** fits a hole 1.3 m wide and 2.4 m high, names with `_double` one 2.4 m wide; names with `_open` have open leaves. `door_left` and `door_right` mark the clear opening. **`swing_door`** has the same sizes.
 - **Doors in parts:** every facade, inner, swing and roller door also comes as `_frame`, `_leaf` and, for pairs, `_leaf_right` (before the `@` of an age: `_leaf@mid`). The origin of a leaf goes on the frame's anchor `hinge` or `hinge_right`; `opens` says how it moves (`swing`, `slide`, `lift`, `curtain`, `turn`, `vanish`, or `fixed` for barricades). `Kit.door_part` finds the names.
@@ -195,6 +197,6 @@ Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add
 
 `tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
 
-`tests/run_services_tests.gd` counts the services of a city against its people, compares that estimate with the homes really built, and checks that every service is there, open, furnished for its work and not too far from where people live. It takes `--seed=42` and `--period=medieval`.
+`tests/run_services_tests.gd` counts the services of a city against its people, compares that estimate with the homes really built, and checks that every service is there, open, furnished for its work and not too far from where people live. It also checks that rooms hold their essentials, that rows of seats face the stage, and that there are no lifts before the age of cars. It takes `--seed=42` and `--period=medieval`.
 
 In the demo F flies, and F again drops the player where the camera is. The map in the corner is north up: orange buildings can be entered, grey ones are shut, yellow lines are avenues. M enlarges it and names the districts. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.

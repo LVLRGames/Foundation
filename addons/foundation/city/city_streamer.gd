@@ -402,6 +402,11 @@ func is_ready_at(point: Vector2) -> bool:
 	return true
 
 
+## True when nothing is being built or taken down.
+func is_idle() -> bool:
+	return _tasks.is_empty() and _done.is_empty() and _waiting.all(func(queue: Array) -> bool: return queue.is_empty())
+
+
 func has_ground(point: Vector2) -> bool:
 	var state: TileState = tiles.get(Region.tile_at(point))
 	return state != null and state.near != null
