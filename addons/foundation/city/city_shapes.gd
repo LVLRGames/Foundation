@@ -298,6 +298,8 @@ static func _add_church(result: Gen.AreaResult, zone: StringName) -> void:
 const STOREY := 3.2
 ## Share of the large plots downtown that carry a tower: a few high ones among many low ones.
 const TOWERS := 0.3
+## Share of the towers that rise straight from the street instead of standing on an older building.
+const WHOLE := 0.75
 
 ## The closed floors of a skyscraper above the ones people can walk through, each part narrower than
 ## the one below: {"outline", "from", "to"} with heights above the ground floor.
@@ -310,12 +312,14 @@ static func tower(building: FoundationBuildingRecord, density: float, stepped: b
 	var shares: Array = [0.5, 0.3, 0.2] if stepped else [[1.0], [0.68, 0.32]][rng.randi_range(0, 1)]
 	var at := building.height
 	var inset := rng.randf_range(0.8, 2.0)
+	if rng.randf() < WHOLE and not building.has_meta(&"wings"):
+		inset = 0.0
 	for share: float in shares:
-		var outline := Geometry2D.offset_polygon(foot, -inset, Geometry2D.JOIN_MITER)
+		var outline: Array = [foot] if inset == 0.0 else Geometry2D.offset_polygon(foot, -inset, Geometry2D.JOIN_MITER)
 		if outline.size() != 1 or _narrowest(outline[0]) < 8.5:
 			break
 		var high := maxi(2, roundi(floors * share)) * STOREY
-		stages.append({"outline": outline[0], "from": at, "to": at + high})
+		stages.append({"outline": outline[0], "from": at, "to": at + high, "whole": inset == 0.0})
 		at += high
 		inset += rng.randf_range(1.6, 2.6)
 	return stages
