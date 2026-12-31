@@ -9,6 +9,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 
@@ -54,7 +55,7 @@ const PERIOD_NAMES := {
 	&"medieval": {Layout.SHOP: ["Cordwainer", "Candles", "Cloth Hall", "Fletcher", "Spice Merchant", "Cooper", "Bakehouse"], Layout.CAFE: ["The Red Lion", "The Boar's Head", "The Pilgrim", "The Three Crowns"], Layout.CLINIC: ["Barber Surgeon", "Herbalist"], Layout.OFFICE: ["Guild Hall", "Scriptorium", "Counting House", "Toll House"], Layout.WAREHOUSE: ["Smithy", "Tithe Barn", "Mill", "Tannery", "Mason's Yard"], Layout.FLATS_OVER_SHOP: ["Weaver", "Tailor", "Potter", "Butcher"]},
 }
 ## The largest civic building of a tile is the first of these, and so on down.
-const CIVIC: PackedStringArray = ["Town Hall", "Court House", "Public Library", "Police Station", "Post Office", "Records Office", "Tax Office", "Fire Department", "Planning Office", "Archive", "Museum", "Education Office"]
+const CIVIC: PackedStringArray = ["City Offices", "Records Office", "Tax Office", "Planning Office", "Archive", "Museum", "Education Office"]
 
 
 class Look:
@@ -155,6 +156,7 @@ static func purpose(item: RefCounted) -> String:
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
 	var tile := Region.tile_at(result.rect.get_center())
+	Services.move_in(city.buildings, region.needs(tile) if region != null else [])
 	var used: Dictionary = {}
 	var order: Array = city.buildings.duplicate()
 	order.sort_custom(func(a: RefCounted, b: RefCounted) -> bool:
@@ -165,7 +167,8 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		var look := Look.new()
 		item.look = look
 		var rng := _rng(result, item, "look")
-		look.district = district_for(result, item)
+		var need: Dictionary = Services.NEEDS.get(item.need, {})
+		look.district = need.get("look", district_for(result, item))
 		look.zone = District.DISTRICTS[look.district]["zone"]
 		look.year = 1880 if item.building.has_meta(&"cathedral") else region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
 		var level := District.level()
@@ -206,6 +209,10 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 				look.wall_color = Color.WHITE
 				look.windows = [Kit.one_of(&"cathedral_window", item.building.world_bounds.position.x, look.era)]
 				look.title = "Cathedral of " + ["St Mary", "St Peter", "the Holy Trinity", "All Saints"][rng.randi_range(0, 3)]
+			continue
+		if not need.is_empty():
+			look.rooms.merge(need["rooms"], true)
+			look.title = Services.title(item.need)
 			continue
 		var venue := _venue(look, item.kind, rng)
 		if not venue.is_empty():
@@ -815,6 +822,9 @@ static func _dress_roof(item: RefCounted, look: Look, top: float, rng: RandomNum
 		var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.2 if rng.randf() < 0.5 else 0.8)
 		_add(look, &"chimney_pair", Transform3D(Basis.IDENTITY, Vector3(at.x, top + shape["rise"] - 0.75, at.y)))
 		return
+	if item.need == &"town_hall" and Kit.GROUPS.has(&"city_dome"):
+		var middle := FoundationBlockRecord._polygon_centroid(footprint)
+		_add(look, Kit.one_of(&"city_dome", item.building.floor_count, look.era), Transform3D(Basis.IDENTITY, Vector3(middle.x, top - 0.1, middle.y)))
 	var use := purpose(item)
 	var floors: int = item.building.floor_count
 	var wanted: Array[StringName] = []

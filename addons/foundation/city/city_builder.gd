@@ -27,9 +27,9 @@ const TRIM := Color(0.25, 0.37, 0.38)
 const PLASTER := Color(0.93, 0.9, 0.82)
 ## Which of the kit's room linings a room takes. Rooms in neither list are "home" in homes and "public" elsewhere.
 const LININGS := {
-	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess"],
-	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym"],
-	"grand": [&"lobby", &"great_room", &"theatre", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon"],
+	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy"],
+	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall"],
+	"grand": [&"lobby", &"great_room", &"theatre", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
 }
 const SIDEWALK := Color(0.56, 0.56, 0.54)
 const WALK := "ground_paving"

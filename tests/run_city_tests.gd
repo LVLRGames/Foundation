@@ -25,15 +25,15 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet: parts of towers and churches, doors inside, and the insides of
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"bakery_case", "blackboard", "bleachers", "book_pile", "booking_counter", "butcher_counter", "canteen_table",
-	"cauldron", "cell_bars", "city_dome", "claw_machine", "cook_hearth",
-	"crop_field", "double_door", "evidence_board", "ferris_wheel", "gear_rack",
-	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "judge_bench", "jury_box", "keep_tower",
-	"library_shelf", "neon_wall", "observatory", "order_counter", "potion_shelf", "privy_seat", "produce_stand", "public_benches",
-	"pupil_desk", "stands_corner", "stands_upper", "stands_upper_corner", "stone_circle",
-	"tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", 
+	"bleachers", 
+	"cauldron", "claw_machine", "cook_hearth",
+	"crop_field", "double_door", "ferris_wheel", 
+	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "interior_door", "keep_tower",
+	"neon_wall", "observatory", "privy_seat", 
+	"stone_circle",
+	"tall_idol", "tapestry", 
 	"tower_lobby", 
-	"trade_counter", "tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", "witness_stand",
+	"tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", 
 ]
 
 var _failures := PackedStringArray()
@@ -135,7 +135,7 @@ func _test_catalog() -> void:
 		for piece: Array in group:
 			words[piece[0]] = true
 	var name := RegEx.create_from_string("\"([a-z_]+)\"")
-	for file in ["style", "streets", "grounds", "district", "border", "builder", "water"]:
+	for file in ["style", "streets", "grounds", "district", "border", "builder", "water", "services"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
 	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
@@ -477,19 +477,23 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 			continue
 		if Kit.type_of(piece["asset"]) == "home":
 			homes.append(Grounds.home_inside(piece).get("outline", PackedVector2Array()))
+		var type := Kit.type_of(piece["asset"])
 		var others: Array[PackedVector2Array] = blocked.duplicate()
 		if not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
 			others.append_array(roads)
 		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
 		for y in range(-1, 2):
 			for x in range(-1, 2):
-				others.append_array(grid.get(cell + Vector2i(x, y), [] as Array[PackedVector2Array]))
+				for other: Array in grid.get(cell + Vector2i(x, y), []):
+					# The pumps stand under the canopy, and the stands of a stadium join and carry each other.
+					if not (type == "station_canopy" and other[1] == "fuel_pump" or type.begins_with("stands") and other[1].begins_with("stands")):
+						others.append(other[0])
 		for polygon in others:
 			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
 				bad.append("%s at %s" % [piece["id"], frame.origin.round()])
 				break
-		grid.get_or_add(cell, [] as Array[PackedVector2Array]).append(shape)
-		if absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
+		grid.get_or_add(cell, []).append([shape, type])
+		if not type.begins_with("stands_upper") and absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
 			bad.append("%s is off the ground" % piece["id"])
 	return bad
 

@@ -19,6 +19,8 @@ const WATER := Color("0b8a8f")
 const STREET := Color("9babb2")
 const AVENUE := Color("fdcbb0")
 const OPEN := Color("e6904e")
+## What everybody needs now and then: school, hospital, grocer.
+const NEED := Color("f9c22b")
 const CLOSED := Color("966c6c")
 const INK := Color("2e222f")
 
@@ -134,7 +136,7 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 	if plan.ground.inputs.get("zone", "") != String(Region.WILD):
 		add.call(PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)]), LAND)
 	for plot in plan.plots:
-		add.call(plot["polygon"], GROUND.get(plot["kind"], PLACE))
+		add.call(plot["polygon"], NEED if plot.has("need") else GROUND.get(plot["kind"], PLACE))
 		if plot.has("water"):
 			add.call(plot["water"], WATER)
 	var river: Region = plan.ground.get_meta(&"region") if plan.ground.has_meta(&"region") else null
@@ -157,7 +159,7 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 		if ground.grow(-8.0).has_point(spot):
 			add.call(PackedVector2Array(range(16).map(func(step: int) -> Vector2: return spot + Vector2.from_angle(TAU * step / 16.0) * 6.0)), GROUND[&"park"])
 	for item in plan.buildings:
-		add.call(item.building.footprint, OPEN if item.enterable else CLOSED)
+		add.call(item.building.footprint, CLOSED if not item.enterable else OPEN if item.need.is_empty() else NEED)
 	if points.is_empty():
 		return
 	var arrays := []

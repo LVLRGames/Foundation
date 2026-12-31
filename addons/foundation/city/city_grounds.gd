@@ -25,6 +25,7 @@ const STALL := Vector2(2.6, 5.0)
 const AISLE := 6.2
 const DRIVE := 5.6
 ## Garage: decks one parking module wide with a straight ramp beside them.
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const DECK := Vector2(16.2, 28.0)
 const RAMP := 4.2
 const RAMP_FROM := 5.0
@@ -58,6 +59,8 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	for building: FoundationBuildingRecord in buildings:
 		cars += building.gross_floor_area / {Region.COMMERCIAL: 130.0, Region.ADMINISTRATIVE: 110.0, Region.INDUSTRIAL: 260.0}.get(zone, 700.0)
 		building.set_meta(&"plot", _front(parcels[building.parent_id].boundary, streets) if parcels.has(building.parent_id) else {})
+	var given := buildings.filter(func(building: FoundationBuildingRecord) -> bool: return building.has_meta(&"need"))
+	buildings = buildings.filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"need"))
 	buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool:
 		return a.gross_floor_area < b.gross_floor_area if a.gross_floor_area != b.gross_floor_area else String(a.stable_id) < String(b.stable_id))
 	var wanted := cars * 0.5 if District.level()["motor"] else 0.0
@@ -67,6 +70,11 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 		plot.merge(extra, true)
 		plots.append(plot)
 		result.world.unregister_record(building.stable_id)
+	for building: FoundationBuildingRecord in given:
+		var need: StringName = building.get_meta(&"need")
+		if Services.NEEDS[need].has("scene"):
+			var scene: StringName = Services.NEEDS[need]["scene"]
+			take.call(building, SCENE, {"scene": &"stable" if scene == &"forecourt" and not District.level()["motor"] else scene, "name": Services.title(need), "need": need})
 	# Scenes take the largest plots, but always leave some neighbours.
 	var scenes: Array = []
 	for index in mini(facts.get("plots", 0), buildings.size() - 5):
@@ -223,6 +231,8 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 			Region.ADMINISTRATIVE: _civic(site, yard[0], yard[1], yard[2], rng)
 			Region.COMMERCIAL: _back_lane(site, yard[0], yard[1], yard[2], rng)
 			_: _garden(site, yard[0], yard[1], yard[2], rng)
+		for type: String in Services.NEEDS.get(yard[0].need, {}).get("yard", []):
+			_some(site, yard[1], StringName(type), 1, 0.3, [yard[2]["in"], -yard[2]["in"], yard[2]["along"]], 24, rng)
 		_belongings(site, yard[1], yard[2], District.DISTRICTS[yard[0].look.district]["yard"] + District.level()["yard"], rng)
 	site.age = own[0]
 	site.style = own[1]
@@ -285,6 +295,10 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 			for piece: Dictionary in site.city.street.slice(before):
 				piece["transform"].origin.y = plot["surface"] - 0.17
 			site.block(basin[0])
+	match plot["scene"]:
+		&"forecourt": _forecourt(site, front)
+		&"cemetery": _graves(site, front, rng)
+		&"stadium": _stadium(site, plot, rng)
 	var first: int = site.city.street.size()
 	for item: Array in scene["items"]:
 		var count := ceili(item[1] * size) if item[1] > 1 else 1
@@ -298,6 +312,79 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 	for piece: Dictionary in site.city.street.slice(first):
 		if Kit.type_of(piece["asset"]) == "home":
 			_furnish_home(site.city, piece, rng)
+
+
+## Pumps under a roof beside the street.
+static func _forecourt(site: Site, front: Dictionary) -> void:
+	var middle := _at(front, front["width"] * 0.5, 8.0)
+	for x: float in [-2.6, 2.6]:
+		site.put(&"fuel_pump", middle + front["along"] * x, front["along"], Vector3.ONE, 0.0)
+	_stand(site, Kit.one_of(&"station_canopy", 0, site.age), middle, -front["in"], site.height(middle))
+	site.block(_quad(front, front["width"] * 0.5 - 7.0, front["width"] * 0.5 + 7.0, 0.0, 12.5))
+
+
+static func _graves(site: Site, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	site.put(&"cemetery_gate", _at(front, front["width"] * 0.5, 1.2), -front["in"], Vector3.ONE, 0.2)
+	site.block(_quad(front, front["width"] * 0.5 - 1.4, front["width"] * 0.5 + 1.4, 0.0, front["depth"] - 8.0))
+	var y := 7.0
+	while y < front["depth"] - 9.0:
+		var x := 3.0
+		while x < front["width"] - 2.5:
+			if rng.randf() < 0.86:
+				site.put(&"grave", _at(front, x, y), -front["in"], Vector3.ONE, 0.1)
+			x += 1.9
+		y += 3.2
+
+
+## Two tiers of stands round a field, open in the middle of the front.
+static func _stadium(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> void:
+	var front: Dictionary = plot["front"]
+	var look := String(Kit.one_of(&"stands", rng.randi(), site.age)).get_slice("@", 0).trim_suffix("_corner").trim_suffix("_upper")
+	# All four pieces of the same make.
+	var parts := [&"stands", &"stands_corner", &"stands_upper", &"stands_upper_corner"].map(func(type: StringName) -> StringName: return StringName(String(type).replace("stands", look)))
+	var low: StringName = Kit.one_of(parts[0], 0, site.age)
+	var end: Vector3 = Kit.anchor(parts[1], "join_right")
+	var turn: Vector3 = Kit.anchor(parts[1], "join_left")
+	var bevel := end.x - turn.x
+	var field: Vector2 = Vector2(6.0, 3.0) * Kit.SIZES[low].x + Vector2.ONE * bevel * 2.0
+	var tiers := [[parts[0], Kit.anchor(low, "join_right"), parts[1], 0.0], [parts[2], Kit.anchor(parts[2], "join_right"), parts[3], Kit.SIZES[low].z]]
+	var center := _at(front, front["width"] * 0.5, front["depth"] * 0.5)
+	var base := site.height(center)
+	for side in 4:
+		# Out of the field towards this side; 0 is the street. The pieces look into the field.
+		var out: Vector2 = [-front["in"], front["along"], front["in"], -front["along"]][side]
+		var wide: float = field.x if side % 2 == 0 else field.y
+		var deep: float = (field.y if side % 2 == 0 else field.x) * 0.5
+		var frame := Transform3D(Basis(Vector3.UP, atan2(-out.x, -out.y)), Vector3(center.x + out.x * deep, base, center.y + out.y * deep))
+		var count := roundi((wide - bevel * 2.0) / Kit.SIZES[low].x)
+		for tier: Array in tiers:
+			var join: Vector3 = tier[1]
+			for index in count:
+				if side == 0 and (index == count / 2 or index == count / 2 - 1):
+					continue
+				_stand_at(site, Kit.one_of(tier[0], 0, site.age), frame.translated_local(Vector3((index - (count - 1) * 0.5) * Kit.SIZES[low].x, 0.0, -tier[3] - join.z)))
+			var corner: Vector3 = Kit.anchor(tier[2], "join_left")
+			_stand_at(site, Kit.one_of(tier[2], 0, site.age), frame.translated_local(Vector3(count * 0.5 * Kit.SIZES[low].x - corner.x, 0.0, -tier[3] - corner.z)))
+	for line: Rect2 in [Rect2(-0.47, -0.45, 0.94, 0.012), Rect2(-0.47, 0.438, 0.94, 0.012), Rect2(-0.47, -0.45, 0.006, 0.9), Rect2(0.464, -0.45, 0.006, 0.9), Rect2(-0.003, -0.45, 0.006, 0.9)]:
+		var corners := PackedVector2Array()
+		for corner: Vector2 in [line.position, Vector2(line.end.x, line.position.y), line.end, Vector2(line.position.x, line.end.y)]:
+			corners.append(center + front["along"] * corner.x * field.x + front["in"] * corner.y * field.y)
+		site.paint(corners, PAINT, 0.06)
+	for side: float in [-1.0, 1.0]:
+		site.put(&"goalposts", center + front["along"] * side * field.x * 0.44, front["along"] * -side)
+		site.put(&"flagpole", _at(front, front["width"] * 0.5 + side * 5.5, 2.5), -front["in"])
+	site.block(_quad(front, 1.0, front["width"] - 1.0, 0.0, front["depth"] - 1.0))
+
+
+static func _stand(site: Site, asset: StringName, at: Vector2, facing: Vector2, height: float) -> void:
+	if not asset.is_empty():
+		_stand_at(site, asset, Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.y)), Vector3(at.x, height, at.y)))
+
+
+## Puts a piece exactly where it belongs, whatever the ground is like.
+static func _stand_at(site: Site, asset: StringName, frame: Transform3D) -> void:
+	site.city.street.append({"asset": asset, "transform": frame, "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": StringName("out_%d_%s" % [site.city.street.size(), asset])})
+	site.block(Gen.box_corners_2d(frame, Kit.SIZES[asset]))
 
 
 ## The outline and height of the space inside a home, and its doorway:

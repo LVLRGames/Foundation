@@ -6,6 +6,7 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 
 ## Narrowest wing and shallowest notch that are worth having.
@@ -24,6 +25,7 @@ const SHARES := {
 
 
 static func apply(result: Gen.AreaResult, zone: StringName) -> void:
+	_add_halls(result)
 	if not _add_cathedral(result):
 		_add_church(result, zone)
 	for building: FoundationBuildingRecord in result.world.get_buildings().duplicate():
@@ -306,10 +308,47 @@ const CATHEDRAL_NAVE := 12.0
 static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
 	if not Kit.GROUPS.has(&"cathedral_front"):
 		return
+	var claim := _claim(result, streets, CLOSE)
+	if not claim.is_empty():
+		result.set_meta(&"cathedral", claim)
+
+
+## Room for a school, a stadium and so on, see Services.NEEDS.
+static func claim_site(result: Gen.AreaResult, streets: Array[Dictionary], need: StringName) -> void:
+	var claim := _claim(result, streets, Services.NEEDS[need]["site"])
+	if not claim.is_empty():
+		var sites: Dictionary = result.get_meta(&"sites", {})
+		sites[claim["parcel"]] = {"need": need, "frame": claim["frame"]}
+		result.set_meta(&"sites", sites)
+		_level(result, claim["frame"], Services.NEEDS[need]["site"])
+
+
+## Makes a site as flat as the street in front of it, sloping up or down to its neighbours at the edge.
+static func _level(result: Gen.AreaResult, frame: Transform2D, size: Vector2) -> void:
+	var terrain := result.terrain
+	var height := Gen.terrain_height(result, frame * Vector2(size.x * 0.5, 0.0))
+	var into := frame.affine_inverse()
+	for y in terrain.grid_cells.y + 1:
+		for x in terrain.grid_cells.x + 1:
+			var at := into * (result.terrain_origin + Vector2(x, y) * terrain.cell_size)
+			var inside := minf(minf(at.x, size.x - at.x), size.y - at.y)
+			if inside > 0.0 and at.y > -0.5:
+				var index := y * (terrain.grid_cells.x + 1) + x
+				terrain.vertex_heights[index] = roundf(lerpf(terrain.vertex_heights[index], height, smoothstep(0.0, 4.0, inside)) / terrain.height_step) * terrain.height_step
+
+
+## Joins plots, and the open middle of their block, into one of the given size: {"parcel", "frame"}, or
+## empty where nothing is that large.
+static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Vector2) -> Dictionary:
+	var sites: Dictionary = result.get_meta(&"sites", {})
+	var blocks: Dictionary = {}
+	for block in result.world.get_blocks():
+		for part in Geometry2D.offset_polygon(block.outer_boundary, -(Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE), Geometry2D.JOIN_MITER):
+			blocks[block.stable_id] = part
 	var parcels: Array = Gen._sorted(result.world.get_parcels())
 	var best := {}
 	for parcel: FoundationParcelRecord in parcels:
-		if parcel.frontage_references.is_empty():
+		if parcel.frontage_references.is_empty() or sites.has(parcel.stable_id):
 			continue
 		var side := parcel.frontage_references[0].parcel_boundary_segment_index
 		var a := parcel.boundary[side]
@@ -319,13 +358,16 @@ static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) 
 		if Geometry2D.is_point_in_polygon(middle + out * 0.5, parcel.boundary):
 			out = -out
 		var frame := front_frame(PackedVector2Array([middle]), out)
-		frame.origin -= frame.x * CLOSE.x * 0.5
-		var plot := frame * _box(Rect2(Vector2.ZERO, CLOSE))
+		frame.origin -= frame.x * close.x * 0.5
+		var plot := frame * _box(Rect2(Vector2.ZERO, close))
 		var covered := 0.0
 		for other: FoundationParcelRecord in parcels:
 			for part in Geometry2D.intersect_polygons(plot, other.boundary):
 				covered += absf(FoundationBlockRecord._signed_area(part))
-		if covered < CLOSE.x * CLOSE.y * 0.998:
+		if sites.keys().any(func(id: StringName) -> bool: return not Geometry2D.intersect_polygons(plot, result.world.get_record(id).boundary).is_empty()):
+			continue
+		var whole: bool = blocks.values().any(func(block: PackedVector2Array) -> bool: return Geometry2D.clip_polygons(plot, Geometry2D.offset_polygon(block, 0.05)[0]).is_empty())
+		if covered < close.x * close.y * 0.998 and not whole:
 			continue
 		var score := middle.distance_to(result.rect.get_center())
 		for street in streets:
@@ -334,7 +376,7 @@ static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) 
 		if best.is_empty() or score < best["score"]:
 			best = {"score": score, "parcel": parcel, "plot": plot, "frame": frame}
 	if best.is_empty():
-		return
+		return {}
 	var own: FoundationParcelRecord = best["parcel"]
 	for other: FoundationParcelRecord in parcels:
 		var shared := 0.0
@@ -347,15 +389,36 @@ static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) 
 		plot.reverse()
 	var reference := FoundationParcelFrontageReference.from_dict(own.frontage_references[0].to_dict())
 	for index in 4:
-		if (plot[index] + plot[(index + 1) % 4]).distance_to(best["frame"] * Vector2(CLOSE.x, 0.0) + best["frame"].origin) < 0.01:
+		if (plot[index] + plot[(index + 1) % 4]).distance_to(best["frame"] * Vector2(close.x, 0.0) + best["frame"].origin) < 0.01:
 			reference.parcel_boundary_segment_index = index
-	reference.frontage_length = CLOSE.x
+	reference.frontage_length = close.x
 	own.set_boundary(plot)
 	own.set_frontage_references([reference] as Array[FoundationParcelFrontageReference])
 	own.primary_frontage_index = 0
 	own.buildable = true
+	own.access_state = FoundationParcelRecord.ACCESS_DIRECT
+	own.validation_state = FoundationParcelRecord.VALID
 	result.world.register_record(own)
-	result.set_meta(&"cathedral", {"parcel": own.stable_id, "frame": best["frame"]})
+	return {"parcel": own.stable_id, "frame": best["frame"]}
+
+
+## The buildings of Services.NEEDS that have a site, in the middle of its front.
+static func _add_halls(result: Gen.AreaResult) -> void:
+	var sites: Dictionary = result.get_meta(&"sites", {})
+	for building: FoundationBuildingRecord in result.world.get_buildings():
+		if not sites.has(building.parent_id):
+			continue
+		var site: Dictionary = sites[building.parent_id]
+		var facts: Dictionary = Services.NEEDS[site["need"]]
+		building.set_meta(&"need", site["need"])
+		if not facts.has("hall"):
+			continue
+		var hall: Vector2 = facts["hall"]
+		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(site["frame"] * _box(Rect2((facts["site"].x - hall.x) * 0.5, 8.0, hall.x, hall.y)), FoundationBuildingGenerationProfile.new()))
+		building.floor_count = mini(facts["floors"], Services.District.level()["floors"])
+		building.validation_state = FoundationBuildingRecord.VALID
+		building.refresh_metrics(facts["site"].x * facts["site"].y)
+		building.refresh_massing()
 
 
 ## A nave as high as four floors between two towers. The meta "church" is the outline of one tower and

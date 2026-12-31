@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 
 
@@ -52,6 +53,9 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	_clear_roundabouts(result, region.roundabouts(tile))
 	if region.radius > 0 and tile == region.cathedral_tile():
 		Shapes.claim_cathedral(result, streets)
+	for need: StringName in region.needs(tile):
+		if Services.NEEDS[need].has("site"):
+			Shapes.claim_site(result, streets, need)
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)

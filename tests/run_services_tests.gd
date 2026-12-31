@@ -1,0 +1,102 @@
+extends SceneTree
+
+## Every city has what its people need, in proportion, near where they live and open to visitors.
+## godot --headless --path . --script res://tests/run_services_tests.gd -- --seed=42 --period=medieval
+
+const Region = preload("res://addons/foundation/city/city_region.gd")
+const Services = preload("res://addons/foundation/city/city_services.gd")
+const Tile = preload("res://addons/foundation/city/city_tile.gd")
+const Planner = preload("res://addons/foundation/city/city_planner.gd")
+const CityTests = preload("res://tests/run_city_tests.gd")
+const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+
+## What one must find inside, where the period has it.
+const INSIDE := {&"school": "pupil_desk", &"court": "judge_bench", &"library": "library_shelf", &"police": "evidence_board", &"grocery": "produce_stand", &"bakery": "bakery_case", &"pharmacy": "potion_shelf", &"college": "blackboard", &"town_hall": "public_benches"}
+
+var _failures := PackedStringArray()
+
+
+func _initialize() -> void:
+	var seed := 1337
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--seed="):
+			seed = int(argument.get_slice("=", 1))
+		elif argument.begins_with("--period="):
+			Kit.use(StringName(argument.get_slice("=", 1)))
+	_check(Services.NEEDS.values().all(func(facts: Dictionary) -> bool: return facts["names"].size() == Kit.PERIODS.size()), "every service has a name for each period, or none")
+	for radius in [1, 2, 4]:
+		var other := Region.new(seed, radius)
+		var kinds: Dictionary = {}
+		for tile in other.city_tiles():
+			for need: StringName in other.needs(tile):
+				kinds[need] = true
+		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
+	_test_city(Region.new(seed, 3))
+	print("Foundation services assertions: %s" % ("PASS" if _failures.is_empty() else "FAIL (%d)" % _failures.size()))
+	quit(0 if _failures.is_empty() else 1)
+
+
+func _check(condition: bool, message: String) -> void:
+	print("%s: %s" % ["PASS" if condition else "FAIL", message])
+	if not condition:
+		_failures.append(message)
+
+
+func _test_city(region: Region) -> void:
+	var people := Services.population(region)
+	var where: Dictionary = {}
+	var missing := PackedStringArray()
+	var closed := PackedStringArray()
+	var empty := PackedStringArray()
+	var crowded := PackedStringArray()
+	var living := 0.0
+	for tile in region.city_tiles():
+		var needs := region.needs(tile)
+		if needs.is_empty() and Kit.period != Kit.MODERN:
+			continue
+		var result := Tile.generate(region, tile)
+		var plan := Planner.survey(result)
+		for item in plan.buildings:
+			var floors: int = item.building.floor_count
+			living += {Layout.HOUSE: 1.0, Layout.APARTMENTS: 1.0, Layout.FLATS_OVER_SHOP: 1.0 - 1.0 / floors}.get(item.kind, 0.0) * item.building.gross_floor_area / 40.0
+		if needs.any(func(need: StringName) -> bool: return Services.NEEDS[need].has("site")):
+			for problem in CityTests.street_problems(result, plan).slice(0, 3):
+				crowded.append("%s: %s" % [tile, problem])
+		for need: StringName in needs:
+			var first := not where.has(need)
+			where.get_or_add(need, []).append(tile)
+			if plan.plots.any(func(plot: Dictionary) -> bool: return plot.get("need", &"") == need):
+				continue
+			var found := plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.need == need)
+			if found.size() != 1:
+				missing.append("%s at %s" % [need, tile])
+			elif not found[0].enterable:
+				closed.append("%s at %s: %s" % [need, tile, found[0].closed_reason])
+			elif first and INSIDE.has(need) and Kit.TYPES.has(INSIDE[need]):
+				Planner.outline(result, found[0])
+				Planner.furnish(result, found[0])
+				var pieces := 0
+				for level in found[0].levels:
+					for room in level.rooms:
+						pieces += room.furniture.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == INSIDE[need]).size()
+				if pieces == 0:
+					empty.append("%s at %s has no %s" % [need, tile, INSIDE[need]])
+	_check(missing.is_empty(), "every service has its building or its place %s" % missing)
+	_check(closed.is_empty(), "every service is open %s" % closed)
+	_check(empty.is_empty(), "they are furnished for what they do %s" % empty)
+	_check(crowded.is_empty(), "nothing on their grounds stands in the way of anything else %s" % crowded)
+	if Kit.period == Kit.MODERN:
+		_check(absf(living / people - 1.0) < 0.25, "about %d people live there, and the plan reckoned with %d" % [living, people])
+	for need: StringName in where:
+		var wanted := maxi(1, roundi(float(people) / Services.NEEDS[need]["per"]))
+		if where[need].size() != wanted:
+			_check(false, "%d of %s, %d wanted" % [where[need].size(), need, wanted])
+	for rule: Array in [[&"grocery", 1.5], [&"school", 2.3], [&"fire", 3.2]]:
+		if not where.has(rule[0]):
+			continue
+		var far := 0.0
+		for tile in region.city_tiles():
+			var near: float = where[rule[0]].map(func(at: Vector2i) -> float: return Vector2(at).distance_to(tile)).min()
+			far += near * Services.PEOPLE.get(region.district(tile), 0) / float(people)
+		_check(far < rule[1], "people live %.1f tiles from a %s on average" % [far, rule[0]])

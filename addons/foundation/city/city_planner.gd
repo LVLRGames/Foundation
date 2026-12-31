@@ -82,6 +82,8 @@ class BuildingPlan:
 	var building: FoundationBuildingRecord
 	## What the building is: one of the kinds in city_layout.gd.
 	var kind: StringName
+	## What it does for the city, one of Services.NEEDS, or empty.
+	var need: StringName
 	var enterable := false
 	## Why the front door stays shut; empty when enterable.
 	var closed_reason := ""
@@ -334,6 +336,14 @@ static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String
 	if not Gen.entry_safe_for(result, item.building, item.ramp):
 		return "entrance ramp is too steep or obstructed"
 	item.street = ChairPin.street_point(result, item.building, item.ramp)
+	if not item.street.is_finite() and result.inputs.has("tile"):
+		# street_point() does not count an avenue on the east or south edge of the tile as inside it.
+		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
+		var out := (bottom - Vector2(item.ramp["top"].x, item.ramp["top"].z)).normalized()
+		var end := result.rect.end
+		for point: Vector2 in [Vector2(end.x, bottom.y), Vector2(bottom.x, end.y)]:
+			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < 20.0 and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
+				item.street = point - out * 0.05
 	if not item.street.is_finite():
 		return "no clear approach from the street"
 	return ""
