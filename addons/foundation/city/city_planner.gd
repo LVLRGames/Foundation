@@ -22,7 +22,7 @@ const OPEN_SHARE := 0.85
 ## In a small room the corner behind a tub is already a large share.
 const OPEN_SHARE_SMALL := 0.5
 ## Share of the empty room that a walker must still be able to stand on.
-const LEFT_SHARE := 0.1
+const LEFT_SHARE := 0.15
 const DOOR_DEPTH := 1.2
 ## The clear opening of a garage door, and how far behind it a vehicle needs the floor.
 const GATE := Vector2(2.94, 3.0)
