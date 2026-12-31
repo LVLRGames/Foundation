@@ -4066,6 +4066,8 @@
 "station_canopy_tin_canopy": {"anchors":{"foot":[0.0,0.0,-0.0312]},"color":"a58875","max":[5.3125,5.4375,3.1563],"min":[-5.3125,0.0,-3.1562],"type":"station_canopy"},
 "silo_stave_silo": {"anchors":{"foot":[-0.1406,0.0,-0.0352]},"color":"675753","max":[1.8281,10.3125,1.6804],"min":[-1.8281,0.0,-1.6804],"type":"silo"},
 "garden_deck_log_deck": {"anchors":{"foot":[0.0,0.0,-0.4031]},"color":"674a50","max":[2.6563,0.5,2.425],"min":[-2.6562,0.0,-2.425],"type":"garden_deck"},
+"garage_wagon_shed_single": {"anchors":{"door_left":[-1.4531,0.0052,3.0],"door_right":[1.4531,2.3177,3.0],"foot":[0.0,0.0052,0.0],"inner_0":[-1.6406,2.3489,2.8438],"inner_1":[1.6406,2.3489,2.8438],"inner_2":[1.6406,2.3489,-2.8437],"inner_3":[-1.6406,2.3489,-2.8437]},"color":"98483a","max":[2.0156,3.4739,3.2969],"min":[-2.0156,0.0,-3.2969],"type":"garage"},
+"garage_wagon_shed_double": {"anchors":{"door_left":[-2.75,0.0065,3.0],"door_right":[2.75,2.319,3.0],"foot":[0.0,0.0065,0.0],"inner_0":[-2.9375,2.3503,2.8438],"inner_1":[2.9375,2.3503,2.8438],"inner_2":[2.9375,2.3503,-2.8437],"inner_3":[-2.9375,2.3503,-2.8437]},"color":"97493b","max":[3.3125,3.4753,3.2969],"min":[-3.3125,0.0,-3.2969],"type":"garage"},
 "wall_growth_flower_vine_1": {"anchors":{},"color":"2e222f","max":[2.0031,4.9375,0.1125],"min":[-2.0031,-0.0017,0.0031],"type":"wall_growth"},
 "wall_growth_flower_vine_2": {"anchors":{},"color":"4c3e24","max":[2.0031,4.9375,0.1125],"min":[-2.0031,-0.0017,0.0031],"type":"wall_growth"},
 "wall_growth_dead_vine_1": {"anchors":{},"color":"2e222f","max":[2.0031,4.9375,0.1125],"min":[-2.0031,-0.0017,0.0031],"type":"wall_growth"},
