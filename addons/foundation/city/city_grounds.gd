@@ -159,6 +159,13 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_grounds")
 	for road in Gen.road_polygons(result, Gen.ROAD_HALF_WIDTH + 0.1):
 		site.block(road, 1)
+	for spot: Vector2 in city.lines[0].get("rounds", []) if not city.lines.is_empty() else []:
+		site.block(Region.circle(spot, Region.ROUND + Gen.ROAD_VERGE))
+		# The tile south-east of a corner has the middle of its roundabout.
+		if Region.tile_at(spot) == Region.tile_at(result.rect.get_center()):
+			var asset := Kit.one_of(&"roundabout", hash(spot))
+			if not asset.is_empty():
+				city.street.append({"asset": asset, "transform": Transform3D(Basis.IDENTITY, Vector3(spot.x, site.height(spot) + 0.05, spot.y)), "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": &"roundabout_%d" % city.street.size()})
 	for item in city.buildings:
 		site.block(Geometry2D.offset_polygon(item.building.footprint, 0.3, Geometry2D.JOIN_MITER)[0])
 		if item.building.has_meta(&"church"):

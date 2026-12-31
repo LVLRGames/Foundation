@@ -44,12 +44,50 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	FoundationBlockExtractor.generate(result.world)
 	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
 	Gen._reserve_parcel_right_of_way(result)
+	_clear_roundabouts(result, region.roundabouts(tile))
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)
 	result.set_meta(&"plots", Grounds.choose_plots(result, streets, zone, density, facts))
 	FoundationFacadeGenerator.generate(result.world, _facades(zone))
 	return result
+
+
+## Cuts the corners of the plots around a roundabout, square to the line from its centre.
+static func _clear_roundabouts(result: Gen.AreaResult, rounds: Array[Vector2]) -> void:
+	for spot in rounds:
+		for parcel in result.world.get_parcels():
+			var near := parcel.boundary[0]
+			for index in parcel.boundary.size():
+				var point := Geometry2D.get_closest_point_to_segment(spot, parcel.boundary[index], parcel.boundary[(index + 1) % parcel.boundary.size()])
+				if point.distance_to(spot) < near.distance_to(spot):
+					near = point
+			if near.distance_to(spot) >= Region.ROUND + Gen.ROAD_VERGE + 0.1:
+				continue
+			var out := (near - spot).normalized()
+			var edge := spot + out * (Region.ROUND + Gen.ROAD_VERGE + 0.3)
+			var side := out.orthogonal() * 400.0
+			var old := parcel.boundary
+			var boundary := PackedVector2Array()
+			for part in Geometry2D.intersect_polygons(old, PackedVector2Array([edge - side, edge + side, edge + side + out * 400.0, edge - side + out * 400.0])):
+				if FoundationBlockRecord._signed_area(part) > FoundationBlockRecord._signed_area(boundary):
+					boundary = part
+			result.world.unregister_record(parcel.stable_id)
+			if boundary.size() < 3:
+				continue
+			var mapped: Array[FoundationParcelFrontageReference] = []
+			for source in parcel.frontage_references:
+				var index := Gen._parallel_frontage_segment(old, boundary, source.parcel_boundary_segment_index)
+				if index >= 0:
+					var reference := FoundationParcelFrontageReference.from_dict(source.to_dict())
+					reference.parcel_boundary_segment_index = index
+					reference.frontage_length = minf(source.frontage_length, boundary[index].distance_to(boundary[(index + 1) % boundary.size()]))
+					mapped.append(reference)
+			parcel.set_boundary(boundary)
+			parcel.set_frontage_references(mapped)
+			parcel.primary_frontage_index = -1 if mapped.is_empty() else 0
+			parcel.buildable = parcel.buildable and not mapped.is_empty()
+			result.world.register_record(parcel)
 
 
 static func _terrain(region: Region, rect: Rect2, coordinates: FoundationCoordinateSystem) -> FoundationTerrainData:
@@ -82,6 +120,10 @@ static func _terrain(region: Region, rect: Rect2, coordinates: FoundationCoordin
 
 static func _parcels(zone: StringName, density: float, facts: Dictionary) -> FoundationParcelGenerationProfile:
 	var profile := FoundationParcelGenerationProfile.new()
+	# Finer points and a wider tolerance than the defaults, or plots on slanted streets lose their
+	# street front to rounding and stay empty.
+	profile.point_quantization = 0.001
+	profile.geometric_epsilon = 0.02
 	match zone:
 		Region.RESIDENTIAL:
 			profile.preferred_frontage = lerpf(26.0, 19.0, density)

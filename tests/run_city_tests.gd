@@ -29,7 +29,7 @@ const WAITING: Array[String] = [
 	"cell_bars", "city_dome", "claw_machine", "cook_hearth", "crop_field",
 	"double_door", "evidence_board", "ferris_wheel", "gear_rack", "giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot",
 	"interior_door", "judge_bench", "jury_box", "keep_tower", "library_shelf", "neon_wall", "observatory", "order_counter", 
-	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "roundabout", "stands_corner", "stands_upper", "stands_upper_corner",
+	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "stands_corner", "stands_upper", "stands_upper_corner",
 	"stone_circle", "tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", "tower_lobby", 
 	"trade_counter", "tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", "witness_stand",
 ]
@@ -433,6 +433,8 @@ func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) ->
 static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> PackedStringArray:
 	var roads := Gen.road_polygons(result)
 	var blocked: Array[PackedVector2Array] = []
+	for spot: Vector2 in plan.lines[0].get("rounds", []) if not plan.lines.is_empty() else []:
+		blocked.append(Grounds.Region.circle(spot, Grounds.Region.ROUND))
 	for item in plan.buildings:
 		blocked.append(item.building.footprint)
 	for item in plan.enterable():
@@ -444,7 +446,8 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 	var grid: Dictionary = {}
 	for piece in plan.street:
 		# Manhole covers and painted bays lie flat, on the road and under cars.
-		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays"]:
+		# The middle of a roundabout stands where its streets would cross.
+		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays", "roundabout"]:
 			continue
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])

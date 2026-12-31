@@ -31,6 +31,8 @@ const CENTER_SPACING := 11
 ## Scenery starts to rise this far beyond the outermost road, and nobody gets further than the wall.
 const FOOT := 9.0
 const WALL := 13.0
+## Outer radius of the carriageway of a roundabout.
+const ROUND := 14.0
 
 const AVENUES: PackedStringArray = [
 	"Lincoln", "Harbor", "Franklin", "Mercer", "Union", "Grant", "Bishop", "Station", "Marshall", "College",
@@ -219,6 +221,11 @@ func height_at(point: Vector2) -> float:
 	# Cities start on level ground; hills begin in the suburbs.
 	var hills := smoothstep(0.7, _reach(), at.distance_to(center_near(at)))
 	var height := 6.0 + _noise.get_noise_2d(point.x, point.y) * lerpf(1.2, 7.0, hills)
+	# Level ground for the middle of a roundabout.
+	var spot := (point / (TILE * 0.5)).round() * TILE * 0.5
+	var away := point.distance_to(spot)
+	if away < ROUND * 2.5 and _is_round(spot):
+		height = lerpf(6.0 + _noise.get_noise_2d(spot.x, spot.y) * lerpf(1.2, 7.0, hills), height, smoothstep(ROUND + 2.0, ROUND * 2.5, away))
 	var outside := beyond(point)
 	return height if outside <= FOOT else height + _rise(point, outside - FOOT)
 
@@ -235,9 +242,18 @@ func _rise(point: Vector2, distance: float) -> float:
 
 # --- Streets
 
-## Streets in and around a tile: {"key", "name", "a", "b", "avenue"} in world XZ. The ends of local
+## Streets in and around a tile: {"key", "name", "a", "b", "avenue", "rounds"} in world XZ, where "rounds"
+## are the roundabouts of the tile. The ends of local
 ## streets overshoot the avenues they meet, so the block extractor always finds the crossing.
 func streets(tile: Vector2i) -> Array[Dictionary]:
+	var out := _streets_of(tile)
+	var rounds := roundabouts(tile)
+	for street in out:
+		street["rounds"] = rounds
+	return out
+
+
+func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	var rect := tile_rect(tile)
 	var out: Array[Dictionary] = []
 	var inside := is_city(tile)
@@ -252,13 +268,28 @@ func streets(tile: Vector2i) -> Array[Dictionary]:
 	if not inside:
 		return out
 	var plan := _grid(tile)
+	# Great diagonal avenues cut through the grid from corner to corner, and carry on in the next tile.
+	for way in 2:
+		if _diagonal(tile, way):
+			var a := rect.position if way == 0 else Vector2(rect.end.x, rect.position.y)
+			var b := rect.end if way == 0 else Vector2(rect.position.x, rect.end.y)
+			var line := tile.x - tile.y if way == 0 else tile.x + tile.y
+			out.append({"key": "diagonal_%d" % way, "name": _streets[posmod(line * 5 + way * 3 + 1, _streets.size())] + " Boulevard", "a": a, "b": b, "avenue": true})
 	if plan["angle"] == 0.0:
 		for axis in 2:
 			for offset: float in plan["x" if axis == 0 else "y"]:
 				var at := (rect.position.x if axis == 0 else rect.position.y) + offset
 				var a := Vector2(at, rect.position.y - 8.0) if axis == 0 else Vector2(rect.position.x - 8.0, at)
 				var b := Vector2(at, rect.end.y + 8.0) if axis == 0 else Vector2(rect.end.x + 8.0, at)
-				out.append({"key": "street_%d_%d" % [axis, roundi(offset)], "name": _line_name(axis == 0, at), "a": a, "b": b, "avenue": false})
+				var key := "street_%d_%d" % [axis, roundi(offset)]
+				var bend: float = plan.get("bend", 0.0)
+				if bend == 0.0 or plan["x" if axis == 0 else "y"].size() < 2:
+					out.append({"key": key, "name": _line_name(axis == 0, at), "a": a, "b": b, "avenue": false})
+					continue
+				# Streets that swing out in the middle, all the same way.
+				var middle := (a + b) * 0.5 + (Vector2(bend, 0.0) if axis == 0 else Vector2(0.0, bend))
+				out.append({"key": key, "name": _line_name(axis == 0, at), "a": a, "b": middle, "avenue": false})
+				out.append({"key": key + "_on", "name": _line_name(axis == 0, at), "a": middle, "b": b, "avenue": false})
 		return out
 	# An older neighbourhood with a grid of its own; its lanes end at the avenues.
 	var number := 0
@@ -274,7 +305,45 @@ func streets(tile: Vector2i) -> Array[Dictionary]:
 	return out
 
 
+## Whether a diagonal avenue runs through a tile: one line in four, for each of the two ways.
+func _diagonal(tile: Vector2i, way: int) -> bool:
+	var line := tile.x - tile.y if way == 0 else tile.x + tile.y
+	return is_city(tile) and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
+
+
+## Centres of the roundabouts in and at the corners of a tile, where diagonal avenues meet other streets.
+func roundabouts(tile: Vector2i) -> Array[Vector2]:
+	var rect := tile_rect(tile)
+	var out: Array[Vector2] = []
+	for spot: Vector2 in [rect.get_center(), rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+		if _is_round(spot):
+			out.append(spot)
+	return out
+
+
+## Whether a roundabout has its centre at a point halfway or at the corner of tiles.
+func _is_round(spot: Vector2) -> bool:
+	var half := Vector2i((spot / (TILE * 0.5)).round())
+	if posmod(half.x, 2) != posmod(half.y, 2):
+		return false
+	var tile := tile_at(spot)
+	if posmod(half.x, 2) == 1:
+		return _diagonal(tile, 0) or _diagonal(tile, 1)
+	var around: Array[Vector2i] = [tile, tile - Vector2i.RIGHT, tile - Vector2i.ONE, tile - Vector2i.DOWN]
+	return around.all(is_city) and (_diagonal(tile, 0) or _diagonal(tile - Vector2i.ONE, 0) or _diagonal(tile - Vector2i.RIGHT, 1) or _diagonal(tile - Vector2i.DOWN, 1))
+
+
+## The outline of a circle, for the parts of a roundabout.
+static func circle(spot: Vector2, distance: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for index in 32:
+		out.append(spot + Vector2.from_angle(TAU * index / 32.0) * distance)
+	return out
+
+
 func _grid(tile: Vector2i) -> Dictionary:
+	if _diagonal(tile, 0) or _diagonal(tile, 1):
+		return {"angle": 0.0, "x": [STEP * 2.0], "y": [STEP * 2.0]}
 	var pick := posmod(hash([seed, tile.x, tile.y, "grid"]), 12)
 	var half := [STEP * 2.0]
 	var quarters := [STEP, STEP * 2.0, STEP * 3.0]
@@ -284,7 +353,8 @@ func _grid(tile: Vector2i) -> Dictionary:
 		RESIDENTIAL:
 			if pick < 4:
 				return {"angle": deg_to_rad([12.0, 17.0, -14.0, 22.0][pick]), "x": [], "y": []}
-	return {"angle": 0.0, "x": half, "y": quarters} if pick % 2 == 0 else {"angle": 0.0, "x": quarters, "y": half}
+	var bend: float = [0.0, 22.0, -22.0][posmod(hash([seed, tile.x, tile.y, "bend"]), 3)]
+	return {"angle": 0.0, "x": half, "y": quarters, "bend": bend} if pick % 2 == 0 else {"angle": 0.0, "x": quarters, "y": half, "bend": bend}
 
 
 ## Streets keep one name along their whole line, whichever tile they are in.

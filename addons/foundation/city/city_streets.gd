@@ -108,7 +108,8 @@ static func _junctions(streets: Array[Dictionary], index: int) -> Array[Dictiona
 	var along := (b - a).normalized()
 	var found: Array[Dictionary] = []
 	for other in streets.size():
-		if other == index:
+		# A street that bends goes on as another line with its name.
+		if other == index or streets[other]["name"] == streets[index]["name"]:
 			continue
 		var c: Vector2 = streets[other]["a"]
 		var d: Vector2 = streets[other]["b"]
@@ -118,7 +119,8 @@ static func _junctions(streets: Array[Dictionary], index: int) -> Array[Dictiona
 			continue
 		var near := Geometry2D.get_closest_points_between_segments(a, b, c, d)
 		if near[0].distance_to(near[1]) < 0.6:
-			found.append({"t": (near[0] - a).dot(along), "other": other, "clear": CORNER + 4.5 * (1.0 / turn - 1.0) + 4.5 * absf(along.dot(across)) / turn})
+			var round: bool = streets[index].get("rounds", []).any(func(spot: Vector2) -> bool: return spot.distance_to(near[0]) < 1.0)
+			found.append({"t": (near[0] - a).dot(along), "other": other, "round": round, "clear": Region.ROUND + 2.5 if round else CORNER + 4.5 * (1.0 / turn - 1.0) + 4.5 * absf(along.dot(across)) / turn})
 	found.sort_custom(func(first: Dictionary, second: Dictionary) -> bool: return first["t"] < second["t"])
 	return found
 
@@ -152,7 +154,7 @@ static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site
 			var stop := center - direction * (float(junction["clear"]) + 0.5)
 			if not District.level()["motor"]:
 				continue
-			if other["avenue"]:
+			if other["avenue"] and not junction["round"]:
 				if line["avenue"]:
 					# The arm reaches from the kerb over the lane.
 					site.put(light, stop + right * SIDEWALK, -direction, Vector3.ONE * 1.25, 0.05, SIDEWALK_RISE, 1)
