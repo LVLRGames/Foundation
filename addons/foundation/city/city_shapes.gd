@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 
 ## Narrowest wing and shallowest notch that are worth having.
 const WING := 5.0
@@ -401,8 +402,9 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 	var sites: Dictionary = result.get_meta(&"sites", {})
 	var blocks: Dictionary = {}
 	for block in result.world.get_blocks():
-		for part in Geometry2D.offset_polygon(block.outer_boundary, -(Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE), Geometry2D.JOIN_MITER):
-			blocks[block.stable_id] = part
+		for part in Roads.without([block.outer_boundary], Roads.corridors(streets)):
+			if not blocks.has(block.stable_id) or FoundationBlockRecord._signed_area(part) > FoundationBlockRecord._signed_area(blocks[block.stable_id]):
+				blocks[block.stable_id] = part
 	var parcels: Array = Gen._sorted(result.world.get_parcels())
 	var best := {}
 	for parcel: FoundationParcelRecord in parcels:
@@ -429,7 +431,7 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 			continue
 		var score := middle.distance_to(result.rect.get_center())
 		for street in streets:
-			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < 7.0:
+			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < Roads.corridor(street) + 2.5:
 				score -= 1000.0
 		if best.is_empty() or score < best["score"]:
 			best = {"score": score, "parcel": parcel, "plot": plot, "frame": frame}

@@ -151,7 +151,7 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 			if line["avenue"] == avenue:
 				var a: Vector2 = line["a"]
 				var b: Vector2 = line["b"]
-				var side := (b - a).normalized().orthogonal() * (4.5 if avenue else 3.5)
+				var side := (b - a).normalized().orthogonal() * maxf(line.get("half", 3.5), 0.8)
 				add.call(PackedVector2Array([a + side, b + side, b - side, a - side]), AVENUE if avenue else STREET)
 	for spot: Vector2 in plan.lines[0].get("rounds", []) if not plan.lines.is_empty() else []:
 		for part in Geometry2D.intersect_polygons(PackedVector2Array(range(16).map(func(step: int) -> Vector2: return spot + Vector2.from_angle(TAU * step / 16.0) * 15.0)), PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)])):

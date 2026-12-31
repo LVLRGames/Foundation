@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 
@@ -49,8 +50,8 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 		for parcel in result.world.get_parcels():
 			if absf(region.river_side(parcel.centroid)) < Region.BANK:
 				result.world.unregister_record(parcel.stable_id)
-	Gen._reserve_parcel_right_of_way(result)
-	_clear_roundabouts(result, region.roundabouts(tile))
+	_clear_streets(result, streets)
+	_clear_circles(result, Roads.circles(streets))
 	if region.radius > 0 and tile == region.cathedral_tile():
 		Shapes.claim_cathedral(result, streets)
 	for need: StringName in region.needs(tile):
@@ -66,41 +67,83 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	return result
 
 
-## Cuts the corners of the plots around a roundabout, square to the line from its centre.
-static func _clear_roundabouts(result: Gen.AreaResult, rounds: Array[Vector2]) -> void:
-	for spot in rounds:
+## Cuts the plots back to the pavements.
+static func _clear_streets(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
+	var corridors: Array[PackedVector2Array] = []
+	for street in streets:
+		corridors.append(Roads.strip(street, Roads.corridor(street)))
+	for parcel in result.world.get_parcels():
+		if Gen.overlaps_road(parcel.boundary, corridors):
+			_fit(result, parcel, Roads.without([parcel.boundary], corridors))
+
+
+## Cuts the corners of the plots around a roundabout or a dead end, square to the line from its centre.
+static func _clear_circles(result: Gen.AreaResult, circles: Array[Dictionary]) -> void:
+	for circle in circles:
+		var spot: Vector2 = circle["at"]
+		var wide: float = circle["radius"] + circle["walk"]
 		for parcel in result.world.get_parcels():
 			var near := parcel.boundary[0]
 			for index in parcel.boundary.size():
 				var point := Geometry2D.get_closest_point_to_segment(spot, parcel.boundary[index], parcel.boundary[(index + 1) % parcel.boundary.size()])
 				if point.distance_to(spot) < near.distance_to(spot):
 					near = point
-			if near.distance_to(spot) >= Region.ROUND + Gen.ROAD_VERGE + 0.1:
+			if near.distance_to(spot) >= wide + 0.1:
 				continue
 			var out := (near - spot).normalized()
-			var edge := spot + out * (Region.ROUND + Gen.ROAD_VERGE + 0.3)
+			var edge := spot + out * (wide + 0.3)
 			var side := out.orthogonal() * 400.0
-			var old := parcel.boundary
-			var boundary := PackedVector2Array()
-			for part in Geometry2D.intersect_polygons(old, PackedVector2Array([edge - side, edge + side, edge + side + out * 400.0, edge - side + out * 400.0])):
-				if FoundationBlockRecord._signed_area(part) > FoundationBlockRecord._signed_area(boundary):
-					boundary = part
-			result.world.unregister_record(parcel.stable_id)
-			if boundary.size() < 3:
-				continue
-			var mapped: Array[FoundationParcelFrontageReference] = []
-			for source in parcel.frontage_references:
-				var index := Gen._parallel_frontage_segment(old, boundary, source.parcel_boundary_segment_index)
-				if index >= 0:
-					var reference := FoundationParcelFrontageReference.from_dict(source.to_dict())
-					reference.parcel_boundary_segment_index = index
-					reference.frontage_length = minf(source.frontage_length, boundary[index].distance_to(boundary[(index + 1) % boundary.size()]))
-					mapped.append(reference)
-			parcel.set_boundary(boundary)
-			parcel.set_frontage_references(mapped)
-			parcel.primary_frontage_index = -1 if mapped.is_empty() else 0
-			parcel.buildable = parcel.buildable and not mapped.is_empty()
-			result.world.register_record(parcel)
+			_fit(result, parcel, Geometry2D.intersect_polygons(parcel.boundary, PackedVector2Array([edge - side, edge + side, edge + side + out * 400.0, edge - side + out * 400.0])))
+
+
+## Gives a plot the largest of the parts that are left of it. Its sides on a street stay so, further back.
+static func _fit(result: Gen.AreaResult, parcel: FoundationParcelRecord, parts: Array[PackedVector2Array]) -> void:
+	var old := parcel.boundary
+	var boundary := PackedVector2Array()
+	for part in parts:
+		if FoundationBlockRecord._signed_area(part) > FoundationBlockRecord._signed_area(boundary):
+			boundary = part
+	result.world.unregister_record(parcel.stable_id)
+	if boundary.size() < 3:
+		return
+	var mapped: Array[FoundationParcelFrontageReference] = []
+	for source in parcel.frontage_references:
+		var index := _same_side(old, boundary, source.parcel_boundary_segment_index)
+		if index >= 0:
+			var reference := FoundationParcelFrontageReference.from_dict(source.to_dict())
+			reference.parcel_boundary_segment_index = index
+			reference.frontage_length = minf(source.frontage_length, boundary[index].distance_to(boundary[(index + 1) % boundary.size()]))
+			mapped.append(reference)
+	parcel.set_boundary(boundary)
+	parcel.set_frontage_references(mapped)
+	parcel.primary_frontage_index = mapped.find_custom(func(reference: FoundationParcelFrontageReference) -> bool: return reference.frontage_classification == FoundationParcelFrontageReference.CLASS_PRIMARY)
+	if mapped.is_empty():
+		parcel.buildable = false
+		parcel.access_state = FoundationParcelRecord.ACCESS_REQUIRED
+	elif parcel.primary_frontage_index < 0:
+		parcel.primary_frontage_index = 0
+		mapped[0].frontage_classification = FoundationParcelFrontageReference.CLASS_PRIMARY
+	result.world.register_record(parcel)
+
+
+## The side of a smaller plot that lies along a side of the old one, no further in than the widest street reaches.
+static func _same_side(old: PackedVector2Array, boundary: PackedVector2Array, side: int) -> int:
+	if side < 0 or side >= old.size():
+		return -1
+	var a := old[side]
+	var b := old[(side + 1) % old.size()]
+	var along := (b - a).normalized()
+	var best := -1
+	var score := -INF
+	for index in boundary.size():
+		var p := boundary[index]
+		var q := boundary[(index + 1) % boundary.size()]
+		var overlap := minf(a.distance_to(b), (q - a).dot(along)) - maxf(0.0, (p - a).dot(along))
+		var distance := absf(along.cross(p - a))
+		if along.dot((q - p).normalized()) > 0.999 and overlap > 0.1 and distance < 11.0 and overlap - distance > score:
+			score = overlap - distance
+			best = index
+	return best
 
 
 static func _terrain(region: Region, rect: Rect2, coordinates: FoundationCoordinateSystem) -> FoundationTerrainData:
@@ -111,7 +154,7 @@ static func _terrain(region: Region, rect: Rect2, coordinates: FoundationCoordin
 	var index := 0
 	for y in range(size.y):
 		for x in range(size.x):
-			heights[index] = roundf(region.height_at(rect.position + Vector2(x, y) * data.cell_size) / data.height_step) * data.height_step
+			heights[index] = region.height_at(rect.position + Vector2(x, y) * data.cell_size)
 			index += 1
 	data.vertex_heights = heights
 	var wild := not region.is_city(Region.tile_at(rect.get_center()))

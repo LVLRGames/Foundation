@@ -44,6 +44,12 @@ const BEHIND := 1.4
 const OFFSHORE := 90.0
 ## Outer radius of the carriageway of a roundabout.
 const ROUND := 14.0
+## Half the width of the carriageway and the width of each pavement, by kind of street. District.LEVELS has
+## those of other periods. A path is for walking only.
+const WIDTHS := {&"highway": Vector2(7.7, 2.8), &"avenue": Vector2(6.2, 2.8), &"street": Vector2(3.5, 2.2), &"lane": Vector2(2.4, 2.0), &"path": Vector2(0.0, 1.2)}
+
+## Districts with dead ends.
+const CLOSES: Array[StringName] = [&"suburb", &"gated", &"wealthy", &"trailer", &"projects"]
 
 const AVENUES: PackedStringArray = [
 	"Lincoln", "Harbor", "Franklin", "Mercer", "Union", "Grant", "Bishop", "Station", "Marshall", "College",
@@ -267,7 +273,7 @@ func is_water(point: Vector2) -> bool:
 	return sea != Vector2i.ZERO and (absf(river_side(point)) < RIVER and _along_river(point).x < (radius_at_river() + 0.5) * TILE + FOOT + 1.0 or not is_city(tile_at(point)) and height_at(point) < SEA)
 
 
-## Bridges in or at the edges of a tile: {"at", "across", "along", "avenue"}, where "across" leads from bank to
+## Bridges in or at the edges of a tile: {"at", "across", "along", "kind"}, where "across" leads from bank to
 ## bank. Avenues always cross, and so does every second of the streets between them.
 func bridges(tile: Vector2i) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -278,7 +284,9 @@ func bridges(tile: Vector2i) -> Array[Dictionary]:
 	for step in 3:
 		var beside := tile + sea * (step - 1)
 		if is_city(tile) and (step != 1 or _crosses(tile)) or step != 1 and is_city(beside):
-			out.append({"at": river_point(from + step * TILE * 0.5), "across": Vector2(river), "along": Vector2(sea), "avenue": step != 1})
+			var at := river_point(from + step * TILE * 0.5)
+			var kind := &"street" if step == 1 else &"highway" if _is_highway(sea.x != 0, roundi((at.x if sea.x != 0 else at.y) / TILE)) else &"avenue"
+			out.append({"at": at, "across": Vector2(river), "along": Vector2(sea), "kind": kind})
 	return out
 
 
@@ -512,15 +520,58 @@ func _rise(point: Vector2, distance: float) -> float:
 
 # --- Streets
 
-## Streets in and around a tile: {"key", "name", "a", "b", "avenue", "rounds"} in world XZ, where "rounds"
-## are the roundabouts of the tile. The ends of local
+## Streets in and around a tile: {"key", "name", "a", "b", "avenue", "kind", ...} in world XZ; city_roads.gd
+## describes the rest. A street with bends is several of these in a row with one name. The ends of local
 ## streets overshoot the avenues they meet, so the block extractor always finds the crossing.
 func streets(tile: Vector2i) -> Array[Dictionary]:
 	var out := _streets_of(tile)
 	var rounds := roundabouts(tile)
+	var ends: Array[Dictionary] = []
+	if not is_city(tile):
+		# The street round the city turns its outer corner here.
+		for corner: Vector2i in [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1)]:
+			if is_city(tile + corner) and not is_city(tile + Vector2i(corner.x, 0)) and not is_city(tile + Vector2i(0, corner.y)):
+				var spot := tile_rect(tile).get_center() + Vector2(corner) * TILE * 0.5
+				ends.append({"at": spot, "radius": width(&"avenue").x, "walk": width(&"avenue").y})
+				if out.is_empty():
+					out.append({"key": "corner", "name": "", "a": spot, "b": spot + Vector2(corner.x, 0) * 20.0, "avenue": true, "kind": &"avenue"})
 	for street in out:
-		street["rounds"] = rounds
+		if street.has("turn"):
+			ends.append({"at": street["turn"], "radius": 7.0, "walk": width(street["kind"] if street["kind"] != &"path" else &"street").y})
+		var wide := width(street["kind"])
+		street.merge({"half": wide.x, "walk": wide.y, "past": 0.0 if street["key"] == "corner" else 30.0 if street["avenue"] else 1.0, "rounds": rounds, "ends": ends})
 	return out
+
+
+## Flyovers at the corners of a tile, where a highway crosses another great street: {"at", "along", "half"}, with
+## the way of the highway and half the width of the street below. None where a roundabout or a bridge is near.
+func flyovers(tile: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for corner: Vector2i in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.ONE, Vector2i.DOWN]:
+		var line := tile + corner
+		var around: Array[Vector2i] = [line, line - Vector2i.RIGHT, line - Vector2i.ONE, line - Vector2i.DOWN]
+		var vertical := _is_highway(true, line.x)
+		if not (vertical or _is_highway(false, line.y)) or not around.all(is_city) or _is_round(Vector2(line) * TILE) or posmod(hash([seed, line, "fly"]), 3) == 0 and not (vertical and _is_highway(false, line.y)):
+			continue
+		if vertical and river.y != 0 and around.any(has_river):
+			vertical = false
+		if not _is_highway(vertical, line.x if vertical else line.y) or not vertical and river.x != 0 and around.any(has_river):
+			continue
+		out.append({"at": Vector2(line) * TILE, "along": Vector2.DOWN if vertical else Vector2.RIGHT, "half": width(&"highway" if _is_highway(not vertical, line.y if vertical else line.x) else &"avenue").x})
+	return out
+
+
+## Half the carriageway and the width of the pavements, in the current period.
+static func width(kind: StringName) -> Vector2:
+	return District.level().get("streets", {}).get(kind, WIDTHS[kind])
+
+
+## One avenue in five or so is a highway: a pair that crosses beside the centre, but none along the edge of town.
+func _is_highway(vertical: bool, line: int) -> bool:
+	if not District.level()["motor"] or radius == 1:
+		return false
+	var pick: int = [-1, 2][posmod(hash([seed, vertical, "highway"]), 2)]
+	return line == pick if radius > 0 else posmod(line - pick, 5) == 0
 
 
 func _streets_of(tile: Vector2i) -> Array[Dictionary]:
@@ -534,7 +585,8 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 			continue
 		var a := corners[side]
 		var b := corners[(side + 1) % 4]
-		out.append({"key": "avenue_%d" % side, "name": _line_name(side % 2 == 1, a.x if side % 2 == 1 else a.y), "a": a, "b": b, "avenue": true})
+		out.append({"key": "avenue_%d" % side, "name": _line_name(side % 2 == 1, a.x if side % 2 == 1 else a.y), "a": a, "b": b, "avenue": true,
+			"kind": &"highway" if _is_highway(side % 2 == 1, roundi((a.x if side % 2 == 1 else a.y) / TILE)) else &"avenue"})
 	if not inside:
 		return out
 	if has_river(tile):
@@ -542,29 +594,22 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	var plan := _grid(tile)
 	if needs(tile).any(func(need: StringName) -> bool: return need != &"town_hall" and Services.NEEDS[need].get("site", Vector2.ZERO).x > 40.0):
 		# Blocks long and deep enough for a school or a stadium among the other plots.
-		plan = {"x": [STEP * 2.0], "y": [STEP * 1.5, STEP * 3.0], "angle": 0.0}
+		plan = {"x": [STEP * 2.0], "y": [STEP * 1.5, STEP * 3.0], "angle": 0.0, "closes": district(tile) in CLOSES}
 	# Great diagonal avenues cut through the grid from corner to corner, and carry on in the next tile.
 	for way in 2:
 		if _diagonal(tile, way):
 			var a := rect.position if way == 0 else Vector2(rect.end.x, rect.position.y)
 			var b := rect.end if way == 0 else Vector2(rect.position.x, rect.end.y)
 			var line := tile.x - tile.y if way == 0 else tile.x + tile.y
-			out.append({"key": "diagonal_%d" % way, "name": _streets[posmod(line * 5 + way * 3 + 1, _streets.size())] + " Boulevard", "a": a, "b": b, "avenue": true})
+			out.append({"key": "diagonal_%d" % way, "name": _streets[posmod(line * 5 + way * 3 + 1, _streets.size())] + " Boulevard", "a": a, "b": b, "avenue": true, "kind": &"avenue"})
 	if plan["angle"] == 0.0:
 		for axis in 2:
-			for offset: float in plan["x" if axis == 0 else "y"]:
-				var at := (rect.position.x if axis == 0 else rect.position.y) + offset
-				var a := Vector2(at, rect.position.y - 8.0) if axis == 0 else Vector2(rect.position.x - 8.0, at)
-				var b := Vector2(at, rect.end.y + 8.0) if axis == 0 else Vector2(rect.end.x + 8.0, at)
-				var key := "street_%d_%d" % [axis, roundi(offset)]
-				var bend: float = plan.get("bend", 0.0)
-				if bend == 0.0 or plan["x" if axis == 0 else "y"].size() < 2:
-					out.append({"key": key, "name": _line_name(axis == 0, at), "a": a, "b": b, "avenue": false})
-					continue
-				# Streets that swing out in the middle, all the same way.
-				var middle := (a + b) * 0.5 + (Vector2(bend, 0.0) if axis == 0 else Vector2(0.0, bend))
-				out.append({"key": key, "name": _line_name(axis == 0, at), "a": a, "b": middle, "avenue": false})
-				out.append({"key": key + "_on", "name": _line_name(axis == 0, at), "a": middle, "b": b, "avenue": false})
+			var offsets: Array = plan["x" if axis == 0 else "y"]
+			for number in offsets.size():
+				var at: float = (rect.position.x if axis == 0 else rect.position.y) + offsets[number]
+				var side: bool = offsets.size() > 1 and offsets[number] != STEP * 2.0
+				_lay(out, "street_%d_%d" % [axis, roundi(offsets[number])], _line_name(axis == 0, at), rect, axis, at, plan.get("bend", 0.0) if offsets.size() > 1 else 0.0,
+					plan.get("side", &"street") if side else &"street", (-1 if number == 0 else 1) if side and plan.get("side") == &"lane" else 0, side and plan.get("closes", false) and offsets[number] != STEP * 1.5)
 		return out
 	# An older neighbourhood with a grid of its own; its lanes end at the avenues.
 	var number := 0
@@ -575,9 +620,30 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 			var ends := _clip(middle, direction, rect.grow(8.0))
 			if ends.size() == 2 and ends[0].distance_to(ends[1]) > STEP * 1.5:
 				var name := LANES[posmod(hash([seed, tile.x, tile.y]) + number * 7, LANES.size())] + (" Lane" if family == 0 else " Row")
-				out.append({"key": "lane_%d_%d" % [family, k], "name": name, "a": ends[0], "b": ends[1], "avenue": false})
+				var one_way := (1 if posmod(k, 2) == 0 else -1) if family == 0 else 0
+				out.append({"key": "lane_%d_%d" % [family, k], "name": name, "a": ends[0], "b": ends[1], "avenue": false, "kind": &"lane" if family == 0 else &"street", "one_way": one_way})
 				number += 1
 	return out
+
+
+## One street of a square grid. `bend` is how far it swings out in the middle, in a smooth curve. `closed` makes
+## two dead ends of it, each with a turning circle and a footpath on to the middle street.
+func _lay(out: Array[Dictionary], key: String, name: String, rect: Rect2, axis: int, at: float, bend: float, kind: StringName, one_way: int, closed: bool) -> void:
+	var from := rect.position.y if axis == 0 else rect.position.x
+	var stops: Array[float] = [-8.0, TILE + 8.0]
+	if closed or bend != 0.0:
+		stops = [-8.0, 28.0, 56.0, 84.0, 106.0, 128.0, 150.0, 172.0, 200.0, 228.0, TILE + 8.0]
+	var points: Array[Vector2] = []
+	for stop in stops:
+		var away := at + bend * 0.5 * (1.0 - cos(TAU * clampf(stop / TILE, 0.0, 1.0)))
+		points.append(Vector2(away, from + stop) if axis == 0 else Vector2(from + stop, away))
+	for index in points.size() - 1:
+		var walked := closed and index >= 3 and index < 7
+		var street := {"key": key + ("" if index == 0 else "_%d_on" % index), "name": name, "a": points[index], "b": points[index + 1], "avenue": false,
+			"kind": &"path" if walked else kind, "one_way": 0 if closed else one_way}
+		if closed and index in [3, 6]:
+			street["turn"] = points[index if index == 3 else index + 1]
+		out.append(street)
 
 
 ## A street along each bank, and streets down to them from the avenues on both sides.
@@ -591,7 +657,7 @@ func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
 			var a := river_point(from + step * STEP, side * BANK)
 			var b := river_point(from + (step + 1) * STEP, side * BANK)
 			var run := (b - a).normalized() * 8.0
-			out.append({"key": "bank_%d_%d%s" % [int(side), step, "_on" if step > 0 else ""], "name": name, "a": a - run if step == 0 else a, "b": b + run if step == 3 else b, "avenue": false})
+			out.append({"key": "bank_%d_%d%s" % [int(side), step, "_on" if step > 0 else ""], "name": name, "a": a - run if step == 0 else a, "b": b + run if step == 3 else b, "avenue": false, "kind": &"street"})
 	var quarters := zone(tile) in [COMMERCIAL, RESIDENTIAL]
 	for step in [1, 2, 3]:
 		if step != 2 and not quarters:
@@ -603,10 +669,10 @@ func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
 		var out_from := river_point(along, -bend - TILE * 0.5 - 8.0)
 		var out_to := river_point(along, -bend + TILE * 0.5 + 8.0)
 		if step == 2 and _crosses(tile):
-			out.append({"key": "cross_%d" % step, "name": name, "a": out_from, "b": out_to, "avenue": false})
+			out.append({"key": "cross_%d" % step, "name": name, "a": out_from, "b": out_to, "avenue": false, "kind": &"street"})
 			continue
-		out.append({"key": "cross_%d_0" % step, "name": name, "a": out_from, "b": river_point(along, -BANK + 1.0), "avenue": false})
-		out.append({"key": "cross_%d_on" % step, "name": name, "a": river_point(along, BANK - 1.0), "b": out_to, "avenue": false})
+		out.append({"key": "cross_%d_0" % step, "name": name, "a": out_from, "b": river_point(along, -BANK + 1.0), "avenue": false, "kind": &"street"})
+		out.append({"key": "cross_%d_on" % step, "name": name, "a": river_point(along, BANK - 1.0), "b": out_to, "avenue": false, "kind": &"street"})
 	return out
 
 
@@ -660,10 +726,14 @@ func _grid(tile: Vector2i) -> Dictionary:
 			if pick < 4:
 				return {"angle": deg_to_rad([12.0, 17.0, -14.0, 22.0][pick]), "x": [], "y": []}
 	var bend: float = [0.0, 22.0, -22.0][posmod(hash([seed, tile.x, tile.y, "bend"]), 3)]
-	return {"angle": 0.0, "x": half, "y": quarters, "bend": bend} if pick % 2 == 0 else {"angle": 0.0, "x": quarters, "y": half, "bend": bend}
+	# Shops and flats have narrow one-way streets behind the main ones, and quiet quarters dead ends.
+	var plan := {"angle": 0.0, "x": half if pick % 2 == 0 else quarters, "y": quarters if pick % 2 == 0 else half, "bend": bend, "side": &"lane" if zone(tile) == COMMERCIAL else &"street"}
+	if district(tile) in CLOSES:
+		plan["closes"] = true
+		plan["side"] = &"street"
+	return plan
 
 
-## Streets keep one name along their whole line, whichever tile they are in.
 func _line_name(vertical: bool, at: float) -> String:
 	var line := roundi(at / STEP)
 	if posmod(line, 4) == 0:

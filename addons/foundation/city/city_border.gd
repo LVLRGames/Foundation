@@ -8,7 +8,9 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const AreaBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const STEP := 16.0
@@ -50,23 +52,25 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 				ends.append(Vector3(at.x, heights[cell.y * (count + 1) + cell.x], at.y))
 			var out: Vector3 = [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT][side]
 			surface.quad(ends[0], ends[1], ends[1] + Vector3.DOWN * SKIRT, ends[0] + Vector3.DOWN * SKIRT, out, color.darkened(0.2))
+	# In the colour of the roads nearby.
+	var tarmac := Color(Kit.TONES[District.level()["road"]]) if District.level().has("road") else Color(0.18, 0.18, 0.2)
 	for street in region.streets(tile):
 		var a: Vector2 = street["a"].clamp(rect.position, rect.end)
 		var b: Vector2 = street["b"].clamp(rect.position, rect.end)
 		var length := a.distance_to(b)
-		var side := (b - a).normalized().orthogonal() * 4.0
+		var side := (b - a).normalized().orthogonal() * Roads.half(street)
 		var steps := maxi(1, int(length / STEP))
 		for index in range(steps):
 			var p := a.lerp(b, float(index) / float(steps))
 			var q := a.lerp(b, float(index + 1) / float(steps))
 			var hp := region.height_at(p) + 0.12
 			var hq := region.height_at(q) + 0.12
-			surface.quad(Vector3(p.x - side.x, hp, p.y - side.y), Vector3(q.x - side.x, hq, q.y - side.y), Vector3(q.x + side.x, hq, q.y + side.y), Vector3(p.x + side.x, hp, p.y + side.y), Vector3.UP, Color(0.18, 0.18, 0.2))
+			surface.quad(Vector3(p.x - side.x, hp, p.y - side.y), Vector3(q.x - side.x, hq, q.y - side.y), Vector3(q.x + side.x, hq, q.y + side.y), Vector3(p.x + side.x, hp, p.y + side.y), Vector3.UP, tarmac)
 	for spot in region.roundabouts(tile):
 		var disc := Region.circle(spot, Region.ROUND)
 		var high := region.height_at(spot) + 0.14
 		for index in 32:
-			surface.triangle(Vector3(spot.x, high, spot.y), Vector3(disc[index].x, high, disc[index].y), Vector3(disc[(index + 1) % 32].x, high, disc[(index + 1) % 32].y), Vector3.UP, Color(0.18, 0.18, 0.2))
+			surface.triangle(Vector3(spot.x, high, spot.y), Vector3(disc[index].x, high, disc[index].y), Vector3(disc[(index + 1) % 32].x, high, disc[(index + 1) % 32].y), Vector3.UP, tarmac)
 	if zone == Region.WILD:
 		# Distant trees are plain cones.
 		for spot in _spots(region, tile, 220 if region.border == Region.FOREST else 90):
@@ -140,7 +144,7 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 		var edge := result.rect.get_center() + Vector2(toward) * Region.TILE * 0.5
 		var at := -Region.TILE * 0.5 + 1.0
 		while at < Region.TILE * 0.5:
-			var spot := edge + along * at + out * rng.randf_range(1.5, Region.FOOT - 1.0)
+			var spot := edge + along * at + out * (Region.FOOT + rng.randf_range(0.3, 1.5))
 			if region.beyond(spot) >= 1.0 and _on_land(region, spot) and result.rect.has_point(spot):
 				_plant(context, [&"rock", &"shrub_loose", &"grass_tuft_grass", &"grass_tuft_reed", &"log_pile_fallen", &"log_pile_stump"][rng.randi_range(0, 5)], spot, Gen.terrain_height(result, spot), rng, 1.0)
 			at += rng.randf_range(2.5, 6.0)
@@ -196,7 +200,7 @@ static func _close(region: Region, result: Gen.AreaResult, context: Builder.Cont
 	for index in int(Region.TILE / 3.88):
 		var at := -Region.TILE * 0.5 + (float(index) + 0.5) * 3.88
 		if absf(at - tunnel) > 5.5:
-			stand.call(rail, at, 6.4, 0.0, Vector3.ONE)
+			stand.call(rail, at, Region.FOOT - 0.3, -Roads.TOP, Vector3.ONE)
 
 
 static func _plant(context: Builder.Context, name: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:

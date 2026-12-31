@@ -11,6 +11,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Site = preload("res://addons/foundation/city/city_site.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
@@ -139,6 +140,10 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	return plots
 
 
+## The "gap" of a plot on a footpath.
+const NO_ROAD := 12.0
+
+
 ## The longest side of a plot that lies on a street: {"a", "along", "in", "width", "depth", "gap"}.
 ## `gap` is the distance from that side to the edge of the carriageway.
 static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> Dictionary:
@@ -151,8 +156,8 @@ static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> 
 		for street in streets:
 			var direction: Vector2 = (street["b"] - street["a"]).normalized()
 			if absf(direction.cross((b - a).normalized())) < 0.05:
-				distance = minf(distance, Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle))
-		if distance < 6.5 and a.distance_to(b) > float(best.get("width", 6.0)):
+				distance = minf(distance, Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) - Roads.corridor(street))
+		if distance < 4.0 and a.distance_to(b) > float(best.get("width", 6.0)):
 			var along := (b - a).normalized()
 			var inward := along.orthogonal()
 			if not Geometry2D.is_point_in_polygon(middle + inward * 0.5, boundary):
@@ -160,7 +165,7 @@ static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> 
 			var depth := 0.0
 			for point in boundary:
 				depth = maxf(depth, (point - a).dot(inward))
-			best = {"a": a, "along": along, "in": inward, "width": a.distance_to(b), "depth": depth, "gap": distance - Gen.ROAD_HALF_WIDTH}
+			best = {"a": a, "along": along, "in": inward, "width": a.distance_to(b), "depth": depth, "gap": minf(Roads.reach(streets, middle, -inward), NO_ROAD)}
 	return best
 
 
@@ -169,15 +174,18 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 	var site := Site.new(city)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_grounds")
-	for road in Gen.road_polygons(result, Gen.ROAD_HALF_WIDTH + 0.1):
+	for road in Roads.carriageways(city.lines, 0.1):
 		site.block(road, 1)
+	for street in city.lines:
+		if Roads.half(street) == 0.0:
+			site.block(Roads.strip(street, Roads.walk(street)), 1)
 	for spot: Vector2 in city.lines[0].get("rounds", []) if not city.lines.is_empty() else []:
-		site.block(Region.circle(spot, Region.ROUND + Gen.ROAD_VERGE))
+		site.block(Region.circle(spot, Region.ROUND + Roads.ROUND_WALK))
 		# The tile south-east of a corner has the middle of its roundabout.
 		if Region.tile_at(spot) == Region.tile_at(result.rect.get_center()):
 			var asset := Kit.one_of(&"roundabout", hash(spot))
 			if not asset.is_empty():
-				city.street.append({"asset": asset, "transform": Transform3D(Basis.IDENTITY, Vector3(spot.x, site.height(spot) + 0.05, spot.y)), "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": &"roundabout_%d" % city.street.size()})
+				city.street.append({"asset": asset, "transform": Transform3D(Basis.IDENTITY, Vector3(spot.x, site.height(spot) + Roads.level(result), spot.y)), "scale": Vector3.ONE, "size": Kit.SIZES[asset], "id": &"roundabout_%d" % city.street.size()})
 	if result.has_meta(&"region"):
 		var region: Region = result.get_meta(&"region")
 		var from := region.river_start(Region.tile_at(result.rect.get_center()))
@@ -284,7 +292,7 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 		return
 	site.city.surfaces.append([plot["polygon"], Surface.GRASS if scene["ground"] in ["ground_grass", SOIL] else Surface.GRAVEL])
 	site.paint(inner[0], Color.WHITE, 0.045, scene["ground"])
-	var way := _quad(front, wide * 0.5 - 1.5, wide * 0.5 + 1.5, -front["gap"] + 0.9, 3.0)
+	var way := _quad(front, wide * 0.5 - 1.5, wide * 0.5 + 1.5, -0.1, 3.0)
 	site.block(way)
 	var facings := [-front["in"], -front["in"], front["along"], -front["along"]]
 	var size: float = clampf(wide * deep / 750.0, 0.6, 3.0)
@@ -465,6 +473,20 @@ static func _at(front: Dictionary, x: float, y: float) -> Vector2:
 	return front["a"] + front["along"] * x + front["in"] * y
 
 
+## Where a drive over the pavement starts at the back of its dropped kerb, which it gets here.
+static func _mouth(site: Site, front: Dictionary, x: float, wide: float) -> float:
+	var gap := minf(Roads.reach(site.city.lines, _at(front, x, 0.0), -front["in"]), front["gap"] + 4.0)
+	site.city.drops.append({"at": _at(front, x, -gap), "out": front["in"], "half": wide * 0.5})
+	return -gap + (Roads.KERB + Roads.SLOPE if Roads.step(site.ground) > 0.0 else 0.05)
+
+
+## Whether a drive meets a road, and far enough from the next corner, where people cross and cars stop.
+static func _clear_of_corner(site: Site, front: Dictionary, x: float) -> bool:
+	var mouth := _at(front, x, -front["gap"])
+	return front["gap"] < NO_ROAD and not site.city.lines.any(func(street: Dictionary) -> bool:
+		return absf((street["b"] - street["a"] as Vector2).normalized().cross(front["along"])) > 0.2 and Geometry2D.get_closest_point_to_segment(mouth, street["a"], street["b"]).distance_to(mouth) < Roads.half(street) + Streets.STOP + 2.0)
+
+
 static func _quad(front: Dictionary, x0: float, x1: float, y0: float, y1: float) -> PackedVector2Array:
 	return PackedVector2Array([_at(front, x0, y0), _at(front, x1, y0), _at(front, x1, y1), _at(front, x0, y1)])
 
@@ -476,7 +498,7 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 	match zone:
 		Region.INDUSTRIAL:
 			site.city.surfaces.append([boundary, Surface.GRAVEL if item.look.era == Style.OLD else Surface.ASPHALT])
-			_cover(site, boundary, 0.3, {Style.OLD: GRAVEL, Style.MID: CONCRETE, Style.NEW: ASPHALT}[item.look.era])
+			_cover(site, boundary, 0.0, {Style.OLD: GRAVEL, Style.MID: CONCRETE, Style.NEW: ASPHALT}[item.look.era])
 		Region.COMMERCIAL:
 			_cover(site, boundary, 0.0, {Style.OLD: COBBLE, Style.MID: BRICK if item.look.letter == "a" else PAVING, Style.NEW: PAVING}[item.look.era])
 		Region.ADMINISTRATIVE:
@@ -487,7 +509,7 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 		var door := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		var out: Vector2 = (item.street - door).normalized()
 		var side := out.orthogonal() * (1.2 if zone == Region.RESIDENTIAL else 1.9) * 0.5
-		var end: Vector2 = item.street - out * (Gen.ROAD_HALF_WIDTH + 0.9)
+		var end: Vector2 = item.street - out * (Roads.corridor(Roads.nearest(site.city.lines, item.street)) - 0.1)
 		if (end - door).dot(out) > 0.0:
 			site.paint(PackedVector2Array([door - side - out * 0.3, end - side, end + side, door + side - out * 0.3]), Color.WHITE, 0.07, {Style.OLD: BRICK, Style.MID: CONCRETE, Style.NEW: PAVING}[item.look.era])
 	if item.kind == Layout.WAREHOUSE:
@@ -500,12 +522,12 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 		var y: float = local.dot(front["in"])
 		site.age = item.look.era
 		var drive := _quad(front, x - 1.6, x + 1.6, -front["gap"] + 0.05, y - Shapes.GARAGE.y * 0.5)
-		if site.is_free(drive, 1):
+		if site.is_free(drive, 1) and _clear_of_corner(site, front, x):
 			# Houses of one plan share a make of garage. It has no floor of its own.
 			var makes: Array = Kit.GROUPS.get(&"garage", []).filter(func(id: StringName) -> bool: return String(id).ends_with("_single") and String(site.age) in Kit.PIECES[id].get("ages", [String(site.age)]))
 			if not makes.is_empty():
 				site.put(makes[int(item.building.get_meta(&"plan")) % makes.size()], _at(front, x, y), -front["in"])
-			site.paint(_quad(front, x - 1.6, x + 1.6, -front["gap"] + 0.05, y + 2.8), Color.WHITE, 0.1, CONCRETE)
+			site.paint(_quad(front, x - 1.6, x + 1.6, _mouth(site, front, x, 3.2), y + 2.8), Color.WHITE, 0.1, CONCRETE)
 			if rng.randf() < 0.6:
 				site.put(_car(rng), _at(front, x, 3.2), front["in"], Vector3.ONE, 0.0, 0.1)
 			site.block(drive)
@@ -514,9 +536,9 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 	for x: float in ([front["width"] - wide - 0.5, 0.5] if rng.randf() < 0.5 else [0.5, front["width"] - wide - 0.5]):
 		for deep: float in [13.0, 9.0, 6.0]:
 			var drive := _quad(front, x, x + wide, -front["gap"] + 0.05, deep)
-			if x < 0.0 or not site.is_free(drive, 1) or not Geometry2D.clip_polygons(_quad(front, x, x + wide, 0.0, deep), boundary).is_empty():
+			if x < 0.0 or not site.is_free(drive, 1) or not _clear_of_corner(site, front, x + wide * 0.5) or not Geometry2D.clip_polygons(_quad(front, x, x + wide, 0.0, deep), boundary).is_empty():
 				continue
-			site.paint(drive, Color.WHITE, 0.1, ASPHALT if zone != Region.RESIDENTIAL else {Style.OLD: GRAVEL, Style.MID: CONCRETE, Style.NEW: BRICK}[item.look.era])
+			site.paint(_quad(front, x, x + wide, _mouth(site, front, x + wide * 0.5, wide), deep), Color.WHITE, 0.1, ASPHALT if zone != Region.RESIDENTIAL else {Style.OLD: GRAVEL, Style.MID: CONCRETE, Style.NEW: BRICK}[item.look.era])
 			if zone == Region.RESIDENTIAL and rng.randf() < 0.65:
 				site.put(_car(rng), _at(front, x + wide * 0.5, 3.2), front["in"] if rng.randf() < 0.6 else -front["in"], Vector3.ONE, 0.0, 0.1)
 			site.block(drive)
@@ -574,7 +596,10 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 		var side: Vector2 = gate["drive"][1] * 1.7
 		var end: Vector2 = bottom - front["in"] * (gate["drive"][2] - 0.05)
 		if gate["drive"][2] > 0.3:
-			site.paint(PackedVector2Array([bottom - side, bottom + side, end + side, end - side]), Color.WHITE, 0.1, CONCRETE)
+			var x: float = (bottom - front["a"]).dot(front["along"])
+			var mouth := _at(front, x, _mouth(site, front, x, 3.4))
+			if (bottom - mouth).dot(front["in"]) > 0.1:
+				site.paint(PackedVector2Array([bottom - side, bottom + side, mouth + side, mouth - side]), Color.WHITE, 0.1, CONCRETE)
 		var up := Vector2(gate["ramp"]["top"].x, gate["ramp"]["top"].z)
 		site.block(PackedVector2Array([up - side, up + side, end + side, end - side]))
 		gate.erase("drive")
@@ -636,7 +661,7 @@ static func _lot(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumb
 	site.paint(inner[0], Color.WHITE, 0.05, ASPHALT)
 	var drive: float = front["width"] * 0.5
 	var entry := _quad(front, drive - DRIVE * 0.5, drive + DRIVE * 0.5, -front["gap"] + 0.05, 1.2)
-	site.paint(entry, Color.WHITE, 0.1, ASPHALT)
+	site.paint(_quad(front, drive - DRIVE * 0.5, drive + DRIVE * 0.5, _mouth(site, front, drive, DRIVE), 1.2), Color.WHITE, 0.1, ASPHALT)
 	site.block(entry)
 	var spaces := 0
 	var row: Array[Vector2] = []
@@ -701,6 +726,9 @@ static func _garage(site: Site, plot: Dictionary, rng: RandomNumberGenerator) ->
 	# The axes may form a left-handed frame; the builder only uses it to map points.
 	plot["frame"] = Transform3D(Basis(x_axis, Vector3.UP, z_axis), Vector3(origin.x, base, origin.y))
 	plot["low"] = low - 0.5
+	# From the ground before the way in up to the floor.
+	var foot := _at(front, x0 + DECK.x * 0.5, y0 - 2.4)
+	plot["ramp"] = {"top": Vector3(entry.x, base, entry.y), "bottom": Vector3(foot.x, site.height(foot) + 0.02, foot.y), "width": 6.0}
 	plot["outline"] = outline
 	var spaces := 0
 	var cars: Array[Dictionary] = []
@@ -721,7 +749,7 @@ static func _garage(site: Site, plot: Dictionary, rng: RandomNumberGenerator) ->
 	plot["cars"] = cars
 	plot["spaces"] = spaces
 	var drive := _quad(front, x0 + DECK.x * 0.5 - 3.0, x0 + DECK.x * 0.5 + 3.0, -front["gap"] + 0.05, y0 + 0.1)
-	site.paint(drive, Color.WHITE, 0.11, ASPHALT)
+	site.paint(_quad(front, x0 + DECK.x * 0.5 - 3.0, x0 + DECK.x * 0.5 + 3.0, _mouth(site, front, x0 + DECK.x * 0.5, 6.0), y0 + 0.1), Color.WHITE, 0.11, ASPHALT)
 	site.block(drive)
 	site.block(outline)
 	site.put(&"road_sign_parking", _at(front, x0 + DECK.x * 0.5 + 3.7, 1.0), -front["in"], Vector3.ONE * 1.1, 0.0)
@@ -743,7 +771,7 @@ static func _park(site: Site, plot: Dictionary, zone: StringName, rng: RandomNum
 	site.city.surfaces.append([Geometry2D.offset_polygon(polygon, 1.0)[0], Surface.GRASS])
 	var path: String = [GRAVEL, BRICK, PAVING][rng.randi_range(0, 2)]
 	var middle := _at(front, w * 0.5, d * 0.5)
-	for strip: PackedVector2Array in [_quad(front, w * 0.5 - 1.1, w * 0.5 + 1.1, -front["gap"] + 0.9, d - 1.5), _quad(front, 1.5, w - 1.5, d * 0.5 - 0.9, d * 0.5 + 0.9)]:
+	for strip: PackedVector2Array in [_quad(front, w * 0.5 - 1.1, w * 0.5 + 1.1, -0.1, d - 1.5), _quad(front, 1.5, w - 1.5, d * 0.5 - 0.9, d * 0.5 + 0.9)]:
 		site.paint(Geometry2D.intersect_polygons(strip, Geometry2D.offset_polygon(polygon, 1.0)[0])[0], Color.WHITE, 0.05, path)
 	var circle := PackedVector2Array()
 	for step in 16:
@@ -887,7 +915,7 @@ static func _farm(site: Site, boundary: PackedVector2Array, front: Dictionary, r
 	var wide: float = front["width"]
 	var deep: float = front["depth"]
 	var yard := Vector2(42.0, 34.0)
-	for track: PackedVector2Array in [_quad(front, yard.x, yard.x + 3.4, -front["gap"] + 0.05, deep - 6.0), _quad(front, 26.0, yard.x, yard.y - 13.0, yard.y - 9.6)]:
+	for track: PackedVector2Array in [_quad(front, yard.x, yard.x + 3.4, _mouth(site, front, yard.x + 1.7, 3.4), deep - 6.0), _quad(front, 26.0, yard.x, yard.y - 13.0, yard.y - 9.6)]:
 		site.paint(track, Color.WHITE, 0.06, SOIL)
 		site.block(track)
 	var facings := [-front["in"], front["along"], -front["along"]]

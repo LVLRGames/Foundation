@@ -162,8 +162,13 @@ class CityPlan:
 	var buildings: Array[BuildingPlan] = []
 	## Everything standing outdoors, in the same form as RoomPlan.furniture plus an optional "scale".
 	var street: Array[Dictionary] = []
-	## {"a", "b", "name", "avenue"}: centre lines of the streets, clipped to nothing.
+	## Centre lines of the streets, clipped to nothing; city_roads.gd describes them.
 	var lines: Array[Dictionary] = []
+	## What is painted on the roads, [polygon, colour, surface], and the dropped kerbs, {"at", "out", "half", "color"}.
+	var marks: Array[Array] = []
+	var drops: Array[Dictionary] = []
+	## Region.flyovers() of a tile.
+	var flyovers: Array[Dictionary] = []
 	## The area with its ground lowered under open buildings. Everything outdoors stands on this.
 	var ground: Gen.AreaResult
 	## Paved ground: {"polygon", "color", "lift"} draped on the terrain.
@@ -213,7 +218,7 @@ class CityPlan:
 				parts.append(var_to_str([level.partitions, level.hatches]))
 				for room in level.rooms:
 					parts.append("%s|%s|%d|%s" % [room.room.room_id, room.theme, room.flat, var_to_str(room.furniture)])
-		parts.append(var_to_str([street, paint, plots, wires, labels]))
+		parts.append(var_to_str([street, paint, plots, wires, labels, marks, drops]))
 		return "\n".join(parts).sha256_text()
 
 
@@ -275,8 +280,9 @@ static func _graded(result: Gen.AreaResult, plan: CityPlan) -> Gen.AreaResult:
 	graded.terrain_origin = result.terrain_origin
 	graded.terrain = terrain
 	graded.sampler = FoundationTerrainSampler.new(terrain)
-	if result.has_meta(&"region"):
-		graded.set_meta(&"region", result.get_meta(&"region"))
+	for key: StringName in [&"region", &"streets"]:
+		if result.has_meta(key):
+			graded.set_meta(key, result.get_meta(key))
 	return graded
 
 

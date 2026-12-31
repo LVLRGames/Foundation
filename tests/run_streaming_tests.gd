@@ -12,6 +12,7 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
 const CityTests = preload("res://tests/run_city_tests.gd")
@@ -73,6 +74,23 @@ func _test_region() -> void:
 			districts[region.district(tile)] = true
 			zones_ok = zones_ok and region.zone(tile) != Region.WILD
 		zones_ok = zones_ok and zones.size() == 4 and districts.size() == District.DISTRICTS.size() and region.zone(Vector2i(9, 0)) == Region.WILD
+	var kinds_ok := true
+	var over := 0
+	for seed in range(12):
+		var region := Region.new(seed, 3)
+		var kinds: Dictionary = {}
+		for tile in region.city_tiles():
+			for street in region.streets(tile):
+				kinds[street["kind"]] = true
+			kinds["dead end"] = kinds.get("dead end", false) or not region.streets(tile)[0]["ends"].is_empty()
+			kinds["flyover"] = kinds.get("flyover", false) or not region.flyovers(tile).is_empty()
+		var expected := Region.WIDTHS.keys() if District.level()["motor"] else [&"avenue", &"street", &"lane"]
+		kinds_ok = kinds_ok and kinds.has_all(expected) and kinds["dead end"]
+		over += int(kinds["flyover"])
+		if not kinds_ok:
+			print("  seed %d: %s" % [seed, kinds])
+			break
+	_check(kinds_ok and (over >= 9 if District.level()["motor"] else over == 0), "12 cities each have every kind of street of their period and dead ends, %d have flyovers" % over)
 	_check(zones_ok, "40 cities each have all 21 districts and end")
 	_check(borders.size() == 3, "mountains, cliffs and forest all occur as borders")
 	_check(Region.new(5, 0).zone(Vector2i(400, -300)) != Region.WILD, "a city of radius 0 never ends")
@@ -105,6 +123,7 @@ func _test_tiles() -> void:
 		_check_wires(result, plan, zone, region.zone(tile))
 		_check_stops(result, plan, zone)
 		_check_names(result, plan, zone)
+		_check_streets(result, plan, zone)
 		_check_seams(region, tile, result, zone)
 		# A school or a fire station looks like one in every district.
 		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.need.is_empty()):
@@ -146,7 +165,7 @@ func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringNa
 	for index in range(0, plan.wires.size(), 2):
 		var middle := (plan.wires[index] + plan.wires[index + 1]) * 0.5
 		var at := Vector2(middle.x, middle.z)
-		astray += int(Streets.street_at(plan.lines, at, 5.5).is_empty() and result.rect.has_point(at))
+		astray += int(result.rect.has_point(at) and not plan.lines.any(func(street: Dictionary) -> bool: return Geometry2D.get_closest_point_to_segment(at, street["a"], street["b"]).distance_to(at) < Roads.corridor(street) + 0.5))
 		for parcel in parcels:
 			# Where a street bends, a wire may cut the very edge of the corner plot.
 			if parcel.world_bounds.has_point(at) and Geometry2D.offset_polygon(parcel.boundary, -0.6).any(func(core: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(at, core)):
@@ -156,15 +175,16 @@ func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringNa
 		return
 	var corners := 0
 	var with_pole := 0
-	for index in plan.lines.size():
-		if Streets._power_side(result, plan.lines[index]) == Vector2.ZERO:
+	var ways := Streets.routes(plan.lines)
+	for index in ways.size():
+		if Streets._power_side(result, ways[index]) == 0:
 			continue
-		var a: Vector2 = plan.lines[index]["a"]
-		var along: Vector2 = (plan.lines[index]["b"] - a).normalized()
-		for stretch in Streets._stretches(plan.lines[index], Streets._junctions(plan.lines, index)):
+		for stretch in Streets._stretches(ways[index], Streets._junctions(ways, index)):
+			if Region.new(1337, 3).is_water(ways[index].at((stretch["from"] + stretch["to"]) * 0.5)):
+				continue
 			for t: float in [stretch["from"], stretch["to"]]:
 				corners += 1
-				with_pole += int(poles.any(func(pole: Vector2) -> bool: return pole.distance_to(a + along * t) < 8.0))
+				with_pole += int(poles.any(func(pole: Vector2) -> bool: return pole.distance_to(ways[index].at(t)) < 11.0))
 	_check(with_pole >= corners * 0.95, "%s: %d of %d street corners on the power line have a pole" % [zone, with_pole, corners])
 
 
@@ -175,11 +195,29 @@ func _check_stops(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringNa
 	for piece in plan.street:
 		if String(piece["asset"]).begins_with("road_sign_bus_stop"):
 			var at := Vector2(piece["transform"].origin.x, piece["transform"].origin.z)
-			var line := Streets.street_at(plan.lines, at, 6.0)
+			var line := Streets.street_at(plan.lines, at, 9.5)
 			ok = ok and not line.is_empty() and String(line["name"]).get_slice(" ", String(line["name"]).get_slice_count(" ") - 1) in ["Avenue", "Boulevard"]
 			stops.append(at)
 			streets[line.get("name", "")] = streets.get(line.get("name", ""), 0) + 1
 	_check(ok and stops.size() <= 8 and streets.values().all(func(count: int) -> bool: return count <= 2), "%s: %d bus stops, only on avenues, one per direction" % [zone, stops.size()])
+
+
+## Every plot begins where the pavement ends, every drive and crossing has a dropped kerb at the road, and cars find
+## no crossing, lamp or tree in their way.
+func _check_streets(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var corridors := Roads.corridors(plan.lines)
+	var inside := 0
+	for parcel in result.world.get_parcels():
+		for core in Geometry2D.offset_polygon(parcel.boundary, -0.1):
+			inside += int(corridors.any(func(corridor: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(core, corridor).is_empty()))
+	var astray := 0
+	for drop in plan.drops:
+		var reach := INF
+		for road in Roads.carriageways(plan.lines):
+			for index in road.size():
+				reach = minf(reach, Geometry2D.get_closest_point_to_segment(drop["at"], road[index - 1], road[index]).distance_to(drop["at"]))
+		astray += int(reach > 0.1 and result.rect.has_point(drop["at"]))
+	_check(inside == 0 and astray == 0, "%s: %d plots leave the streets free and %d dropped kerbs lie at the road (%d, %d do not)" % [zone, result.world.get_parcels().size(), plan.drops.size(), inside, astray])
 
 
 ## The name on the HUD against an independent nearest-line search.

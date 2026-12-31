@@ -6,11 +6,12 @@ extends RefCounted
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 
-const DECK := 5.1
-## Paving behind the edge of a quay.
+## Paving behind the edge of a quay, in front of the pavement of the street there.
 const PAVED := 4.5
+const PAVED_SHORE := 2.6
 const BLOCK := 4.0
 const STONE := Color(0.62, 0.6, 0.57)
 
@@ -160,8 +161,9 @@ static func furnish(region: Region, tile: Vector2i, paving: RefCounted, body: St
 		return pieces
 	var rng := region.rng_for("city_water:%d:%d" % [tile.x, tile.y])
 	var age: StringName = District.level().get("age", [&"old", &"mid", &"old", &"new"][posmod(hash([region.seed, "quay"]), 4)])
+	var roads := Roads.carriageways(region.streets(tile))
 	for edge in _edges(region, tile):
-		_quay(pieces, edge, paving, body, age)
+		_quay(pieces, edge, paving, body, age, roads)
 	for bridge in region.bridges(tile):
 		_bridge(pieces, region, tile, bridge, paving, body)
 	for dock in docks(region):
@@ -199,11 +201,11 @@ static func _edges(region: Region, tile: Vector2i) -> Array[Dictionary]:
 			var middle: Vector2 = (edge[0] + edge[1]) * 0.5
 			if not rect.has_point(middle) or region.beach(middle) > 0.02 or region._sea_share(middle) < 0.98 or absf(region.river_side(middle)) < Region.RIVER:
 				continue
-			out.append({"a": edge[0], "b": edge[1], "out": edge[2], "a_back": edge[0] - edge[2] * PAVED, "b_back": edge[1] - edge[2] * PAVED})
+			out.append({"a": edge[0], "b": edge[1], "out": edge[2], "a_back": edge[0] - edge[2] * PAVED_SHORE, "b_back": edge[1] - edge[2] * PAVED_SHORE})
 	return out
 
 
-static func _quay(pieces: Array[Dictionary], edge: Dictionary, paving: RefCounted, body: StaticBody3D, age: StringName) -> void:
+static func _quay(pieces: Array[Dictionary], edge: Dictionary, paving: RefCounted, body: StaticBody3D, age: StringName, roads: Array[PackedVector2Array]) -> void:
 	var a: Vector2 = edge["a"]
 	var b: Vector2 = edge["b"]
 	var out: Vector2 = edge["out"]
@@ -212,9 +214,16 @@ static func _quay(pieces: Array[Dictionary], edge: Dictionary, paving: RefCounte
 	var steps := posmod(hash(Vector2i(middle)), 14) == 0 and length > 3.0
 	_add(pieces, &"quay_steps" if steps else &"quay_wall", 0, middle, Region.QUAY, out, Vector3(length / BLOCK, 1.0, 1.0), age)
 	var corners: Array[Vector2] = [a, b, edge["b_back"], edge["a_back"]]
-	var p := corners.map(func(point: Vector2) -> Vector3: return Vector3(point.x, Region.QUAY + 0.03, point.y))
-	paving.quad(p[0], p[1], p[2], p[3], Vector3.UP, Color.WHITE)
-	_block(body, middle - out * PAVED * 0.5, out, Vector3(length + 0.1, 5.0, PAVED), Region.QUAY + 0.03)
+	var top := Region.QUAY + 0.03
+	for part in Roads.without([PackedVector2Array(corners)], roads):
+		var p := Array(part).map(func(point: Vector2) -> Vector3: return Vector3(point.x, Region.QUAY + 0.03, point.y))
+		var order := Geometry2D.triangulate_polygon(part)
+		for index in range(0, order.size(), 3):
+			paving.triangle(p[order[index]], p[order[index + 1]], p[order[index + 2]], Vector3.UP, Color.WHITE)
+	if roads.any(func(road: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon((a + b + corners[2] + corners[3]) * 0.25, road)):
+		top = Region.QUAY + (Roads.TOP - Roads.STEP if District.level().get("kerbs", true) else Roads.TOP)
+	var deep := absf(out.dot(edge["a_back"] - a))
+	_block(body, middle - out * deep * 0.5, out, Vector3(length + 0.1, 5.0, deep), top)
 
 
 ## A deck under the street, a parapet on each side and two piers. An avenue between two tiles is built by
@@ -226,14 +235,18 @@ static func _bridge(pieces: Array[Dictionary], region: Region, tile: Vector2i, b
 	var here := Region.tile_rect(tile)
 	var pick := hash([region.seed, roundi(region._along_river(at).x)])
 	var reach := Region.RIVER + 2.5
+	var width := region.width(bridge["kind"])
+	var wide := width.x + width.y + 0.3
+	var low := Region.QUAY + (Roads.TOP - Roads.STEP if District.level().get("kerbs", true) else Roads.TOP)
 	for side: float in [-1.0, 1.0]:
 		var out := along * side
 		if not here.has_point(at + out * 2.0):
 			continue
-		var deck := at + out * DECK * 0.5
-		paving.box(Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(deck.x, Region.QUAY - 0.42, deck.y)), Vector3(reach * 2.0, 0.8, DECK), STONE)
-		_block(body, deck, out, Vector3(reach * 2.0, 0.8, DECK), Region.QUAY + 0.02)
-		var edge := region.river_point(region._along_river(at).x + side * DECK)
+		var deck := at + out * wide * 0.5
+		paving.box(Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(deck.x, low - 0.45, deck.y)), Vector3(reach * 2.0, 0.8, wide), STONE)
+		_block(body, deck, out, Vector3(reach * 2.0, 0.8, wide), low)
+		_block(body, at + out * (width.x + wide) * 0.5, out, Vector3(reach * 2.0, 0.8, wide - width.x), Region.QUAY + Roads.TOP)
+		var edge := region.river_point(region._along_river(at).x + side * wide)
 		for index in 3:
 			_add(pieces, &"bridge_side", pick, edge + across * (index - 1) * 8.0, Region.QUAY, out, Vector3.ONE)
 		_block(body, edge - out * 0.2, out, Vector3(24.0, 1.1, 0.4), Region.QUAY + 1.1)
