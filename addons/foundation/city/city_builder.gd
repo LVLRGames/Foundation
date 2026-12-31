@@ -16,6 +16,7 @@ const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
 const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
+const Lights = preload("res://addons/foundation/city/city_lights.gd")
 const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
 
 const WALL := Planner.WALL
@@ -36,8 +37,21 @@ const WALK := "ground_paving"
 const KERB_OVERLAP := 0.12
 ## Width of the kerb stones. What is left of the sidewalk is two paving slabs wide.
 const KERB := 0.16
-## Rooms have no baked lighting, so indoor art keeps this much of its own colour in the shade.
-const INDOOR_GLOW := 0.45
+## Indoor things keep this much of their own colour where no lamp reaches them.
+const INDOOR_GLOW := 0.06
+## and this much of the light of the sky.
+const INDOOR_SKY := 0.4
+## Furniture is on this layer too, which suns leave out of their shadows: a roof covers it anyway.
+const INDOOR_LAYER := 2
+## Shop windows and tower walls: seen from afar or shut, the glass shows a drawn room.
+const GLAZED: Array[String] = ["storefront", "tower_wall", "mall_front", "tower_top", "tower_crown", "window"]
+## Colour, energy and reach of the light of each kind of lamp, and how far below its top it hangs.
+const LAMPS := {
+	"street_lamp": [Color("ffc987"), 3.0, 11.0, 0.45], "ceiling_lamp": [Color("ffe2b0"), 2.1, 8.0, 0.3],
+	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2],
+	"hearth": [Color("ff9a4d"), 1.2, 5.5, 1.6], "wall_fitting": [Color("ffc987"), 1.0, 5.0, 0.0],
+}
+const FIRE := [Color("ff9a4d"), 1.6, 7.0]
 ## What ceilings are made of; plain plaster where a period is not listed.
 const CEILINGS := {
 	&"modern": "inner_smooth_c7dcd0", &"western": "floor_planks_966c6c", &"primitive": "inner_hide_ab947a", &"tribal": "inner_weave_fbb954",
@@ -64,7 +78,11 @@ const DETAIL_RANGE := {"crop_field": 240.0,
 ## because the two are measured from the middles of different groups.
 const FAR_WINDOW := 60.0
 ## Trim too shallow for its shadow to be missed.
-const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle"]
+const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle",
+	# The plain walls behind these throw the shadow.
+	"storefront", "tower_wall", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "sign", "corner", "entrance"]
+## Nor are things lower than this.
+const LOW := 0.7
 
 
 ## Triangle buffers for one pattern and palette row of the shared material.
@@ -197,6 +215,23 @@ class Surface:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Pixel.FORMAT if edged else 0)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
+	## Adds such glass to a mesh. The rooms of every wall differ.
+	static func add_glass(mesh: ArrayMesh, surface: Surface, material: Material) -> void:
+		if surface.vertices.is_empty():
+			return
+		surface.look = Vector2(Pixel.LAYERS.find("glass"), 0.0)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = surface.vertices
+		arrays[Mesh.ARRAY_NORMAL] = surface.normals
+		arrays[Mesh.ARRAY_TEX_UV] = surface.uvs
+		var looks := PackedVector2Array()
+		for index in surface.vertices.size():
+			looks.append(Vector2(surface.look.x, float(posmod(hash(surface.normals[index].snappedf(0.01)), 97)) / 97.0))
+		arrays[Mesh.ARRAY_TEX_UV2] = looks
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
+
 
 ## Kit meshes and materials. A streamed city shares one between all its tiles; after warm() it is
 ## only read, so worker threads can use it together.
@@ -212,6 +247,10 @@ class Assets:
 	var rooms: ShaderMaterial
 	## Flat pictures on the pieces, the second surface of their meshes.
 	var sprites: ShaderMaterial
+	## The same with drawn rooms behind their glass, the windows of shut houses, and panes in front of real rooms.
+	var glazed: ShaderMaterial
+	var windows: ShaderMaterial
+	var pane := ShaderMaterial.new()
 	## The light under a street lamp.
 	var pool := ShaderMaterial.new()
 	var pool_mesh := PlaneMesh.new()
@@ -238,11 +277,21 @@ class Assets:
 		outdoors = Pixel.material(patterns, box.get_meta(&"palette"), shader)
 		furniture = outdoors.duplicate()
 		furniture.set_shader_parameter(&"glow", INDOOR_GLOW)
-		rooms = outdoors.duplicate()
-		rooms.shader = Shader.new()
-		# Without lamps the walls of a room differ in brightness by the way they face, which keeps corners readable.
-		var code := shader.code.replace("render_mode ", "render_mode unshaded, ")
-		rooms.shader.code = code.left(code.rfind("}")) + "\tvec3 facing = abs((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);\n\tALBEDO *= mix(0.8 + 0.14 * facing.z * facing.z, 1.0, facing.y);\n}\n"
+		furniture.set_shader_parameter(&"open_air", INDOOR_SKY)
+		rooms = furniture.duplicate()
+		var mirrors := Shader.new()
+		mirrors.code = shader.code.replace("shader_type spatial;", "shader_type spatial;\n#define GLASS")
+		outdoors.shader = mirrors
+		outdoors.set_shader_parameter(&"glass", float(Pixel.LAYERS.find("glass")))
+		glazed = outdoors.duplicate()
+		glazed.set_shader_parameter(&"rooms_behind", true)
+		pane.shader = load("res://addons/foundation/city/pixel/pane.gdshader")
+		for glass: ShaderMaterial in [outdoors, glazed, pane]:
+			glass.set_shader_parameter(&"tones", ImageTexture.create_from_image(box.get_meta(&"palette")))
+			glass.set_shader_parameter(&"nearest", ImageTexture.create_from_image(box.get_meta(&"nearest")))
+			glass.set_shader_parameter(&"first_row", float(Pixel.LAYERS.size() + Pixel.FIXED.size()))
+		windows = glazed.duplicate()
+		windows.set_shader_parameter(&"by_uv", true)
 		for ground: ShaderMaterial in [terrain, road]:
 			ground.shader = load("res://addons/foundation/city/pixel/ground.gdshader")
 			ground.set_shader_parameter(&"patterns", patterns)
@@ -251,7 +300,7 @@ class Assets:
 			ground.set_shader_parameter(&"first_row", float(Pixel.LAYERS.size() + Pixel.FIXED.size()))
 		terrain.set_shader_parameter(&"grass", float(Pixel.LAYERS.find("turf")))
 		terrain.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("gravel")))
-		kit.skins = [outdoors, furniture, sprites]
+		kit.skins = [outdoors, furniture, sprites, glazed]
 		water.shader = load("res://addons/foundation/city/pixel/water.gdshader")
 		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
 		pool_mesh.size = Vector2(9.0, 9.0)
@@ -281,14 +330,19 @@ class Assets:
 		flame_mesh.get_mesh_arrays()
 		pool_mesh.get_mesh_arrays()   # built here, not by a worker thread
 
-	## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
-	func set_lights(shine: float, pools: float) -> void:
-		for material: ShaderMaterial in [outdoors, furniture, rooms, sprites]:
+	## How bright lamps, signs and lit windows are, how much light lamps throw on the ground, how many rooms
+	## have a light on, and the sky that glass mirrors.
+	func set_lights(shine: float, pools: float, lit := 0.1, low := Color("8fd3ff"), top := Color("4d65b4")) -> void:
+		for material: ShaderMaterial in [outdoors, furniture, rooms, sprites, glazed, windows]:
 			material.set_shader_parameter(&"shine", shine)
 		pool.set_shader_parameter(&"strength", pools)
+		for glass: ShaderMaterial in [outdoors, glazed, windows, pane]:
+			glass.set_shader_parameter(&"lamps", lit)
+			glass.set_shader_parameter(&"sky_low", Vector3(low.r, low.g, low.b))
+			glass.set_shader_parameter(&"sky_top", Vector3(top.r, top.g, top.b))
 
-	func piece_material(_asset: StringName, outside: bool) -> Material:
-		return outdoors if outside else furniture
+	func piece_material(asset: StringName, outside: bool) -> Material:
+		return furniture if not outside else (glazed if Kit.type_of(asset) in GLAZED else outdoors)
 
 	func surface(name: String) -> Surface:
 		var out := Surface.new(looks[name] if looks.has(name) else kit.surface(name.trim_prefix("indoor:")))
@@ -308,14 +362,21 @@ class Context:
 	## Instance transforms by cell of the area and asset.
 	var instances: Dictionary = {}
 	var surfaces: Dictionary = {}
+	## Panes of houses nobody can enter, see _glaze().
+	var glass: Surface
+	## Furniture is grouped by floor, so that the floors hide each other's.
+	var by_floor := false
 
 	func _init(p_result: Gen.AreaResult, p_assets: Assets) -> void:
 		result = p_result
 		assets = p_assets if p_assets != null else Assets.new()
+		glass = assets.surface("paint")
 
 	func place(asset: StringName, transform: Transform3D, scale := Vector3.ONE) -> void:
 		var cell := Vector2i.ZERO
-		if _range(asset) > 0.0:
+		if by_floor:
+			cell = Vector2i(0, floori(transform.origin.y / 3.0))
+		elif _range(asset) > 0.0:
 			cell = Vector2i.ONE + Vector2i(((Vector2(transform.origin.x, transform.origin.z) - result.rect.position) / DETAIL_CELL).floor())
 		instances.get_or_add([cell, asset], []).append(transform * Transform3D(Basis.from_scale(scale), Vector3.ZERO))
 
@@ -336,6 +397,8 @@ class Context:
 		var unlit := surfaces.keys().filter(func(key: String) -> bool: return key.begins_with("indoor"))
 		Surface.add_all(mesh, unlit.map(func(key: String) -> Surface: return surfaces[key]), assets.rooms)
 		surfaces = {}
+		Surface.add_glass(mesh, glass, assets.windows)
+		glass = assets.surface("paint")
 		if mesh.get_surface_count() > 0:
 			var instance := MeshInstance3D.new()
 			instance.name = name
@@ -351,6 +414,9 @@ static func build(result: Gen.AreaResult, plan: Planner.CityPlan, assets: Assets
 	for item in plan.enterable():
 		root.get_node("Buildings/Building_%s" % item.building.stable_id).add_child(build_inside(result, item, assets))
 		open_building(root, item)
+	var lights := Lights.new()
+	lights.name = "Lights"
+	root.add_child(lights)
 	# A tile of a streamed city goes on next door.
 	if not result.inputs.has("tile"):
 		_build_boundary(result, root)
@@ -381,6 +447,14 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 			root.add_child(Water.build_basin(plot["water"], plot["surface"], assets.water))
 	var afloat := build_waterside(context, root, region)
 	context.add_surfaces(root, "Shells")
+	var hiding := PackedVector3Array()
+	for item in plan.buildings:
+		var base := item.base()
+		if not item.enterable:
+			_add_prism(hiding, item.building.footprint, base - 1.0, base + item.building.height)
+		for stage: Dictionary in item.look.stages:
+			_add_prism(hiding, stage["outline"], base + stage["from"], base + stage["to"])
+	_add_occluder(root, hiding)
 	for piece in plan.street:
 		context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 	_build_instances(context, root, true)
@@ -694,7 +768,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		if door.has_area():
 			openings.append(door)
 		if not item.enterable:
-			_curtains(paint, wall, point)
+			_glaze(context.glass, wall, point, 0.1)
 			if door.has_area():
 				context.place(StringName(look.pieces["door"]), Transform3D(facing, point.call(door.get_center().x, 0.0, 0.0)), Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0))
 		var before := walls.vertices.size()
@@ -749,6 +823,33 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		paint.box(box["frame"], box["size"], box["color"])
 
 
+## What stands inside or behind this need not be drawn. Lies within the walls, so it never hides them.
+static func _add_prism(hiding: PackedVector3Array, outline: PackedVector2Array, bottom: float, top: float) -> void:
+	for part in Geometry2D.offset_polygon(outline, -0.35):
+		for index in part.size():
+			var a := part[index]
+			var b := part[(index + 1) % part.size()]
+			for corner: Array in [[a, bottom], [b, bottom], [b, top], [a, bottom], [b, top], [a, top]]:
+				hiding.append(Vector3(corner[0].x, corner[1], corner[0].y))
+		_add_cover(hiding, part, top - 0.35)
+
+
+static func _add_cover(hiding: PackedVector3Array, outline: PackedVector2Array, height: float) -> void:
+	for index in Geometry2D.triangulate_polygon(outline):
+		hiding.append(Vector3(outline[index].x, height, outline[index].y))
+
+
+static func _add_occluder(parent: Node3D, hiding: PackedVector3Array) -> void:
+	if hiding.is_empty():
+		return
+	var shape := ArrayOccluder3D.new()
+	shape.set_arrays(hiding, PackedInt32Array(range(hiding.size())))
+	var instance := OccluderInstance3D.new()
+	instance.name = "Occluder"
+	instance.occluder = shape
+	parent.add_child(instance)
+
+
 ## Plain walls of one part of a tower, `depth` behind its outline.
 static func _stage_walls(surface: Surface, stage: Dictionary, base: float, depth: float, color: Color) -> void:
 	var outline: PackedVector2Array = stage["outline"]
@@ -761,17 +862,24 @@ static func _stage_walls(surface: Surface, stage: Dictionary, base: float, depth
 		surface.quad(Vector3(a.x, base + stage["from"], a.y), Vector3(b.x, base + stage["from"], b.y), Vector3(b.x, base + stage["to"], b.y), Vector3(a.x, base + stage["to"], a.y), Vector3(out.x, 0.0, out.y), color)
 
 
-## Dark rooms or drawn curtains behind the windows of a wall.
-static func _curtains(surface: Surface, wall: Dictionary, point: Callable) -> void:
+## Glass in the openings of a wall, `depth` behind its face, with rooms drawn behind it. See glass.gdshaderinc.
+static func _glaze(surface: Surface, wall: Dictionary, point: Callable, depth: float) -> void:
+	var normal := Vector3(wall["out"].x, 0.0, wall["out"].y)
+	# Seen from outside, right is the other way on every second wall.
+	var turned: bool = Vector3.UP.cross(normal).dot(Vector3(wall["along"].x, 0.0, wall["along"].y)) < 0.0
 	for rect: Rect2 in wall["openings"]:
+		var from := surface.vertices.size()
 		var x0 := rect.position.x - 0.1
 		var x1 := rect.end.x + 0.1
-		var tone := Color("313638") if posmod(hash(rect.position), 5) > 1 else Color("a89f8c")
-		surface.quad(point.call(x0, rect.position.y - 0.1, 0.24), point.call(x1, rect.position.y - 0.1, 0.24), point.call(x1, rect.end.y + 0.1, 0.24), point.call(x0, rect.end.y + 0.1, 0.24), Vector3(wall["out"].x, 0.0, wall["out"].y), tone)
+		surface.quad(point.call(x0, rect.position.y - 0.1, depth), point.call(x1, rect.position.y - 0.1, depth), point.call(x1, rect.end.y + 0.1, depth), point.call(x0, rect.end.y + 0.1, depth), normal, Color.WHITE)
+		for index in range(from, surface.vertices.size()):
+			var corner: Vector3 = surface.vertices[index] - point.call(0.0, 0.0, 0.0)
+			var x := corner.dot(Vector3(wall["along"].x, 0.0, wall["along"].y))
+			surface.uvs[index] = Vector2(400.0 - x if turned else x, corner.y)
 
 
 ## What an open building shows and collides with while its rooms are not there: a solid block, a
-## shut door, and dark rooms or drawn curtains behind the windows.
+## shut door, and drawn rooms behind the windows.
 static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody3D:
 	var shut := StaticBody3D.new()
 	shut.name = "Shut"
@@ -793,13 +901,16 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 				leaf.material_override = assets.outdoors
 			leaf.transform = Transform3D(facing.scaled_local(Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0)), point.call(door.get_center().x, 0.0, 0.0))
 			shut.add_child(leaf)
-		_curtains(surface, wall, point)
+		_glaze(surface, wall, point, 0.1)
 	var mesh := ArrayMesh.new()
-	Surface.add_all(mesh, [surface], assets.outdoors)
+	Surface.add_glass(mesh, surface, assets.windows)
 	var instance := MeshInstance3D.new()
-	instance.name = "Curtains"
+	instance.name = "Glass"
 	instance.mesh = mesh
 	shut.add_child(instance)
+	var hiding := PackedVector3Array()
+	_add_prism(hiding, item.building.footprint, base - 1.0, base + item.building.height)
+	_add_occluder(shut, hiding)
 	return shut
 
 
@@ -867,19 +978,30 @@ static func shut_building(root: Node3D, item: Planner.BuildingPlan, assets: Asse
 ## Rooms, stairs, elevator, furniture and all their collision for one open building.
 static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, assets: Assets) -> Node3D:
 	var context := Context.new(result, assets)
+	context.by_floor = true
 	var footprint := item.building.footprint
 	var base := item.floor.elevation
+	var hiding := assets.surface("paint")
 	var ground := AreaBuilder._ground_min(result, footprint) - AreaBuilder.PLINTH_DEPTH
 	var paint := context.surface("paint")
 	var indoor := context.surface("indoor")
 	var indoor_floor := context.surface("indoor_floor")
 	var node := Node3D.new()
 	node.name = "Inside"
+	var panes := assets.surface("paint")
 	var body := StaticBody3D.new()
 	body.name = "Collision"
 	node.add_child(body)
 	for wall in Planner.walls(item):
 		_build_inner_wall(context, item, wall, paint, body)
+		var point := func(distance: float, height: float, depth: float) -> Vector3:
+			var xz: Vector2 = wall["a"] + wall["along"] * distance - wall["out"] * depth
+			return Vector3(xz.x, base + height, xz.y)
+		_glaze(panes, wall, point, 0.1)
+		var holes: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
+		if (wall["door"] as Rect2).has_area():
+			holes.append(wall["door"])
+		_wall_face(hiding, point, holes, wall["length"], item.building.height, WALL * 0.5, Vector3.UP, Color.WHITE)
 	var indices := Geometry2D.triangulate_polygon(footprint)
 	for index in range(0, indices.size(), 3):
 		var corners: Array[Vector2] = [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]]
@@ -887,13 +1009,23 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 		_flat(_ceiling(context), corners, _inner_top(item), Vector3.DOWN, Color.WHITE)
 	_add_solid(body, footprint, ground, base)
 	_add_solid(body, footprint, _inner_top(item), base + item.building.height)
-	_build_slabs(item, indoor, _ceiling(context), indoor_floor, body)
+	_add_cover(hiding.vertices, footprint, _inner_top(item) + 0.1)
+	_build_slabs(item, indoor, _ceiling(context), indoor_floor, body, hiding.vertices)
+	_add_occluder(node, hiding.vertices)
 	_build_interior(context, item, indoor, body)
 	if not item.stairs.is_empty():
 		_build_stairs(item, indoor, body)
 	if not item.lift.is_empty():
 		_build_elevator(assets, item, node)
 	context.add_surfaces(node, "Rooms")
+	var glass := ArrayMesh.new()
+	Surface.add_glass(glass, panes, assets.pane)
+	if glass.get_surface_count() > 0:
+		var instance := MeshInstance3D.new()
+		instance.name = "Panes"
+		instance.mesh = glass
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(instance)
 	_build_instances(context, node, false)
 	return node
 
@@ -986,7 +1118,7 @@ static func _ceiling(context: Context) -> Surface:
 	return context.surface("indoor:" + CEILINGS[Kit.period] if CEILINGS.has(Kit.period) else "indoor")
 
 
-## A lamp in the middle of a room, or two in a long one.
+## A lamp in the middle of a room, or rows of them in a large one.
 static func _hang_lamps(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, ceiling: float) -> void:
 	if room.theme in [&"stairs", &"elevator"] or item.building.has_meta(&"church"):
 		return
@@ -1002,9 +1134,9 @@ static func _hang_lamps(context: Context, item: Planner.BuildingPlan, room: Plan
 	var size := bounds.size
 	if asset.is_empty() or size.x < 1.6:
 		return
-	var count := clampi(roundi(size.y / 6.0), 1, 4)
-	for index in count:
-		var at := frame * (bounds.position + Vector2(size.x * 0.5, size.y * (index + 0.5) / count))
+	var count := Vector2i(clampi(roundi(size.x / 6.0), 1, 4), clampi(roundi(size.y / 6.0), 1, 6))
+	for index in count.x * count.y:
+		var at := frame * (bounds.position + size * (Vector2(index % count.x, index / count.x) + Vector2(0.5, 0.5)) / Vector2(count))
 		if Geometry2D.is_point_in_polygon(at, boundary):
 			context.place(asset, Transform3D(Basis.IDENTITY, Vector3(at.x, ceiling, at.y) - Kit.anchor(asset, "ceiling")))
 
@@ -1086,7 +1218,7 @@ static func _floor_holes(item: Planner.BuildingPlan) -> Array:
 	return holes
 
 
-static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, ceiling: Surface, indoor_floor: Surface, body: StaticBody3D) -> void:
+static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, ceiling: Surface, indoor_floor: Surface, body: StaticBody3D, hiding: PackedVector3Array) -> void:
 	if item.levels.size() < 2:
 		return
 	var holes := _floor_holes(item)
@@ -1119,6 +1251,7 @@ static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, ceiling: S
 			_add_solid(body, piece, bottom, top)
 			_flat_polygon(indoor_floor, piece, top, Vector3.UP, Color.WHITE)
 			_flat_polygon(ceiling, piece, bottom, Vector3.DOWN, Color.WHITE)
+			_add_cover(hiding, piece, (bottom + top) * 0.5)
 		for hole: Array in holes:
 			var o: Vector2 = hole[0]
 			var u: Vector2 = hole[1]
@@ -1380,11 +1513,18 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 	var panes: Dictionary = {}
 	var pools: Array[Transform3D] = []
 	var flames: Array[Transform3D] = []
+	var lamps: Array[Array] = []
 	for key: Array in context.instances:
 		var asset: StringName = key[1]
 		var transforms: Array = context.instances[key]
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] == "window":
 			_add_panes(panes.get_or_add(key[0], [context.assets.surface("pane"), context.assets.surface("pane_lit")]), Kit.PIECES[asset], transforms)
+		var lamp: Array = LAMPS.get(Kit.type_of(asset), [])
+		if not lamp.is_empty() and (lamp[3] > 0.0 or String(asset).contains("lamp")):
+			var low: Array = Kit.PIECES[asset]["min"]
+			var high: Array = Kit.PIECES[asset]["max"]
+			for transform: Transform3D in transforms:
+				lamps.append([transform * Vector3((low[0] + high[0]) * 0.5, high[1] - lamp[3], high[2] + 0.15 if lamp[3] == 0.0 or lamp[3] > 1.0 else (low[2] + high[2]) * 0.5), lamp[0], lamp[1], lamp[2], not outdoors])
 		if outdoors and Kit.type_of(asset) == "street_lamp":
 			var box: Array = [Kit.PIECES[asset]["min"], Kit.PIECES[asset]["max"]]
 			for transform: Transform3D in transforms:
@@ -1396,6 +1536,8 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 				var size := transform.basis.get_scale()
 				var foot := transform * Kit.anchor(asset, "flame_%d" % fires)
 				flames.append(Transform3D(Basis.from_scale(Vector3(tall.x * size.x, tall.y * size.y, 1.0)), foot))
+				if fires == 0 and tall.x > 0.25:
+					lamps.append([foot + Vector3(0.0, tall.y * 0.7, 0.0)] + FIRE + [not outdoors])
 				if outdoors and fires == 0 and tall.x > 0.35:
 					pools.append(Transform3D(Basis.from_scale(Vector3(0.6, 1.0, 0.6)), Vector3(foot.x, transform.origin.y + 0.16, foot.z)))
 			fires += 1
@@ -1412,11 +1554,11 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		if multimesh.mesh.get_surface_count() == 1:
 			instance.material_override = context.assets.piece_material(asset, outdoors)
 		if not outdoors:
-			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			instance.layers = INDOOR_LAYER
 			instance.visibility_range_end = INDOOR_RANGE
 		elif key[0] != Vector2i.ZERO:
 			instance.visibility_range_end = Context._range(asset)
-		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] in NO_SHADOW:
+		if outdoors and Kit.PIECES.has(asset) and (Kit.PIECES[asset]["type"] in NO_SHADOW or Kit.SIZES[asset].y < LOW):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kit.add_child(instance)
 	for glow: Array in [["LampLight", pools, context.assets.pool_mesh, 160.0], ["Flames", flames, context.assets.flame_mesh, 140.0 if outdoors else INDOOR_RANGE]]:
@@ -1434,6 +1576,13 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		instance.visibility_range_end = glow[3]
 		kit.add_child(instance)
+	if not lamps.is_empty():
+		var reach := AABB(lamps[0][0], Vector3.ZERO)
+		for lamp in lamps:
+			reach = reach.expand(lamp[0])
+		kit.set_meta(&"lamps", lamps)
+		kit.set_meta(&"reach", reach.grow(Lights.FAR))
+		kit.add_to_group(Lights.LAMPS)
 	for cell: Vector2i in panes:
 		var mesh := ArrayMesh.new()
 		Surface.add_all(mesh, panes[cell], context.assets.outdoors)
@@ -1684,7 +1833,6 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.name = "Skyline"
 	instance.mesh = mesh
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return instance
 
 

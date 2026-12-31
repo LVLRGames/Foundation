@@ -111,7 +111,7 @@ func mesh(asset: StringName) -> Mesh:
 			var name := StringName(_library.get_item_name(id))
 			var piece := _library.get_item_mesh(id)
 			if piece.get_surface_count() > 1 and not skins.is_empty():
-				piece.surface_set_material(0, skins[1 if _indoor.has(type_of(name)) else 0])
+				piece.surface_set_material(0, skins[1 if _indoor.has(type_of(name)) else (3 if type_of(name) == "window" else 0)])
 				piece.surface_set_material(1, skins[2])
 			_meshes[name] = piece
 		if _meshes.has(asset):

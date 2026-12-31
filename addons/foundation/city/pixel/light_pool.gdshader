@@ -4,9 +4,11 @@ render_mode unshaded, blend_add, fog_disabled, shadows_disabled, depth_draw_neve
 
 uniform vec3 color : source_color = vec3(0.98, 0.73, 0.33);
 uniform float strength = 0.0;
+// Nearer than this the lamps are real, see city_lights.gd.
+uniform vec2 real = vec2(24.0, 32.0);
 
 void fragment() {
 	vec2 at = (floor(UV * 56.0) + 0.5) / 28.0 - 1.0;
 	float near = clamp(1.0 - length(at), 0.0, 1.0);
-	ALBEDO = color * strength * floor(near * 6.0) / 6.0;
+	ALBEDO = color * strength * floor(near * 6.0) / 6.0 * smoothstep(real.x, real.y, length(VERTEX));
 }

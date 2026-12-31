@@ -35,17 +35,19 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 ## Sky, fog, glow, colours and so on of each hour: open these files to change them, also while the city runs.
 @export var environments: Dictionary[String, Environment] = {}
 
-## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
+## How bright lamps, signs and lit windows are, how much light lamps throw on the ground, and the share of
+## rooms with the light on.
 const HOURS := {
-	"day": {"shine": 0.3, "pools": 0.0},
-	"dusk": {"shine": 0.9, "pools": 0.14},
-	"night": {"shine": 1.0, "pools": 0.25},
+	"day": {"shine": 0.3, "pools": 0.0, "lit": 0.12},
+	"dusk": {"shine": 0.9, "pools": 0.14, "lit": 0.4},
+	"night": {"shine": 1.0, "pools": 0.25, "lit": 0.45},
 }
 const HOUR_OF := {&"noir": "night", &"future": "night", &"wasteland": "dusk", &"medieval": "dusk"}
 
 var result: Gen.AreaResult
 var plan: Planner.CityPlan
 var streamer: Streamer
+var _assets: Builder.Assets
 var _city: Node3D
 var _player: Player
 var _fly: FlyCamera
@@ -184,8 +186,10 @@ func show_area(area: Gen.AreaResult) -> void:
 	await _clear()
 	_busy = false
 	plan = Planner.plan(result)
-	_city = Builder.build(result, plan)
+	_assets = Builder.Assets.new()
+	_city = Builder.build(result, plan, _assets)
 	add_child(_city)
+	_light_up()
 	_visit = 0
 	for index in range(plan.enterable().size()):
 		if plan.enterable()[index].building.stable_id == result.selected_building_id:
@@ -398,8 +402,10 @@ func _light_up() -> void:
 	for name: String in HOURS:
 		(get_node("Suns/" + name) as DirectionalLight3D).visible = name == now
 	($World as WorldEnvironment).environment = environments[now]
-	if streamer != null:
-		streamer.assets.set_lights(HOURS[now]["shine"], HOURS[now]["pools"])
+	if is_instance_valid(_city):
+		var sky := environments[now].sky.sky_material as ProceduralSkyMaterial
+		(streamer.assets if streamer != null else _assets).set_lights(HOURS[now]["shine"], HOURS[now]["pools"], HOURS[now]["lit"], sky.sky_horizon_color, sky.sky_top_color)
+		_city.get_node("Lights").streets = 0.0 if now == "day" else 1.0
 
 
 func _build_hud() -> void:
