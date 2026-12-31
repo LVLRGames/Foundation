@@ -13,6 +13,7 @@ const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
+const Lights = preload("res://addons/foundation/city/city_lights.gd")
 const Border = preload("res://addons/foundation/city/city_border.gd")
 
 ## Distances in metres from the player: load within the first, drop beyond the second.
@@ -49,6 +50,7 @@ class TileState:
 
 var region: Region
 var assets: Builder.Assets
+var lights := Lights.new()
 var focus := Vector3.ZERO
 ## Where the focus is heading: metres per second, smoothed.
 var heading := Vector2.ZERO
@@ -73,6 +75,8 @@ func setup(p_region: Region, p_assets: Builder.Assets = null) -> void:
 	if assets == null:
 		assets = Builder.Assets.new()
 		assets.warm()
+	lights.name = "Lights"
+	add_child(lights)
 	if region.sea != Vector2i.ZERO:
 		var horizon := Water.build_horizon(region, assets.water)
 		horizon.name = "Horizon"
@@ -82,6 +86,7 @@ func setup(p_region: Region, p_assets: Builder.Assets = null) -> void:
 func _process(delta: float) -> void:
 	if region == null:
 		return
+	assets.sprites.set_shader_parameter(&"now", Time.get_ticks_msec() / 1000.0)
 	var here := Vector2(focus.x, focus.z)
 	var speed := (here - _before) / maxf(delta, 0.001)
 	_before = here

@@ -2,10 +2,26 @@ shader_type spatial;
 // One material for everything in the "Pixel art" look. See pixel.gd.
 render_mode diffuse_lambert, specular_disabled;
 
+#ifdef GLASS
+// Out of doors glass mirrors the street. Shop fronts, towers and the windows of shut houses have rooms behind it.
+#include "res://addons/foundation/city/pixel/glass.gdshaderinc"
+uniform float glass = 9.0;
+// The pane itself says where it is: UV in metres from the corner of its room, UV2.y which room.
+uniform bool by_uv = false;
+uniform bool rooms_behind = false;
+// Closer than this there is a real room to look into.
+uniform float open_to = 0.0;
+varying vec3 spot;
+varying vec3 sight;
+varying flat vec3 face;
+varying flat float house;
+#endif
+
 uniform sampler2DArray patterns : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D palette : source_color, filter_linear, repeat_disable;
-// Rooms have no lamps of their own, so indoor things keep this much of their colour in the shade.
+// Indoor things keep this much of their colour where no lamp reaches them, and see less of the sky.
 uniform float glow = 0.0;
+uniform float open_air = 1.0;
 uniform float shine_from = 1000.0;
 uniform float shine = 1.6;
 
@@ -25,10 +41,37 @@ void vertex() {
 		UV.x *= stretch;
 		rim.zw *= stretch;
 	}
+#ifdef GLASS
+	vec3 size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	spot = VERTEX * size;
+	face = NORMAL;
+	sight = ((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD) * mat3(MODEL_MATRIX[0].xyz / size.x, MODEL_MATRIX[1].xyz / size.y, MODEL_MATRIX[2].xyz / size.z);
+	house = by_uv ? UV2.y : fract(dot(MODEL_MATRIX[3].xyz, vec3(0.137, 0.313, 0.071)));
+#endif
 }
 
 void fragment() {
 	vec2 cell = floor(look + 0.5);
+#ifdef GLASS
+	if (cell.x == glass) {
+#ifdef OPENS
+		if (length(sight) < open_to) {
+			discard;
+		}
+#endif
+		vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), abs(face.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : face));
+		vec3 ray = normalize(vec3(dot(sight, side), sight.y, -dot(sight, face)));
+		vec4 room = !rooms_behind ? vec4(0.24, 0.27, 0.36, 0.0) : room_behind(by_uv ? UV : vec2(dot(spot, side) + 2.0, spot.y), ray, vec2(4.0, 3.2), house);
+		vec3 seen = mix(room.rgb, mirrored(reflect(normalize(sight), face)), mirror(ray.z) * (1.0 - 0.6 * room.a));
+		if (!by_uv) {
+			vec3 stain = textureLod(palette, vec2(0.7, (cell.y + 0.5) / float(textureSize(palette, 0).y)), 0.0).rgb;
+			seen *= mix(vec3(1.0), stain / max(max(stain.r, stain.g), max(stain.b, 0.05)), 0.4);
+		}
+		ALBEDO = vec3(0.0);
+		ROUGHNESS = 1.0;
+		EMISSION = snap(seen) * (1.0 + 0.5 * shine * room.a);
+	} else {
+#endif
 	vec2 dot_ = texture(patterns, vec3(UV, cell.x)).rg;
 	float tone = dot_.r * 255.0 / 63.0;
 	// Lines thinner than a screen pixel fade instead of flickering.
@@ -47,6 +90,11 @@ void fragment() {
 	}
 	ALBEDO = color * tint;
 	ROUGHNESS = 1.0;
+	AO = open_air;
+	AO_LIGHT_AFFECT = 0.0;
 	// Lamps, signs and lit windows are drawn brighter than any light makes them, so a glow effect can pick them up.
 	EMISSION = ALBEDO * (glow + step(shine_from, cell.x) * dot_.g * shine);
+#ifdef GLASS
+	}
+#endif
 }

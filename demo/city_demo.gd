@@ -35,11 +35,12 @@ const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capt
 ## Sky, fog, glow, colours and so on of each hour: open these files to change them, also while the city runs.
 @export var environments: Dictionary[String, Environment] = {}
 
-## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
+## How bright lamps, signs and lit windows are, how much light lamps throw on the ground, and the share of
+## rooms with the light on.
 const HOURS := {
-	"day": {"shine": 0.3, "pools": 0.0},
-	"dusk": {"shine": 0.9, "pools": 0.14},
-	"night": {"shine": 1.0, "pools": 0.25},
+	"day": {"shine": 0.3, "pools": 0.0, "lit": 0.12},
+	"dusk": {"shine": 0.9, "pools": 0.14, "lit": 0.4},
+	"night": {"shine": 1.0, "pools": 0.25, "lit": 0.45},
 }
 const HOUR_OF := {&"noir": "night", &"future": "night", &"wasteland": "dusk", &"medieval": "dusk"}
 
@@ -399,7 +400,9 @@ func _light_up() -> void:
 		(get_node("Suns/" + name) as DirectionalLight3D).visible = name == now
 	($World as WorldEnvironment).environment = environments[now]
 	if streamer != null:
-		streamer.assets.set_lights(HOURS[now]["shine"], HOURS[now]["pools"])
+		var sky := environments[now].sky.sky_material as ProceduralSkyMaterial
+		streamer.assets.set_lights(HOURS[now]["shine"], HOURS[now]["pools"], HOURS[now]["lit"], sky.sky_horizon_color, sky.sky_top_color)
+		streamer.lights.streets = 0.0 if now == "day" else 1.0
 
 
 func _build_hud() -> void:
