@@ -25,15 +25,13 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet: parts of towers and churches, kerbs and road pieces, and the insides of
 ## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"bleachers", 
-	"cauldron", "claw_machine", "cook_hearth",
-	"double_door", "ferris_wheel", "gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal",
-	"giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot", "keep_tower",
-	"neon_wall", "observatory", "privy_seat", 
+	"bleachers", "double_door", "ferris_wheel", "gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal",
+	"giant_totem", "great_arch", "great_statue", "hatch", "keep_tower",
+	"observatory",
 	"stone_circle", "swing_door",
-	"tall_idol", "tapestry", 
+	"tall_idol", 
 	"tower_lobby", 
-	"wall_sconce", "wash_tub", "water_tower", "wine_rack", 
+	"wall_sconce", "water_tower", 
 ]
 
 var _failures := PackedStringArray()
@@ -137,6 +135,11 @@ func _test_catalog() -> void:
 		var middle: Array = theme.get("center", []) + ([theme["desk"]] if theme.has("desk") else [])
 		for zone: Array in theme.get("fill", []):
 			middle += zone
+		var focus: Dictionary = theme.get("focus", {})
+		middle += focus.get("lead", []) + focus.get("rows", [])
+		for name: StringName in focus.get("stage", []):
+			known = known and Furniture.WALL_GROUPS.has(name)
+			used[name] = Furniture.WALL_GROUPS.get(name, [])
 		for name: StringName in middle:
 			known = known and Furniture.CENTER_GROUPS.has(name)
 			used[name] = Furniture.CENTER_GROUPS.get(name, [])
@@ -275,7 +278,8 @@ func _comfort_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		var serves := false
 		for portal in level.portals:
 			var sides := level.rooms.filter(func(room: Planner.RoomPlan) -> bool: return room.room.room_id in [portal.room_a_id, portal.room_b_id])
-			if portal.width < Layout.DOOR - 0.01 and not sides.any(func(room: Planner.RoomPlan) -> bool: return room.type == &"elevator"):
+			var needed := Layout.SMALL_DOOR if sides.any(func(room: Planner.RoomPlan) -> bool: return room.type in Layout.SMALL_DOORS) else Layout.DOOR
+			if portal.width < needed - 0.01 and not sides.any(func(room: Planner.RoomPlan) -> bool: return room.type == &"elevator"):
 				problems.append("%s has a door of %.2f m" % [item.building.stable_id, portal.width])
 		for room in level.rooms:
 			if room.type == &"corridor":

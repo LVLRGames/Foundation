@@ -21,13 +21,15 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] 300 roller doors on 49 buildings, none with an opening: only where a garage, workshop, depot or fire station needs one, with a real gap and room for the vehicle
 - [x] No doors: street doors and room doors that open and close; street, wet, store and flat doors start shut, public rooms open
 - [ ] House garages open too
-- [ ] Theatre seats face a side wall (136 of 216), as in courts, lecture halls and councils: the stage goes opposite the entrance and the rows face it
-- [ ] Rooms without what makes them that room: 425 of 1,290 offices have no desk, 179 of 1,283 main bedrooms no bed, 502 of 1,370 bathrooms no bath
-- [ ] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them
-- [ ] Banks, police, fire, hospital, school and supermarket get floor plans of their own
-- [ ] Halls higher than 3.2 m: warehouse and fire station 5 to 6 m, theatre 7 m, shops 4 m
-- [ ] Older periods get their own floor plans: no lifts or plate glass in medieval and western towns
-- [ ] One set of finishes per building
+- [x] Theatre seats face a side wall (136 of 216), as in courts, lecture halls and councils: the stage goes opposite the entrance and the rows face it
+- [x] Rooms without what makes them that room: 425 of 1,290 offices have no desk, 179 of 1,283 main bedrooms no bed, 502 of 1,370 bathrooms no bath
+- [x] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them
+- [x] Rooms are furnished for their size: no hall for one desk, no bedroom like a corridor, aisles in the supermarket, counters in the bank
+- [ ] Police, fire, hospital and school get floor plans of their own; cells one can walk into
+- [x] Halls higher than 3.2 m: warehouse, fire station and theatre 6 m, other large halls 4.6 m
+- [x] No lifts before the age of cars
+- [ ] Older periods get their own floor plans, without plate glass in medieval and western towns
+- [x] One set of finishes per building
 
 ## 3. Every plot has a purpose
 

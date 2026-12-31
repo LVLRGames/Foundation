@@ -10,6 +10,8 @@ const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const CityTests = preload("res://tests/run_city_tests.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 
 ## What one must find inside, where the period has it.
 const INSIDE := {&"school": "pupil_desk", &"court": "judge_bench", &"library": "library_shelf", &"police": "evidence_board", &"grocery": "produce_stand", &"bakery": "bakery_case", &"pharmacy": "potion_shelf", &"college": "blackboard", &"town_hall": "public_benches"}
@@ -34,6 +36,7 @@ func _initialize() -> void:
 		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
 	_test_city(Region.new(seed, 3))
 	_test_outskirts(Region.new(seed, 3))
+	_test_rooms(Region.new(seed, 3))
 	print("Foundation services assertions: %s" % ("PASS" if _failures.is_empty() else "FAIL (%d)" % _failures.size()))
 	quit(0 if _failures.is_empty() else 1)
 
@@ -134,3 +137,50 @@ func _test_outskirts(region: Region) -> void:
 		_check(shapes.size() in [3, 4] and shapes.values().all(func(areas: Array) -> bool: return areas.max() - areas.min() <= 1.0), "%s: %d houses of %d plans" % [tile, houses, shapes.size()])
 		_check(not Kit.TYPES.has("garage") or count.call("garage") > houses / 10, "%s: %d garages" % [tile, count.call("garage")])
 		_check(not Kit.TYPES.has("privacy_fence") or count.call("privacy_fence") > houses * 4, "%s: %d pieces of fence round the yards" % [tile, count.call("privacy_fence")])
+
+
+## A room has what makes it that room, and everybody in the rows can see what they came for.
+func _test_rooms(region: Region) -> void:
+	var wanted := 0
+	var lacking: Dictionary = {}
+	var seats := 0
+	var turned := PackedStringArray()
+	var lifts := 0
+	for tile: Vector2i in [Vector2i(0, 0), Vector2i(-1, -1), Vector2i(0, -1)]:
+		var result := Tile.generate(region, tile)
+		var plan := Planner.survey(result)
+		for index in range(0, plan.buildings.size(), 3):
+			var item := plan.buildings[index]
+			if not item.enterable:
+				continue
+			Planner.outline(result, item)
+			Planner.furnish(result, item)
+			lifts += int(not item.lift.is_empty())
+			for level in item.levels:
+				for room in level.rooms:
+					var theme: Dictionary = Furniture.THEMES[room.theme]
+					var types: Dictionary = {}
+					for piece in room.furniture:
+						types[Kit.type_of(piece["asset"])] = true
+					for choice: Variant in theme.get("wall", []).slice(0, theme.get("must", 0)):
+						var names: Array = (choice if choice is Array else [choice]).filter(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return Kit.TYPES.has(part[0])))
+						if names.is_empty():
+							continue
+						wanted += 1
+						if not names.any(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return types.has(part[0]))):
+							var what := "%s in %s" % [names[0], room.theme]
+							lacking[what] = lacking.get(what, 0) + 1
+					if theme.has("focus"):
+						var stages: Array = theme["focus"]["stage"].map(func(name: StringName) -> String: return Furniture.WALL_GROUPS[name][0][0])
+						var stage := room.furniture.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) in stages)
+						for row: StringName in theme["focus"]["rows"]:
+							for piece in room.furniture:
+								if stage.is_empty() or Kit.type_of(piece["asset"]) != Furniture.CENTER_GROUPS[row][0][0]:
+									continue
+								seats += 1
+								if piece["transform"].basis.z.normalized().dot((stage[0]["transform"].origin - piece["transform"].origin).normalized()) < 0.5:
+									turned.append("%s in %s" % [piece["id"], room.theme])
+	var lacks: int = lacking.values().reduce(func(sum: int, count: int) -> int: return sum + count, 0)
+	_check(lacks * 25 <= wanted, "at most one essential piece of furniture in 25 has no room: %d of %d %s" % [lacks, wanted, lacking])
+	_check(turned.is_empty(), "all %d rows of seats face the stage %s" % [seats, turned.slice(0, 3)])
+	_check(District.level()["motor"] or lifts == 0, "%d lifts" % lifts)
