@@ -88,6 +88,8 @@ class Look:
 	var tower_wall := &""
 	## Kit pieces of this look by type: "window", "door", "cornice" and so on.
 	var pieces: Dictionary = {}
+	## Fitted pieces for the corners of the trim, such as "cornice_outer".
+	var corners: Dictionary = {}
 	## The same window with different things on it, to choose from.
 	var windows: Array = []
 	## Pieces fixed to the building, in the same form as furniture.
@@ -179,6 +181,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.covering = chosen["roof"]
 		look.windows = chosen["windows"]
 		look.pieces = chosen["pieces"]
+		look.corners = chosen.get("corners", {})
 		look.tone = Color(Kit.TONES[look.wall]) * look.wall_color
 		look.trim = Color(Kit.PIECES[StringName(look.pieces.get("cornice", look.pieces["window"]))]["color"])
 		var home: bool = item.kind == Layout.HOUSE or (item.kind == Layout.APARTMENTS and look.zone == Region.RESIDENTIAL and item.building.floor_count < 3)
@@ -188,6 +191,8 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		if look.zone == Region.COMMERCIAL and region != null and look.roof == &"flat" and Kit.GROUPS.has(&"tower_wall"):
 			look.stages = Shapes.tower(item.building, region.density(tile), look.era == OLD, _rng(result, item, "tower"))
 			look.tower_wall = Kit.one_of(&"tower_wall", rng.randi(), look.era)
+			if not look.stages.is_empty() and look.stages[0]["whole"]:
+				_match_tower(look)
 		if item.building.has_meta(&"church"):
 			look.roof = &"gable"
 			look.rise = 1.0
@@ -211,6 +216,23 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			if not used.has(look.title):
 				break
 		used[look.title] = true
+
+
+## The lower floors of a tower that rises from the street are faced like the tower itself.
+static func _match_tower(look: Look) -> void:
+	var tower := Color(Kit.PIECES[look.tower_wall]["color"])
+	var near := INF
+	for wall: String in Kit.TONES:
+		var tone := Color(Kit.TONES[wall])
+		var far := Vector3(tone.r - tower.r, tone.g - tower.g, tone.b - tower.b).length()
+		if far < near and ["inner_smooth", "inner_block", "inner_marble", "inner_concrete", "inner_brick"].any(func(name: String) -> bool: return wall.begins_with(name)):
+			near = far
+			look.wall = wall
+	look.cladding = look.wall
+	look.tone = Color(Kit.TONES[look.wall])
+	look.pieces = look.pieces.duplicate()
+	look.pieces.erase("parapet")
+	look.pieces.erase("balcony")
 
 
 ## An entry of District.VENUES, or an empty array for an ordinary building of its kind.
@@ -239,11 +261,13 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 			_dress_front(item, look, wall, storey, rng)
 		else:
 			_dress_side(item, look, wall, storey, rng)
+	_turn_corners(item, look, walls, storey)
+	for wall in walls:
 		_trim(item, look, wall, storey)
 		_overgrow(item, look, wall, rng)
 	if item.kind in [Layout.APARTMENTS, Layout.FLATS_OVER_SHOP] and item.building.floor_count >= 3 and (look.era == OLD or look.district in [&"innercity", &"rundown", &"projects"]):
 		_add_fire_escape(item, look, walls, storey)
-	_dress_tower(look, base)
+	_dress_tower(item, look, walls, base)
 	_dress_roof(item, look, base + item.building.height, rng)
 
 
@@ -254,12 +278,15 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 	var near := Geometry2D.offset_polygon(steeple, 1.0)[0]
 	for wall in walls:
 		wall["base"] = base
+	_turn_corners(item, look, walls, item.building.floor_height)
+	for wall in walls:
 		_trim(item, look, wall, item.building.floor_height)
 		var door: Rect2 = wall["door"]
 		if door.has_area():
-			var entrance := StringName(look.pieces["entrance"])
-			_hang(look, entrance, wall, door.get_center().x, 0.0, Vector3(clampf(door.size.x / KIT_DOOR.x, 0.6, 1.2), 1.0, 1.0))
-			_text(look, look.title, wall, door.get_center().x, 4.2, 0.36, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.12, wall["length"] * 0.7)
+			var portal := &"church_door_deep_portal_open" if look.era == OLD and Kit.SIZES.has(&"church_door_deep_portal_open") else &"church_door_arched_doors_open"
+			# Made for a hole of 1.3 m.
+			_hang(look, portal, wall, door.get_center().x, 0.0, Vector3(door.size.x / 1.3, 1.0, 1.0))
+			_text(look, look.title, wall, wall["length"] * 0.5, 5.05, 0.36, Color("f4f1e6") if look.tone.get_luminance() < 0.42 else Color("2f3438"), 0.12, wall["length"] * 0.3)
 			var out: Vector2 = wall["out"]
 			_add(look, &"church_tower", Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(middle.x, base - 0.5, middle.y)))
 			continue
@@ -270,10 +297,12 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 				_hang(look, &"buttress", wall, at, 0.0)
 
 
-static func _dress_tower(look: Look, base: float) -> void:
+## Walls, ledges and a top for the closed floors, with piers up the whole height and bands around them.
+static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
 	for index in look.stages.size():
 		var stage: Dictionary = look.stages[index]
 		var outline: PackedVector2Array = stage["outline"]
+		var tone := Color(Kit.PIECES[look.tower_wall]["color"]).lightened(0.18)
 		var out := 1.0 if Geometry2D.is_polygon_clockwise(outline) else -1.0
 		for side in outline.size():
 			var a := outline[side]
@@ -284,6 +313,15 @@ static func _dress_tower(look: Look, base: float) -> void:
 			var bays := maxi(1, roundi(length / 4.0))
 			var facing := (b - a).normalized().orthogonal() * out
 			var turn := Basis(Vector3.UP, atan2(facing.x, facing.y))
+			var face := {"a": a, "along": (b - a).normalized(), "out": facing, "base": base}
+			# Piers between the bays, wider ones at the corners. From the street up where no window is in the way.
+			for bay in bays + 1:
+				var corner := bay == 0 or bay == bays
+				var at := length * bay / bays
+				var foot: float = _pier_foot(item, walls, a.lerp(b, float(bay) / bays), facing) if stage["whole"] else stage["from"]
+				_box(look, face, at, foot, Vector3(1.0 if corner else 0.5, stage["to"] + (1.2 if corner else 0.5) - foot, 0.42 if corner else 0.34), tone)
+			for level in range(6, roundi((stage["to"] - stage["from"]) / Shapes.STOREY) - 2, 6):
+				_box(look, face, length * 0.5, stage["from"] + level * Shapes.STOREY - 0.35, Vector3(length + 0.4, 0.7, 0.24), tone)
 			for bay in bays:
 				var at := a.lerp(b, (bay + 0.5) / bays)
 				var scale := Vector3(length / bays / 4.0, 1.0, 1.0)
@@ -292,7 +330,24 @@ static func _dress_tower(look: Look, base: float) -> void:
 				_add(look, &"tower_ledge", Transform3D(turn, Vector3(at.x, base + stage["to"], at.y)), scale)
 		if index == look.stages.size() - 1:
 			var middle := FoundationBlockRecord._polygon_centroid(outline)
-			_add(look, &"tower_top", Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)))
+			var stepped := look.stages.size() > 1
+			var tops: Array = Kit.GROUPS.get(&"tower_top", []).filter(func(id: StringName) -> bool: return String(look.era) in Kit.PIECES[id].get("ages", [String(look.era)]))
+			var fitting := tops.filter(func(id: StringName) -> bool: return (String(id).contains("spire") or String(id).contains("crown") and not String(id).contains("water")) == stepped)
+			_add(look, &"tower_top" if fitting.is_empty() else fitting[posmod(hash(outline[0]), fitting.size())], Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(Shapes._narrowest(outline) / 9.0, 1.0, 2.2))
+
+
+## Height above the ground floor from which a pier of a tower can run up the building below it.
+static func _pier_foot(item: RefCounted, walls: Array[Dictionary], at: Vector2, facing: Vector2) -> float:
+	var top: float = item.building.height
+	for wall in walls:
+		var x: float = (at - wall["a"]).dot(wall["along"])
+		if wall["out"].dot(facing) < 0.99 or absf((at - wall["a"]).dot(wall["out"])) > 0.1 or x < -0.1 or x > wall["length"] + 0.1:
+			continue
+		# Shop fronts, signs and entrances need the first storeys of the front.
+		for foot: float in [0.0, item.building.floor_height * 1.6] if not wall["door"].has_area() else [item.building.floor_height * 1.6]:
+			if not _blocked(wall, x, 0.55, foot, top):
+				return foot
+	return top
 
 
 # --- Walls
@@ -358,16 +413,62 @@ static func _row(look: Look, asset: StringName, wall: Dictionary, from: float, t
 		_hang(look, asset, wall, from + (float(index) + 0.5) * wide, height, Vector3(wide, 1.0, 1.0))
 
 
-## Plinth, storey bands, corner strips, cornice and parapet.
+## Turns of a corner, seen from outside, that the kit has fitted pieces for.
+const TURNS := {"outer": -PI * 0.5, "wide": -PI * 0.25, "inner": PI * 0.5}
+
+
+## Fits the trim around the corners. wall["cut"] tells _trim() how much of each end is taken, by kind of trim.
+static func _turn_corners(item: RefCounted, look: Look, walls: Array[Dictionary], storey: float) -> void:
+	for wall in walls:
+		wall["cut"] = {}
+	for wall in walls:
+		var right := Vector2(wall["out"].y, -wall["out"].x)
+		var ahead: bool = wall["along"].dot(right) > 0.0
+		var corner: Vector2 = wall["b"] if ahead else wall["a"]
+		for other in walls:
+			var onward := Vector2(other["out"].y, -other["out"].x)
+			var same: bool = other["along"].dot(onward) > 0.0
+			if other == wall or corner.distance_to(other["a"] if same else other["b"]) > 0.02:
+				continue
+			for turn: String in TURNS:
+				if absf(angle_difference(right.angle_to(onward), TURNS[turn])) > 0.09 or minf(wall["length"], other["length"]) < 1.7:
+					continue
+				for kind: String in ["plinth", "band", "pilaster", "cornice", "parapet"]:
+					var asset := StringName(look.corners.get("%s_%s" % [kind, turn], ""))
+					if asset.is_empty() or not look.pieces.has(kind) or (kind in ["cornice", "parapet"] and look.roof != &"flat"):
+						continue
+					var arm: float = -Kit.PIECES[asset]["min"][0]
+					# Doors, windows and shop fronts keep their place.
+					var free := true
+					if kind in ["plinth", "pilaster"]:
+						for side: Array in [[wall, wall["length"] - arm if ahead else 0.0], [other, 0.0 if same else other["length"] - arm]]:
+							var span := Vector2(side[1], side[1] + arm)
+							var door: Rect2 = side[0]["door"]
+							var gaps: Array = side[0].get("fronts", []) + side[0].get("doors", []) + ([Vector2(door.position.x - 0.35, door.end.x + 0.35)] if door.has_area() else [])
+							if gaps.any(func(gap: Vector2) -> bool: return gap.x < span.y and gap.y > span.x) or (kind == "pilaster" and _blocked(side[0], (span.x + span.y) * 0.5, arm * 0.5, 0.0, item.building.height)):
+								free = false
+					if not free:
+						continue
+					for side: Array in [[wall, ahead], [other, not same]]:
+						var cut: Vector2 = side[0]["cut"].get(kind, Vector2.ZERO)
+						cut[int(side[1])] = arm
+						side[0]["cut"][kind] = cut
+					var levels: Array = {"plinth": [0.0], "band": range(1, item.building.floor_count).map(func(level: int) -> float: return storey * level), "pilaster": range(item.building.floor_count).map(func(level: int) -> float: return storey * level)}.get(kind, [item.building.height])
+					for height: float in levels:
+						_add(look, asset, Transform3D(Basis(Vector3.UP, atan2(wall["out"].x, wall["out"].y)), Vector3(corner.x, wall["base"] + height, corner.y)), Vector3(1.0, storey / KIT_STOREY if kind == "pilaster" else 1.0, 1.0))
+
+
+## Plinth, storey bands, cornice and parapet between the corners.
 static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float) -> void:
 	var length: float = wall["length"]
 	var top: float = item.building.height
 	var door: Rect2 = wall["door"]
+	var cut := func(kind: String) -> Vector2: return wall["cut"].get(kind, Vector2.ZERO)
 	if length < 1.0:
 		return
 	if look.pieces.has("plinth"):
 		var plinth := StringName(look.pieces["plinth"])
-		var clear: Array[Vector2] = [Vector2(0.0, length)]
+		var clear: Array[Vector2] = [Vector2(cut.call("plinth").x, length - cut.call("plinth").y)]
 		var gaps: Array = wall.get("fronts", []).duplicate()
 		if door.has_area():
 			gaps.append(Vector2(door.position.x - 0.35, door.end.x + 0.35))
@@ -381,21 +482,18 @@ static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float)
 			_hang(look, plinth, wall, (span.x + span.y) * 0.5, 0.0, Vector3(span.y - span.x, 1.0, 1.0))
 	if look.pieces.has("band"):
 		for level in range(1, item.building.floor_count):
-			_hang(look, StringName(look.pieces["band"]), wall, length * 0.5, storey * float(level), Vector3(length + 0.1, 1.0, 1.0))
-	if look.pieces.has("pilaster") and length > 3.0:
-		for spot: float in [0.2, length - 0.2]:
-			if _blocked(wall, spot, 0.2, 0.0, top) or wall.get("fronts", []).any(func(front: Vector2) -> bool: return front.x < spot + 0.2 and front.y > spot - 0.2):
-				continue
-			for level in item.building.floor_count:
-				_hang(look, StringName(look.pieces["pilaster"]), wall, spot, storey * float(level), Vector3(1.0, storey / KIT_STOREY, 1.0))
+			var ends: Vector2 = cut.call("band")
+			_hang(look, StringName(look.pieces["band"]), wall, (length + ends.x - ends.y) * 0.5, storey * float(level), Vector3(length - ends.x - ends.y, 1.0, 1.0))
 	if look.roof != &"flat":
 		return
-	# One wall of every corner runs on past it, so the two meet without lying in each other.
+	# At corners without a fitted piece one wall runs on past it, so the two meet without lying in each other.
 	if look.pieces.has("cornice"):
 		var cornice := StringName(look.pieces["cornice"])
-		_row(look, cornice, wall, 0.0, length + maxf(0.0, Kit.PIECES[cornice]["max"][2]), top)
+		var ends: Vector2 = cut.call("cornice")
+		_row(look, cornice, wall, ends.x, length - ends.y if ends.y > 0.0 else length + maxf(0.0, Kit.PIECES[cornice]["max"][2]), top)
 	if look.pieces.has("parapet"):
-		_row(look, StringName(look.pieces["parapet"]), wall, minf(0.23, length * 0.2), length, top)
+		var ends: Vector2 = cut.call("parapet")
+		_row(look, StringName(look.pieces["parapet"]), wall, ends.x if ends.x > 0.0 else minf(0.23, length * 0.2), length - ends.y, top)
 
 
 static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey: float, rng: RandomNumberGenerator) -> void:
@@ -555,6 +653,8 @@ static func _blocked(wall: Dictionary, x: float, half: float, low: float, high: 
 
 
 static func _add_balconies(look: Look, wall: Dictionary, storey: float) -> void:
+	if not look.pieces.has("balcony"):
+		return
 	var asset := StringName(look.pieces["balcony"])
 	var half: float = Kit.SIZES[asset].x * 0.5
 	var taken: Array[Vector2] = []

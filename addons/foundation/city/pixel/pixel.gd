@@ -11,6 +11,7 @@ const LAYERS := ["wood", "planks", "smooth", "weave", "leather", "plaid", "brush
 	"logs", "thatch", "hide", "rust", "hull", "circuit", "adobe", "zigzag", "marble", "camo", "peeling", "tarp",
 	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "fur", "mossbrick", "bared", "ivy", "rustplate", "graffiti",
 	"cyber", "deco", "tiles", "pantile", "slate", "wet", "oldboards", "cracked",
+	"wallpaper", "damask", "panelling", "carpet", "checker", "parquet", "rushes", "furrow", "stalks",     # for rooms and fields
 	"facade", "turf", "plain", "pane",     # for distant buildings, open ground, flat paint and distant windows
 	"pane_lit", "lamp", "neon", "screen", "neonpanel"]     # the second colour of these last ones shines
 const SHINE := "pane_lit"      # the first that shines
@@ -21,10 +22,13 @@ const ACCENTS := {leather = "f9c22b", plaid = "fdcbb0", stone = "547e64", block 
 	circuit = "30e1b9", zigzag = "fbb954", peeling = "ab947a", tarp = "fdcbb0", marble = "fbb954", hull = "f79617", facade = "f9c22b", pane = "4d65b4", pane_lit = "fbb954", turf = "d5e04b", hide = "fdcbb0",
 	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "6e2727", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
 	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "4d65b4", oldboards = "2e222f", cracked = "547e64",
+	wallpaper = "fdcbb0", damask = "fbb954", carpet = "fbb954", checker = "ffffff", furrow = "676633", stalks = "f79617",
 	lamp = "fbff86", neon = "f04f78", screen = "30e1b9", neonpanel = "f04f78"}
 ## Rows run level and leaves hang down however long the face is. The grain of the rest follows the piece.
 const UPRIGHT := ["brick", "block", "siding", "shingle", "leaf", "stone", "cobble", "thatch", "concrete", "adobe", "hull", "peeling",
-	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "mossbrick", "bared", "ivy", "rustplate", "graffiti", "cyber", "deco", "tiles", "pantile", "slate", "cracked", "screen", "neonpanel"]
+	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "mossbrick", "bared", "ivy", "rustplate", "graffiti", "cyber", "deco", "tiles", "pantile", "slate", "cracked", "screen", "neonpanel", "wallpaper", "damask", "panelling", "stalks"]
+## Faces with these have no lines along their edges, so pieces of a field run on into each other.
+const EDGELESS := ["furrow", "stalks"]
 ## Palette rows that are always there, right after the second colours: white, floorboards, and the first chair.
 const FIXED := ["ffffff", "a87848", "94502f", "415c5e"]
 ## The look uses only the 64 colours of Resurrect 64 by Kerrie Lake. Every colour has a ramp of five: outline, shade, itself, light and shine.
@@ -449,6 +453,63 @@ static func _px(kind: String, x: int, y: int) -> Array:      # [tone, accent]
 		"neonpanel":
 			if x % 64 in [30, 31, 32] or y in [40, 41, 42]: return [4 if x % 64 == 31 or y == 41 else 2, 1]
 			return _px("cyber", x, y)
+		"wallpaper":      # stripes with a sprig in every other one
+			var u := x % 32
+			if u in [0, 15]: return [1, 0]
+			var q := Vector2i(absi(u - 23), absi((y + (x / 32 % 2) * 16) % 32 - 16))
+			if u > 15 and (q.x + q.y < 3 or (q.x == q.y and q.x < 5) or (q.x == 0 and q.y < 8)): return [2 if q.x + q.y < 6 else 1, 1]
+			return [2 if u < 15 else 3, 0]
+		"damask":
+			var u := posmod(x + (y / 32 % 2) * 16, 32)
+			var q := Vector2(absf(u - 15.5), absf(y % 32 - 15.5))
+			var r := q.x * 1.5 + q.y
+			if r < 3.0 or (r > 7.0 and r < 9.5) or (q.x < 1.0 and q.y > 9.0): return [2, 1]
+			return [1 if r >= 9.5 and r < 11.0 else (3 if r > 19.0 and r < 21.0 else 2), 0]
+		"panelling":      # panels of 1 x 1 m with a rail between
+			var u := x % 32
+			var v := y % 64
+			if u == 0 or v == 0: return [0, 0]
+			if u in [1, 2] or v in [1, 2]: return [3, 0]
+			if u in range(6, 28) and v in range(8, 58):
+				if u == 6 or v == 8: return [0, 0]
+				if u == 27 or v == 57: return [4, 0]
+				if u in [9, 10] or v in [11, 12]: return [3, 0]
+				return [1 if u > 24 or v > 54 else (1 if h(u / 2, y / 9, x / 32) > 880 else 2), 0]
+			return [2, 0]
+		"carpet":
+			var u := posmod(x + y, 32)
+			var v := posmod(x - y, 32)
+			if u in [15, 16] and v in [15, 16]: return [3, 1]
+			if (u == 0 or v == 0) and (x + y) % 4 < 2: return [2, 1]
+			return [1 if h(x, y, 231) > 860 else (3 if h(x, y, 232) > 930 else 2), 0]
+		"checker":
+			var u := x % 32
+			var v := y % 32
+			if u == 31 or v == 31: return [1, 0]
+			var white := (x / 32 + y / 32) % 2
+			return [3 if u + v < 9 or (u + v) in [14, 15] else 2, white]
+		"parquet":      # blocks of four boards, turned by turns
+			var turned := (x / 32 + y / 32) % 2 == 1
+			var u := (y if turned else x) % 32
+			var v := (x if turned else y) % 32
+			var id := h(x / 32 * 4 + (v / 8 if turned else 0), y / 32 * 4 + (0 if turned else v / 8), 241)
+			if v % 8 == 7 or u == 31: return [0 if u == 31 else 1, 0]
+			return [clampi((3 if id > 700 else (1 if id < 200 else 2)) + (1 if v % 8 == 0 else 0) - (1 if h(u / 7, v, id) > 900 else 0), 1, 4), 0]
+		"rushes":      # woven mats
+			var turned := (x / 16 + y / 16) % 2 == 1
+			var u := (y if turned else x) % 16
+			var v := (x if turned else y) % 16
+			if u == 15: return [0, 0]
+			return [[3, 2, 1, 2][v % 4] + (1 if u in [6, 7] and v % 4 == 0 else 0), 0]
+		"furrow":      # earth with clods; the rows are in the model
+			var r := h(x / 3, y / 2, 251)
+			if r > 985: return [3, 1]
+			return [3 if r > 900 else (1 if r < 170 else (0 if r > 860 and x % 3 == 0 else 2)), 0]
+		"stalks":
+			var id := h(x / 2, 261)
+			var low := h(x / 2, 262) % 12
+			if (y + low) % 64 in range(6): return [4 if x % 2 == 0 else 3, 1]
+			return [0 if id < 180 else (1 if id < 380 else (3 if x % 2 == 0 and id > 600 else 2)), 0]
 		"facade":     # one storey of 3.2 m and a window bay, seen from far away; tiled at 4 m
 			var u := x % 32
 			var v := y % 32
@@ -726,7 +787,7 @@ static func arrays(pos: PackedVector3Array, uvs: PackedVector2Array, looks: Arra
 					if chart_of[other] < 0 and tiles[other] == tiles[t] and normals[other].dot(normals[t]) > 0.9995:
 						chart_of[other] = charts.size()
 						list.append(other)
-		charts.append({list = list, n = normals[t], tile = tiles[t], upright = LAYERS[looks[tiles[t]][0]] in UPRIGHT})
+		charts.append({list = list, n = normals[t], tile = tiles[t], upright = LAYERS[looks[tiles[t]][0]] in UPRIGHT, edgeless = LAYERS[looks[tiles[t]][0]] in EDGELESS})
 	for c in charts:
 		_axes(c, pos, uvs)
 	_unroll(charts, chart_of, ids, pos, edges)
@@ -855,7 +916,7 @@ static func _low(c: Dictionary, pos: PackedVector3Array) -> Vector2:
 ## The longest hard edge above, below, left and right of a chart: [point, inward direction] or null.
 static func _rims(c: Dictionary, ci: int, charts: Array, chart_of: PackedInt32Array, ids: PackedInt32Array, pos: PackedVector3Array, edges: Dictionary) -> Array:
 	var out := [null, null, null, null]
-	if minf(c.size.x, c.size.y) * PER_METRE < 4.5:      # too thin for lines
+	if minf(c.size.x, c.size.y) * PER_METRE < 4.5 or c.edgeless:      # too thin for lines
 		return out
 	var longest := [0.0, 0.0, 0.0, 0.0]
 	for t: int in c.list:

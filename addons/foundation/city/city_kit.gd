@@ -59,6 +59,8 @@ static var STYLES: Dictionary
 static var PURPOSES: Dictionary
 ## Names of pieces by furniture style and type.
 static var FURNITURE: Dictionary
+## Walls and floors of rooms: finishes[age][kind]["walls" or "floors"] are names for surface().
+static var finishes: Dictionary
 ## Average colour of each wall, roof and ground texture.
 static var TONES: Dictionary = use(MODERN)
 
@@ -74,6 +76,7 @@ static func use(name: StringName) -> Dictionary:
 	PURPOSES = _catalog["purposes"]
 	FURNITURE = _catalog["furniture"]
 	TONES = _catalog["tones"]
+	finishes = _catalog["finishes"]
 	PIECES = {}
 	TYPES = {}
 	for id: String in _catalog["pieces"]:

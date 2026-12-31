@@ -23,17 +23,28 @@ const TEXTURE_METERS := 2.0
 ## Skirting and door linings indoors.
 const TRIM := Color(0.25, 0.37, 0.38)
 const PLASTER := Color(0.93, 0.9, 0.82)
+## Which of the kit's room linings a room takes. Rooms in neither list are "home" in homes and "public" elsewhere.
+const LININGS := {
+	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess"],
+	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym"],
+	"grand": [&"lobby", &"great_room", &"theatre", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon"],
+}
 const SIDEWALK := Color(0.56, 0.56, 0.54)
 const WALK := "ground_paving"
 const KERB_OVERLAP := 0.12
+## Width of the kerb stones. What is left of the sidewalk is two paving slabs wide.
+const KERB := 0.16
 ## Rooms have no baked lighting, so indoor art keeps this much of its own colour in the shade.
 const INDOOR_GLOW := 0.45
+## What ceilings are made of; plain plaster where a period is not listed.
+const CEILINGS := {
+	&"modern": "inner_smooth_c7dcd0", &"western": "floor_planks_966c6c", &"primitive": "inner_hide_ab947a", &"tribal": "inner_weave_fbb954",
+	&"wasteland": "inner_peeling_92a984", &"future": "inner_hull_7f708a", &"medieval": "floor_planks_966c6c",
+}
 const PAINT := Color(0.93, 0.9, 0.76)
-const TILE := Color(0.78, 0.85, 0.85)
 const STEP := Color(0.62, 0.52, 0.42)
 const WATER := Color(0.2, 0.47, 0.58)
 const STEEL := Color(0.68, 0.71, 0.74)
-const TILED: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"stairs", &"med_bay", &"laboratory"]
 const STEPS := 10
 const GUARD := 0.1
 const RAIL_HEIGHT := 1.0
@@ -226,7 +237,9 @@ class Assets:
 		furniture.set_shader_parameter(&"glow", INDOOR_GLOW)
 		rooms = outdoors.duplicate()
 		rooms.shader = Shader.new()
-		rooms.shader.code = shader.code.replace("render_mode ", "render_mode unshaded, ")
+		# Without lamps the walls of a room differ in brightness by the way they face, which keeps corners readable.
+		var code := shader.code.replace("render_mode ", "render_mode unshaded, ")
+		rooms.shader.code = code.left(code.rfind("}")) + "\tvec3 facing = abs((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);\n\tALBEDO *= mix(0.8 + 0.14 * facing.z * facing.z, 1.0, facing.y);\n}\n"
 		for ground: ShaderMaterial in [terrain, road]:
 			ground.shader = load("res://addons/foundation/city/pixel/ground.gdshader")
 			ground.set_shader_parameter(&"patterns", patterns)
@@ -268,7 +281,7 @@ class Assets:
 		return outdoors if outside else furniture
 
 	func surface(name: String) -> Surface:
-		var out := Surface.new(looks.get(name, looks["paint"]))
+		var out := Surface.new(looks[name] if looks.has(name) else kit.surface(name.trim_prefix("indoor:")))
 		if name == "far":
 			out.scale = 0.25
 		# Rooms of other periods have walls of their own tone.
@@ -427,7 +440,10 @@ static func _paint_cells(area: Gen.AreaResult, polygon: PackedVector2Array, type
 # --- Streets: sidewalks on the reserved verge and a dashed centre line, both draped on terrain.
 
 static func _build_street_details(result: Gen.AreaResult, plan: Planner.CityPlan, root: Node3D, assets: Assets) -> void:
-	var walk := PackedVector3Array()
+	var walk := assets.surface(District.level().get("walk", WALK))
+	var kerbs := PackedVector3Array()
+	# Where two streets meet, the corner of the sidewalk belongs to the first of them.
+	var taken: Array[PackedVector2Array] = []
 	var dashes := PackedVector3Array()
 	var pavement := Gen.road_polygons(result)
 	# Tuck the sidewalk slightly over the asphalt so no grass shows through at the kerb.
@@ -447,16 +463,28 @@ static func _build_street_details(result: Gen.AreaResult, plan: Planner.CityPlan
 				var q := p + along * step
 				for sign: float in [-1.0, 1.0]:
 					var near := side * sign * (Gen.ROAD_HALF_WIDTH - KERB_OVERLAP)
+					var slabs := near + side * sign * KERB
 					var far := side * sign * (Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE)
-					for piece in _outside(PackedVector2Array([p + near, q + near, q + far, p + far]), asphalt):
-						SurfaceDrape.append(walk, result.sampler, result.terrain_origin, piece, 0.09)
+					for piece in _outside(PackedVector2Array([p + near, q + near, q + slabs, p + slabs]), asphalt + taken):
+						SurfaceDrape.append(kerbs, result.sampler, result.terrain_origin, piece, 0.09)
+					var first := walk.vertices.size()
+					var points := PackedVector3Array()
+					for piece in _outside(PackedVector2Array([p + slabs, q + slabs, q + far, p + far]), asphalt + taken):
+						SurfaceDrape.append(points, result.sampler, result.terrain_origin, piece, 0.09)
+					for index_ in range(0, points.size(), 3):
+						walk.triangle(points[index_], points[index_ + 1], points[index_ + 2], Vector3.UP, Color.WHITE)
+					# The slabs run along the street and end whole at the kerb and at the plots.
+					for vertex in range(first, walk.vertices.size()):
+						var at := Vector2(walk.vertices[vertex].x, walk.vertices[vertex].z) - a
+						walk.uvs[vertex] = Vector2(at.dot(along), (absf(at.dot(side)) - slabs.length()) / (far.length() - slabs.length())) * walk.scale
 				var dash := PackedVector2Array([p - side * 0.07, p + along * step * 0.5 - side * 0.07, p + along * step * 0.5 + side * 0.07, p + side * 0.07])
 				if not _crosses_other_road(dash, own, pavement):
 					SurfaceDrape.append(dashes, result.sampler, result.terrain_origin, dash, 0.1)
 				distance += step
-	var surfaces := {"ground": assets.surface("ground"), WALK: assets.surface(WALK)}
-	surfaces[District.level().get("walk", WALK)] = assets.surface(District.level().get("walk", WALK))
-	for entry: Array in [[walk, Color.WHITE, District.level().get("walk", WALK)], [dashes if District.level()["motor"] else PackedVector3Array(), PAINT, "ground"]]:
+			var reach := side * (Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE)
+			taken.append(PackedVector2Array([a - reach, a + reach, b + reach, b - reach]))
+	var surfaces := {"ground": assets.surface("ground"), District.level().get("walk", WALK): walk}
+	for entry: Array in [[kerbs, SIDEWALK.lightened(0.25) if District.level()["motor"] else SIDEWALK, "ground"], [dashes if District.level()["motor"] else PackedVector3Array(), PAINT, "ground"]]:
 		var points: PackedVector3Array = entry[0]
 		for index in range(0, points.size(), 3):
 			surfaces[entry[2]].triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, entry[1])
@@ -648,7 +676,7 @@ static func _curtains(surface: Surface, wall: Dictionary, point: Callable) -> vo
 	for rect: Rect2 in wall["openings"]:
 		var x0 := rect.position.x - 0.1
 		var x1 := rect.end.x + 0.1
-		var tone := Color("37506a") if posmod(hash(rect.position), 5) > 1 else Color("a89f8c")
+		var tone := Color("313638") if posmod(hash(rect.position), 5) > 1 else Color("a89f8c")
 		surface.quad(point.call(x0, rect.position.y - 0.1, 0.24), point.call(x1, rect.position.y - 0.1, 0.24), point.call(x1, rect.end.y + 0.1, 0.24), point.call(x0, rect.end.y + 0.1, 0.24), Vector3(wall["out"].x, 0.0, wall["out"].y), tone)
 
 
@@ -761,15 +789,15 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 	body.name = "Collision"
 	node.add_child(body)
 	for wall in Planner.walls(item):
-		_build_inner_wall(item, wall, paint, indoor, body)
+		_build_inner_wall(context, item, wall, paint, body)
 	var indices := Geometry2D.triangulate_polygon(footprint)
 	for index in range(0, indices.size(), 3):
 		var corners: Array[Vector2] = [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]]
 		_flat(indoor_floor, corners, base, Vector3.UP, Color.WHITE)
-		_flat(indoor, corners, _inner_top(item), Vector3.DOWN, PLASTER)
+		_flat(_ceiling(context), corners, _inner_top(item), Vector3.DOWN, Color.WHITE)
 	_add_solid(body, footprint, ground, base)
 	_add_solid(body, footprint, _inner_top(item), base + item.building.height)
-	_build_slabs(item, indoor, indoor_floor, body)
+	_build_slabs(item, indoor, _ceiling(context), indoor_floor, body)
 	_build_interior(context, item, indoor, body)
 	if not item.stairs.is_empty():
 		_build_stairs(item, indoor, body)
@@ -780,12 +808,15 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 	return node
 
 
-static func _build_inner_wall(item: Planner.BuildingPlan, wall: Dictionary, paint: Surface, indoor: Surface, body: StaticBody3D) -> void:
+static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall: Dictionary, paint: Surface, body: StaticBody3D) -> void:
 	var building := item.building
 	var base := item.floor.elevation
 	var a: Vector2 = wall["a"]
+	var b: Vector2 = wall["b"]
 	var along: Vector2 = wall["along"]
 	var length: float = wall["length"]
+	var trim := _woodwork(item)
+	var paint_indoor := context.surface("indoor")
 	var outward := Vector3(wall["out"].x, 0.0, wall["out"].y)
 	var door: Rect2 = wall["door"]
 	var openings: Array[Rect2] = (wall["openings"] as Array[Rect2]).duplicate()
@@ -802,11 +833,18 @@ static func _build_inner_wall(item: Planner.BuildingPlan, wall: Dictionary, pain
 			if rect.position.y >= height - 0.01 and rect.position.y < height + ceiling:
 				inside.append(Rect2(rect.position - Vector2(0.0, height), rect.size))
 		var level_point := func(distance: float, up: float, depth: float) -> Vector3: return point.call(distance, up + height, depth)
-		_wall_face(indoor, level_point, inside, length, ceiling, WALL, -outward, _wall_tone(-outward, along))
+		for stretch: Array in _linings(context, item, level, a - wall["out"] * WALL, b - wall["out"] * WALL, -wall["out"]):
+			var part: Array[Rect2] = []
+			for rect in inside:
+				if rect.position.x < stretch[1] and rect.end.x > stretch[0]:
+					var from := maxf(rect.position.x, stretch[0])
+					part.append(Rect2(from - stretch[0], rect.position.y, minf(rect.end.x, stretch[1]) - from, rect.size.y))
+			var stretch_point := func(distance: float, up: float, depth: float) -> Vector3: return level_point.call(distance + stretch[0], up, depth)
+			_wall_face(stretch[2], stretch_point, part, stretch[1] - stretch[0], ceiling, WALL, -outward, Color.WHITE)
 		var skirting: Array[Rect2] = []
 		if door.has_area() and level.index == 0:
 			skirting.append(door)
-		_wall_face(indoor, level_point, skirting, length, 0.12, WALL + 0.01, -outward, TRIM)
+		_wall_face(paint_indoor, level_point, skirting, length, 0.12, WALL + 0.012, -outward, trim)
 	for rect in openings:
 		if rect.position.y >= _inner_top(item) - base:
 			continue
@@ -815,11 +853,11 @@ static func _build_inner_wall(item: Planner.BuildingPlan, wall: Dictionary, pain
 		var y0 := rect.position.y
 		var y1 := rect.end.y
 		var right := Vector3(along.x, 0.0, along.y)
-		paint.quad(point.call(x0, y0, 0.0), point.call(x0, y1, 0.0), point.call(x0, y1, WALL), point.call(x0, y0, WALL), right, TRIM)
-		paint.quad(point.call(x1, y0, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x1, y0, WALL), -right, TRIM)
-		paint.quad(point.call(x0, y1, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x0, y1, WALL), Vector3.DOWN, TRIM)
+		paint.quad(point.call(x0, y0, 0.0), point.call(x0, y1, 0.0), point.call(x0, y1, WALL), point.call(x0, y0, WALL), right, trim)
+		paint.quad(point.call(x1, y0, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x1, y0, WALL), -right, trim)
+		paint.quad(point.call(x0, y1, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x0, y1, WALL), Vector3.DOWN, trim)
 		if y0 > 0.0:
-			paint.quad(point.call(x0, y0, 0.0), point.call(x1, y0, 0.0), point.call(x1, y0, WALL), point.call(x0, y0, WALL), Vector3.UP, TRIM)
+			paint.quad(point.call(x0, y0, 0.0), point.call(x1, y0, 0.0), point.call(x1, y0, WALL), point.call(x0, y0, WALL), Vector3.UP, trim)
 	var frame := Basis(Vector3.UP, -along.angle())
 	var top := _inner_top(item) - base
 	var spans: Array[Vector2] = [Vector2(0.0, length)]
@@ -829,6 +867,89 @@ static func _build_inner_wall(item: Planner.BuildingPlan, wall: Dictionary, pain
 	for span in spans:
 		if span.y - span.x > 0.02:
 			_add_box(body, Transform3D(frame, point.call((span.x + span.y) * 0.5, top * 0.5, WALL * 0.5)), Vector3(span.y - span.x, top, WALL))
+
+
+## Colour of skirtings, door and window linings.
+static func _woodwork(item: Planner.BuildingPlan) -> Color:
+	var tones: Array = ["c7dcd0", "7f708a", "966c6c"] if Kit.period == Kit.MODERN else ["966c6c", "694f62", "625565"]
+	return Color(tones[posmod(hash(String(item.building.stable_id)), 3)])
+
+
+## Surface of the walls or the floor of a room.
+static func _lining(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, part: String) -> Surface:
+	var look: Style.Look = item.look
+	var homely: bool = item.kind in [Layout.HOUSE, Layout.APARTMENTS] or room.flat > 0
+	var kind := "home" if homely else "public"
+	for name: String in LININGS:
+		if room.theme in LININGS[name]:
+			kind = name
+	if look.district in [&"slum", &"rundown"] and kind != "grand":
+		kind = "poor"
+	var ages: Dictionary = Kit.finishes
+	var names: Array = ages.get(String(look.era), ages.values()[0])[kind][part]
+	return context.surface("indoor:" + names[posmod(hash([String(item.building.stable_id), String(room.room.room_id), part]), names.size())])
+
+
+static func _ceiling(context: Context) -> Surface:
+	return context.surface("indoor:" + CEILINGS[Kit.period] if CEILINGS.has(Kit.period) else "indoor")
+
+
+## A lamp in the middle of a room, or two in a long one.
+static func _hang_lamps(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, ceiling: float) -> void:
+	if room.theme in [&"stairs", &"elevator"] or item.building.has_meta(&"church"):
+		return
+	var asset := Kit.furniture("ceiling_lamp", item.look.inside, hash([String(item.building.stable_id), room.flat]))
+	var boundary := room.room.boundary
+	var long := Vector2.ZERO
+	for index in boundary.size():
+		var side := boundary[(index + 1) % boundary.size()] - boundary[index]
+		if side.length() > long.length():
+			long = side
+	var frame := Transform2D(-long.normalized().orthogonal(), long.normalized(), Vector2.ZERO)
+	var bounds := FoundationBlockRecord._bounds_for_boundary(frame.affine_inverse() * boundary)
+	var size := bounds.size
+	if asset.is_empty() or size.x < 1.6:
+		return
+	var count := clampi(roundi(size.y / 6.0), 1, 4)
+	for index in count:
+		var at := frame * (bounds.position + Vector2(size.x * 0.5, size.y * (index + 0.5) / count))
+		if Geometry2D.is_point_in_polygon(at, boundary):
+			context.place(asset, Transform3D(Basis.IDENTITY, Vector3(at.x, ceiling, at.y) - Kit.anchor(asset, "ceiling")))
+
+
+## Stretches of one side of a wall by the room they face, which lies towards `side`: [from, to, surface].
+static func _linings(context: Context, item: Planner.BuildingPlan, level: Planner.LevelPlan, a: Vector2, b: Vector2, side: Vector2) -> Array:
+	var length := a.distance_to(b)
+	var along := (b - a) / length
+	var stops: Array[float] = [0.0, length]
+	for room in level.rooms:
+		for point in room.room.boundary:
+			var local := point - a
+			if absf(local.dot(side)) < 0.6 and local.dot(along) > 0.05 and local.dot(along) < length - 0.05:
+				stops.append(local.dot(along))
+	stops.sort()
+	var out := []
+	for index in stops.size() - 1:
+		if stops[index + 1] - stops[index] < 0.001:
+			continue
+		var spot := a + along * (stops[index] + stops[index + 1]) * 0.5 + side * 0.2
+		var best: Planner.RoomPlan
+		var near := INF
+		for room in level.rooms:
+			var far := 0.0
+			if not Geometry2D.is_point_in_polygon(spot, room.room.boundary):
+				far = INF
+				for corner in room.room.boundary.size():
+					far = minf(far, spot.distance_to(Geometry2D.get_closest_point_to_segment(spot, room.room.boundary[corner], room.room.boundary[(corner + 1) % room.room.boundary.size()])))
+			if far < near:
+				near = far
+				best = room
+		var surface := _lining(context, item, best, "walls") if best != null else context.surface("indoor")
+		if not out.is_empty() and out[-1][2] == surface:
+			out[-1][1] = stops[index + 1]
+		else:
+			out.append([stops[index], stops[index + 1], surface])
+	return out
 
 
 ## One wall plane with rectangular holes, split into full-height columns between hole edges.
@@ -873,7 +994,7 @@ static func _floor_holes(item: Planner.BuildingPlan) -> Array:
 	return holes
 
 
-static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, indoor_floor: Surface, body: StaticBody3D) -> void:
+static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, ceiling: Surface, indoor_floor: Surface, body: StaticBody3D) -> void:
 	if item.levels.size() < 2:
 		return
 	var holes := _floor_holes(item)
@@ -905,7 +1026,7 @@ static func _build_slabs(item: Planner.BuildingPlan, indoor: Surface, indoor_flo
 		for piece in pieces:
 			_add_solid(body, piece, bottom, top)
 			_flat_polygon(indoor_floor, piece, top, Vector3.UP, Color.WHITE)
-			_flat_polygon(indoor, piece, bottom, Vector3.DOWN, PLASTER)
+			_flat_polygon(ceiling, piece, bottom, Vector3.DOWN, Color.WHITE)
 		for hole: Array in holes:
 			var o: Vector2 = hole[0]
 			var u: Vector2 = hole[1]
@@ -936,17 +1057,18 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 	var ceiling := item.building.floor_height - CEILING_DROP
 	for level in item.levels:
 		for segment in level.partitions:
-			_partition(indoor, body, segment, level.elevation, 0.0, ceiling)
+			_partition(context, item, level, body, segment, 0.0, ceiling)
 		for segment in level.lintels:
-			_partition(indoor, body, segment, level.elevation, Planner.DOOR_HEIGHT, ceiling)
+			_partition(context, item, level, body, segment, Planner.DOOR_HEIGHT, ceiling)
 		for segment in level.hatches:
-			_partition(indoor, body, segment, level.elevation, 0.0, Planner.HATCH_SILL)
-			_partition(indoor, body, segment, level.elevation, Planner.HATCH_TOP, ceiling)
+			_partition(context, item, level, body, segment, 0.0, Planner.HATCH_SILL)
+			_partition(context, item, level, body, segment, Planner.HATCH_TOP, ceiling)
 			var middle := (segment[0] + segment[1]) * 0.5
-			indoor.box(Transform3D(Basis(Vector3.UP, -(segment[1] - segment[0]).angle()), Vector3(middle.x, level.elevation + Planner.HATCH_SILL + 0.03, middle.y)), Vector3(segment[0].distance_to(segment[1]), 0.06, 0.45), TRIM)
+			indoor.box(Transform3D(Basis(Vector3.UP, -(segment[1] - segment[0]).angle()), Vector3(middle.x, level.elevation + Planner.HATCH_SILL + 0.03, middle.y)), Vector3(segment[0].distance_to(segment[1]), 0.06, 0.45), _woodwork(item))
 		for room in level.rooms:
-			if room.theme in TILED and not (room.theme == &"stairs" and level.index > 0):
-				_flat_polygon(indoor, room.room.boundary, level.elevation + 0.01, Vector3.UP, TILE)
+			if room.theme not in [&"stairs", &"elevator"] or level.index == 0:
+				_flat_polygon(_lining(context, item, room, "floors"), room.room.boundary, level.elevation + 0.01, Vector3.UP, Color.WHITE)
+			_hang_lamps(context, item, room, level.elevation + ceiling)
 			for piece in room.furniture:
 				context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 				if piece["transform"].origin.y < level.elevation + 0.3:
@@ -1053,21 +1175,32 @@ static func _build_elevator(assets: Assets, item: Planner.BuildingPlan, parent: 
 	parent.add_child(elevator)
 
 
-## Opposite walls share a tone and adjacent walls differ, which keeps room corners readable.
-static func _wall_tone(normal: Vector3, along: Vector2) -> Color:
-	var facing := absf(normal.x) if absf(along.x) < 0.999 and absf(along.y) < 0.999 else roundf(absf(normal.x))
-	return PLASTER.darkened(0.05 + 0.16 * facing * facing)
-
-
-static func _partition(indoor: Surface, body: StaticBody3D, segment: PackedVector2Array, base: float, bottom: float, top: float) -> void:
+static func _partition(context: Context, item: Planner.BuildingPlan, level: Planner.LevelPlan, body: StaticBody3D, segment: PackedVector2Array, bottom: float, top: float) -> void:
 	var center := (segment[0] + segment[1]) * 0.5
+	var base := level.elevation
 	var frame := Transform3D(Basis(Vector3.UP, -(segment[1] - segment[0]).angle()), Vector3(center.x, base + (bottom + top) * 0.5, center.y))
 	var size := Vector3(segment[0].distance_to(segment[1]), top - bottom, PARTITION)
-	var along := segment[1] - segment[0]
-	var normal := Vector3(-along.y, 0.0, along.x).normalized()
-	indoor.box(frame, size, _wall_tone(normal, along.normalized()))
-	if bottom == 0.0:
-		indoor.box(frame.translated(Vector3.DOWN * (size.y * 0.5 - 0.06)), Vector3(size.x, 0.12, size.z + 0.02), TRIM)
+	var along := (segment[1] - segment[0]).normalized()
+	var paint := context.surface("indoor")
+	var trim := _woodwork(item)
+	var put := func(surface: Surface, a: Vector2, b: Vector2, normal: Vector2) -> void:
+		surface.quad(Vector3(a.x, base + bottom, a.y), Vector3(b.x, base + bottom, b.y), Vector3(b.x, base + top, b.y), Vector3(a.x, base + top, a.y), Vector3(normal.x, 0.0, normal.y), Color.WHITE)
+	for sign: float in [-1.0, 1.0]:
+		var side := along.orthogonal() * sign
+		var a := segment[0] + side * PARTITION * 0.5
+		var b := segment[1] + side * PARTITION * 0.5
+		var parts := _linings(context, item, level, a, b, side)
+		for part: Array in parts:
+			put.call(part[2], a + along * part[0], a + along * part[1], side)
+		# The end of the wall, beside a door, in the paper of the room behind it.
+		var end := segment[0] if sign < 0.0 else segment[1]
+		var last: Array = parts[0] if sign < 0.0 else parts[-1]
+		put.call(last[2], end - along.orthogonal() * PARTITION * 0.5, end + along.orthogonal() * PARTITION * 0.5, along * sign)
+	if bottom > 0.0:
+		_flat_polygon(paint, Gen.box_corners_2d(frame, size), base + bottom, Vector3.DOWN, trim)
+	else:
+		# Larger on every side: a board flush with the end of its wall flickers.
+		paint.box(frame.translated(Vector3.DOWN * (size.y * 0.5 - 0.06)), Vector3(size.x + 0.024, 0.12, size.z + 0.024), trim)
 	_add_box(body, frame, size)
 
 
