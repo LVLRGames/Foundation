@@ -934,7 +934,8 @@ static func _join(level: Level, index: int, parent: int, optional: bool) -> bool
 		var middle := best_start + direction * slot
 		var side := direction.orthogonal() * 0.8
 		# Both sides of the doorway need standing room, also in rooms with a slanted wall.
-		if _stands(cell.shape, middle, side) and _stands(other.shape, middle, side):
+		var half := direction * (minf(width, DOOR) * 0.5 - 0.1)
+		if [-half, Vector2.ZERO, half].all(func(aside: Vector2) -> bool: return _stands(cell.shape, middle + aside, side) and _stands(other.shape, middle + aside, side)):
 			level.doors.append({"a": index, "b": parent, "start": middle - direction * width * 0.5, "end": middle + direction * width * 0.5})
 			return true
 	return false
