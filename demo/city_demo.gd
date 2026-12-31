@@ -224,6 +224,7 @@ func _physics_process(_delta: float) -> void:
 			plan = here
 			result = plan.ground
 			_visit = 0
+		_player.water_level = Region.SEA if not _flying and streamer.region.is_water(Vector2(at.x, at.z)) else -INF
 		# On a slow computer the player may arrive before the city does. They wait instead of falling.
 		_player.process_mode = Node.PROCESS_MODE_INHERIT if _flying or streamer.has_ground(Vector2(at.x, at.z)) else Node.PROCESS_MODE_DISABLED
 	if not _flying and _player.global_position.y < _ground_height(Vector2(_player.global_position.x, _player.global_position.z)) - 5.0:
@@ -361,7 +362,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _drop() -> void:
 	var spot := _fly.global_position
 	var at := Vector2(spot.x, spot.z)
-	var reachable := streamer.region.beyond(at) < Region.FOOT if streamer != null else result.rect.has_point(at)
+	var reachable := (streamer.region.limit().is_empty() or Geometry2D.offset_polygon(streamer.region.limit(), -1.0).any(func(line: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(at, line))) if streamer != null else result.rect.has_point(at)
 	if reachable:
 		spot.y = maxf(spot.y - 0.58, _ground_height(at) + 1.0)
 		for item in plan.buildings:

@@ -12,6 +12,7 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
+const Water = preload("res://addons/foundation/city/city_water.gd")
 const Border = preload("res://addons/foundation/city/city_border.gd")
 
 ## Distances in metres from the player: load within the first, drop beyond the second.
@@ -72,6 +73,10 @@ func setup(p_region: Region, p_assets: Builder.Assets = null) -> void:
 	if assets == null:
 		assets = Builder.Assets.new()
 		assets.warm()
+	if region.sea != Vector2i.ZERO:
+		var horizon := Water.build_horizon(region, assets.water)
+		horizon.name = "Horizon"
+		add_child(horizon)
 
 
 func _process(delta: float) -> void:
@@ -285,6 +290,8 @@ func _make_far(state: TileState) -> void:
 		state.plan = Planner.survey(state.result)
 		node.add_child(Builder.build_far(state.plan, assets))
 	node.add_child(Border.build_far_ground(region, state.tile, assets))
+	if Water.has_water(region, state.tile):
+		node.add_child(Water.build_water(region, state.tile, assets.water))
 	_finish(node, func() -> Node: return null if _leaving or state.dropped else self, func() -> void:
 		state.far = node
 		state.working = &"")

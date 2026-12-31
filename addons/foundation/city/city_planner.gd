@@ -237,6 +237,8 @@ static func _graded(result: Gen.AreaResult, plan: CityPlan) -> Gen.AreaResult:
 	graded.terrain_origin = result.terrain_origin
 	graded.terrain = terrain
 	graded.sampler = FoundationTerrainSampler.new(terrain)
+	if result.has_meta(&"region"):
+		graded.set_meta(&"region", result.get_meta(&"region"))
 	return graded
 
 

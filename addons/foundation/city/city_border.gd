@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const AreaBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Water = preload("res://addons/foundation/city/city_water.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const STEP := 16.0
@@ -19,19 +20,21 @@ const WALL_HEIGHT := 260.0
 
 static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Assets) -> MeshInstance3D:
 	var rect := Region.tile_rect(tile)
-	var count := int(Region.TILE / STEP)
+	# A finer grid where a river or a shore has to show.
+	var step := STEP * 0.5 if Water.has_water(region, tile) else STEP
+	var count := int(Region.TILE / step)
 	var zone := region.zone(tile)
 	var surface := assets.surface("ground")
 	var heights := PackedFloat32Array()
 	for y in range(count + 1):
 		for x in range(count + 1):
-			heights.append(region.height_at(rect.position + Vector2(x, y) * STEP) - 0.15)
+			heights.append(region.bed_at(rect.position + Vector2(x, y) * step) - 0.15)
 	var color: Color = {Region.COMMERCIAL: Color("a7a7a2"), Region.INDUSTRIAL: Color("77756e"), Region.WILD: Color("5f8a3e")}.get(zone, Color("6f9b45"))
 	for y in range(count):
 		for x in range(count):
 			var p: Array[Vector3] = []
 			for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
-				var at := rect.position + Vector2(Vector2i(x, y) + corner) * STEP
+				var at := rect.position + Vector2(Vector2i(x, y) + corner) * step
 				p.append(Vector3(at.x, heights[(y + corner.y) * (count + 1) + x + corner.x], at.y))
 			for triangle: Array in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
 				var normal: Vector3 = (triangle[2] - triangle[0]).cross(triangle[1] - triangle[0]).normalized()
@@ -43,7 +46,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 			for k in 2:
 				var i := index + k
 				var cell: Vector2i = [Vector2i(i, 0), Vector2i(count, i), Vector2i(i, count), Vector2i(0, i)][side]
-				var at := rect.position + Vector2(cell) * STEP
+				var at := rect.position + Vector2(cell) * step
 				ends.append(Vector3(at.x, heights[cell.y * (count + 1) + cell.x], at.y))
 			var out: Vector3 = [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT][side]
 			surface.quad(ends[0], ends[1], ends[1] + Vector3.DOWN * SKIRT, ends[0] + Vector3.DOWN * SKIRT, out, color.darkened(0.2))
@@ -85,6 +88,8 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 
 
 static func _wild_color(region: Region, at: Vector3, normal: Vector3) -> Color:
+	if at.y < Region.QUAY and region.has_sea(Region.tile_at(Vector2(at.x, at.z))):
+		return FoundationTerrainSurface.COLORS[FoundationTerrainSurface.Type.SAND]
 	if at.y > 95.0 and normal.y > 0.55:
 		return Color("e3e7e8")
 	return Color("70757a").lightened(fposmod(at.x * 0.13 + at.z * 0.07, 0.12)) if normal.y < 0.8 else Color("5f8a3e")
@@ -97,7 +102,7 @@ static func _spots(region: Region, tile: Vector2i, count: int) -> PackedVector2A
 	var spots := PackedVector2Array()
 	for index in count:
 		var at := rect.position + Vector2(rng.randf(), rng.randf()) * rect.size
-		if region.beyond(at) > Region.FOOT + 1.5:
+		if region.beyond(at) > Region.FOOT + 1.5 and absf(region.river_side(at)) > Region.RIVER + 4.0 and region._sea_share(at) < 0.5 and region.height_at(at) > Region.SEA + 1.0:
 			spots.append(at)
 	return spots
 
@@ -107,7 +112,7 @@ static func _spots(region: Region, tile: Vector2i, count: int) -> PackedVector2A
 static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Wild"
-	Builder.build_terrain(result, root, assets)
+	Builder.build_terrain(result, root, assets, region)
 	Builder.build_roads(result, root, assets)
 	var tile := Region.tile_at(result.rect.get_center())
 	var context := Builder.Context.new(result, assets)
@@ -125,6 +130,7 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 	var body := StaticBody3D.new()
 	body.name = "Boundary"
 	root.add_child(body)
+	_wall(body, region.limit(), result.rect)
 	for side in 4:
 		var toward: Vector2i = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][side]
 		if not region.is_city(tile + toward):
@@ -132,16 +138,23 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 		var out := -Vector2(toward)
 		var along := out.orthogonal()
 		var edge := result.rect.get_center() + Vector2(toward) * Region.TILE * 0.5
-		_wall(body, edge + out * Region.WALL, along, Region.TILE + Region.WALL * 2.0)
 		var at := -Region.TILE * 0.5 + 1.0
 		while at < Region.TILE * 0.5:
 			var spot := edge + along * at + out * rng.randf_range(1.5, Region.FOOT - 1.0)
-			if region.beyond(spot) >= 1.0 and result.rect.has_point(spot):
+			if region.beyond(spot) >= 1.0 and _on_land(region, spot) and result.rect.has_point(spot):
 				_plant(context, [&"rock", &"shrub_loose", &"grass_tuft_grass", &"grass_tuft_reed", &"log_pile_fallen", &"log_pile_stump"][rng.randi_range(0, 5)], spot, Gen.terrain_height(result, spot), rng, 1.0)
 			at += rng.randf_range(2.5, 6.0)
 		_close(region, result, context, tile + toward, edge, along, out)
+	var afloat := Builder.build_waterside(context, root, region)
+	context.add_surfaces(root, "Paving")
 	Builder._build_instances(context, root, true)
+	Builder._build_props_collision(root, afloat)
 	return root
+
+
+## Not on a quay, on the beach or in the river.
+static func _on_land(region: Region, at: Vector2) -> bool:
+	return region._sea_share(at) < 0.05 and absf(region.river_side(at)) > Region.RIVER + 5.0
 
 
 ## Lines one side of the city with overlapping lengths of cliff or thicket, a railing before them, and a
@@ -152,7 +165,7 @@ static func _close(region: Region, result: Gen.AreaResult, context: Builder.Cont
 	var stand := func(asset: StringName, at: float, depth: float, sink: float, scale: Vector3) -> void:
 		var spot := edge + along * at + out * depth
 		asset = Kit.one_of(asset, hash(result.rect.position))
-		if not asset.is_empty() and region.beyond(spot) >= depth - 0.5 and result.rect.has_point(spot):
+		if not asset.is_empty() and region.beyond(spot) >= depth - 0.5 and _on_land(region, spot) and result.rect.has_point(spot):
 			context.place(asset, Transform3D(facing, Vector3(spot.x, Gen.terrain_height(result, edge + along * at + out * minf(depth, Region.FOOT)) - sink, spot.y)), scale)
 	var tunnel := INF
 	if not forest:
@@ -193,5 +206,13 @@ static func _plant(context: Builder.Context, name: StringName, at: Vector2, grou
 	context.place(asset, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(at.x, ground - 0.15, at.y)), Vector3.ONE * size * rng.randf_range(0.7, 1.4))
 
 
-static func _wall(body: StaticBody3D, center: Vector2, along: Vector2, length: float) -> void:
-	Builder._add_box(body, Transform3D(Basis(Vector3.UP, -along.angle()), Vector3(center.x, 0.0, center.y)), Vector3(length, WALL_HEIGHT, 1.0))
+## Walls along the part of a line that lies in a tile.
+static func _wall(body: StaticBody3D, line: PackedVector2Array, rect: Rect2) -> void:
+	var square := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+	line = line.duplicate()
+	line.append(line[0])
+	for part in Geometry2D.intersect_polyline_with_polygon(line, square):
+		for index in part.size() - 1:
+			var center := (part[index] + part[index + 1]) * 0.5
+			var along := part[index + 1] - part[index]
+			Builder._add_box(body, Transform3D(Basis(Vector3.UP, -along.angle()), Vector3(center.x, 0.0, center.y)), Vector3(along.length() + 1.0, WALL_HEIGHT, 1.0))

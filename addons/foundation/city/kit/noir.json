@@ -3474,7 +3474,7 @@
 "interior_door_glass_door_double_open": {"anchors":{"door_left":[-1.1063,0.0,-0.4637],"door_right":[1.1063,2.3063,-0.4637],"foot":[0.0,0.0,-0.4637]},"color":"908780","max":[1.2938,2.525,0.6262],"min":[-1.2938,0.0,-0.6262],"type":"interior_door"},
 "hatch_shutter_hatch": {"anchors":{"open_left":[-1.3,-0.0937,0.0],"open_right":[1.3,1.0063,0.0]},"color":"a99d8f","max":[1.3,1.0063,0.4375],"min":[-1.3,-0.4375,-0.375],"type":"hatch"},
 "hatch_shutter_hatch_narrow": {"anchors":{"open_left":[-0.8,-0.0937,0.0],"open_right":[0.8,1.0063,0.0]},"color":"a99f92","max":[0.8,1.0063,0.4375],"min":[-0.8,-0.4375,-0.375],"type":"hatch"},
-"clock_tower_brick_clock": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"c09f8a","max":[1.6875,13.5188,1.6875],"min":[-1.6875,0.0,-1.6875],"type":"clock_tower"},
+"clock_tower_brick_clock": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"aba395","max":[1.6875,13.5188,1.6875],"min":[-1.6875,0.0,-1.6875],"type":"clock_tower"},
 "clock_tower_street_clock": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"6f4e5a","max":[0.625,4.725,0.4725],"min":[-0.625,0.0,-0.4725],"type":"clock_tower"},
 "civic_steps_stone_steps": {"anchors":{"foot":[0.0,0.0,0.0]},"color":"c7dcd0","max":[4.0,1.5,1.7188],"min":[-4.0,0.0,-1.7187],"type":"civic_steps"},
 "stands_benches": {"anchors":{"foot":[0.0,0.0,0.0],"join_left":[-4.0,0.0,2.8438],"join_right":[4.0,0.0,2.8438]},"color":"ad9981","max":[4.0,3.1063,2.8438],"min":[-4.0,0.0,-2.8437],"type":"stands"},

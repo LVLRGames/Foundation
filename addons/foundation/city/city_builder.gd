@@ -14,6 +14,7 @@ const SurfaceDrape = preload("res://addons/foundation/runtime/surface_drape.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
+const Water = preload("res://addons/foundation/city/city_water.gd")
 const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
 const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
 
@@ -44,7 +45,6 @@ const CEILINGS := {
 }
 const PAINT := Color(0.93, 0.9, 0.76)
 const STEP := Color(0.62, 0.52, 0.42)
-const WATER := Color(0.2, 0.47, 0.58)
 const STEEL := Color(0.68, 0.71, 0.74)
 const STEPS := 10
 const GUARD := 0.1
@@ -220,6 +220,7 @@ class Assets:
 	var wire := StandardMaterial3D.new()
 	var terrain := ShaderMaterial.new()
 	var road := ShaderMaterial.new()
+	var water := ShaderMaterial.new()
 
 	func _init() -> void:
 		door.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -251,6 +252,7 @@ class Assets:
 		terrain.set_shader_parameter(&"grass", float(Pixel.LAYERS.find("turf")))
 		terrain.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("gravel")))
 		kit.skins = [outdoors, furniture, sprites]
+		water.shader = load("res://addons/foundation/city/pixel/water.gdshader")
 		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
 		pool_mesh.size = Vector2(9.0, 9.0)
 		pool_mesh.material = pool
@@ -363,7 +365,8 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	var context := Context.new(result, assets)
 	for entry in plan.surfaces:
 		_paint_cells(plan.ground, entry[0], entry[1])
-	build_terrain(plan.ground, root, assets)
+	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
+	build_terrain(plan.ground, root, assets, region)
 	build_roads(result, root, assets)
 	_build_street_details(result, plan, root, assets)
 	var buildings := Node3D.new()
@@ -375,15 +378,34 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 		if plot["kind"] == &"garage":
 			_build_garage(context, buildings, plot)
 		if plot.has("water"):
-			_flat_polygon(context.surface("paint"), plot["water"], plot["surface"], Vector3.UP, WATER)
+			root.add_child(Water.build_basin(plot["water"], plot["surface"], assets.water))
+	var afloat := build_waterside(context, root, region)
 	context.add_surfaces(root, "Shells")
 	for piece in plan.street:
 		context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 	_build_instances(context, root, true)
-	_build_props_collision(root, plan.street)
+	_build_props_collision(root, plan.street + afloat)
 	_build_labels(root, plan)
 	_build_wires(root, plan.wires, assets)
 	return root
+
+
+## The river and the sea of a tile with all that belongs to them. Returns the pieces that need collision.
+static func build_waterside(context: Context, root: Node3D, region: Region) -> Array[Dictionary]:
+	var solid: Array[Dictionary] = []
+	if region == null:
+		return solid
+	var tile := Region.tile_at(context.result.rect.get_center())
+	if Water.has_water(region, tile):
+		root.add_child(Water.build_water(region, tile, context.assets.water))
+	var body := StaticBody3D.new()
+	body.name = "Quays"
+	root.add_child(body)
+	for piece in Water.furnish(region, tile, context.surface(District.level().get("walk", WALK)), body):
+		context.place(piece["asset"], piece["transform"], piece["scale"])
+		if piece["solid"]:
+			solid.append(piece)
+	return solid
 
 
 ## The roads of the area, in the surface of the period.
@@ -424,7 +446,8 @@ static func _rounds(result: Gen.AreaResult) -> Array:
 
 ## The ground with exact collision. Never reads a mesh back from the graphics card, which would make
 ## the main thread wait when this runs on a worker.
-static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets) -> void:
+static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets, region: Region = null) -> void:
+	var ground := Water.carved(area, region)
 	var terrain := Node3D.new()
 	terrain.name = "Terrain"
 	root.add_child(terrain)
@@ -435,7 +458,7 @@ static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets) ->
 			continue
 		var instance := MeshInstance3D.new()
 		instance.name = "Chunk_%d_%d" % [chunk.x, chunk.y]
-		instance.mesh = FoundationTerrainMesher.build_mesh(area.terrain, chunk, false)
+		instance.mesh = FoundationTerrainMesher.build_mesh(ground, chunk, false)
 		instance.material_override = assets.terrain
 		instance.position = Vector3(origin.x, 0.0, origin.y)
 		terrain.add_child(instance)
@@ -446,7 +469,7 @@ static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets) ->
 			var heights := PackedFloat32Array()
 			for y in range(cells.position.y, cells.end.y + 1):
 				for x in range(cells.position.x, cells.end.x + 1):
-					heights.append(area.terrain.get_vertex_height(Vector2i(x, y)))
+					heights.append(ground.get_vertex_height(Vector2i(x, y)))
 			var field := HeightMapShape3D.new()
 			field.map_width = cells.size.x + 1
 			field.map_depth = cells.size.y + 1
