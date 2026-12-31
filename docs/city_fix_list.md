@@ -1,0 +1,78 @@
+# City fix list
+
+From two inspections of seed 1337 (outside: 20 districts and all periods; inside: 426 buildings) and the
+owner's own review. Each stage is one pull request. A box is ticked when photographs and a test confirm it.
+
+Rule for everything below: nothing is placed at random. A thing stands where it does for a reason that the
+code can name, and a place without a reason stays empty or becomes a garden, a park, parking or a lane.
+
+## 1. Light and glass
+
+- [x] Tower shadows end halfway up a facade: they now reach 600 m
+- [x] Fake pools of light under lamps close by: the 20 nearest lamps are real lights with shadows
+- [x] Glass is drawn as stripes: it mirrors the sky and shows rooms
+- [x] Contact shadows, lit rooms, colour grading
+- [x] One vine picture stretched over a whole wall
+- [x] Drawing hidden streets, floors and furniture; redrawing lamp shadows in every frame
+
+## 2. Inside and outside agree
+
+- [ ] 154 shop fronts show 2,922 m of glass, with 821 small windows behind them: one list of openings for both sides
+- [ ] 300 roller doors on 49 buildings, none with an opening: only where a garage, workshop, depot or fire station needs one, with a real gap and room for the vehicle
+- [ ] No doors: street doors and room doors that open and close; shop and public doors start open, private, wet, secure and flat doors closed
+- [ ] Theatre seats face a side wall (136 of 216), as in courts, lecture halls and councils: the stage goes opposite the entrance and the rows face it
+- [ ] Rooms without what makes them that room: 425 of 1,290 offices have no desk, 179 of 1,283 main bedrooms no bed, 502 of 1,370 bathrooms no bath
+- [ ] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them
+- [ ] Banks, police, fire, hospital, school and supermarket get floor plans of their own
+- [ ] Halls higher than 3.2 m: warehouse and fire station 5 to 6 m, theatre 7 m, shops 4 m
+- [ ] Older periods get their own floor plans: no lifts or plate glass in medieval and western towns
+- [ ] One set of finishes per building
+
+## 3. Every plot has a purpose
+
+- [ ] Empty plots filled with stalls, carts and benches at random angles: sort them by size and access into park, playground, garden, parking or service yard, each with an entrance, paths, a middle and tidy edges
+- [ ] Up to 100 m of bare ground inside blocks: lanes, parking courts and parks
+- [ ] Terraced houses and shop rows that share walls
+- [ ] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy
+- [ ] Stadium: name, gates, forecourt, parking, visible from far away and on the map; an arena
+- [ ] Farms by the sea move inland; docks stay at the water
+- [ ] Military base: two-storey fence with gates, no public avenue through it; gated community: wall and gate
+- [ ] Landmarks once per city or district, not on every plot (10 lighthouses, 30 floodlights, 10 pools)
+- [ ] Names are not repeated (Copper Kettle 22 times); a tower is not called Flower Shop
+- [ ] River stairs end on a landing at the end of a street
+- [ ] Woods between the last street and the cliffs; no logs on the road
+
+## 4. Streets
+
+- [ ] One width everywhere: lanes, one-way streets, avenues, four lanes with a median, by period
+- [ ] Curves, dead ends, cul-de-sacs, overpasses
+- [ ] Raised sidewalks with real kerbs, lowered at crossings and driveways
+- [ ] Smooth roads: the ground is in steps of 25 cm
+- [ ] Crossings, stop lines and signals at every junction that needs them; signals show one light; stop signs say STOP
+- [ ] Lamps, meters and hydrants in a strip along the kerb; one lamp per corner
+
+## 5. Skyline
+
+- [ ] Towers on top of finished houses: decide "tower" first, then build lobby, shaft and crown as one
+- [ ] 65% of buildings have one or two floors and only towers more than six: heights fall from the centre outwards, with 7 to 12 floors between
+- [ ] More styles of tower, and low buildings continued upwards
+- [ ] Split levels, set-back top floors, roof houses for stairs and lifts, terraces, lean-to roofs, dormers, glass roofs on factories
+- [ ] Porches, stoops, decks, carports, pergolas
+- [ ] Ruined towers in the wasteland; up to seven floors, churches and cathedrals in the Old West
+- [ ] Buildings far away look like those nearby
+
+## 6. Periods
+
+- [ ] Medieval: town wall with gates, one great castle on high ground with its own wall, crooked lanes
+- [ ] Western: one main street; tribal and primitive: huts along paths
+- [ ] Nothing from another age: medieval street lamps and factory chimneys, western power lines, sun banners in the future
+- [ ] Three or four kinds of wall per district; worn buildings only where the district or their age explains it
+
+## 7. Signs
+
+- [ ] Many fonts, a brand for every business with a logo
+- [ ] Large signs above doors, on roofs and in front yards
+
+## 8. Speed
+
+- [ ] 60 frames per second at all times, with room left for a game: single slow frames of 30 to 60 ms while streaming
