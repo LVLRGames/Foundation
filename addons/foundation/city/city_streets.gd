@@ -226,24 +226,36 @@ static func _power_line(result: Gen.AreaResult, city: RefCounted, site: Site, re
 						_string_wires(city, previous, top, out)
 					previous = top
 					break
-	# Carry on into the next tile when the same street does.
 	if region == null or not previous.is_finite():
 		return
-	var forward := along if along.x + along.y > 0.0 else -along
+	# Around a bend to the first pole of the other half.
+	for other in city.lines:
+		if other["name"] == line["name"] and other["a"] == line["b"]:
+			var first := _stretches(other, _junctions(city.lines, city.lines.find(other)))
+			var beside := _power_side(result, other)
+			if not first.is_empty() and beside != Vector2.ZERO:
+				var landing: Vector2 = other["a"] + (other["b"] - other["a"]).normalized() * float(first[0]["from"]) + beside * POLES
+				_string_wires(city, previous, Vector3(landing.x, site.height(landing), landing.y), out)
+			return
+	# Carry on into the next tile when the same street does.
+	var forward := along if along.x + along.y > 0.0 or is_equal_approx(along.x, -along.y) and along.x > 0.0 else -along
+	var edge: Vector2 = (line["b"] if forward == along else a).clamp(result.rect.position, result.rect.end)
+	var inside := result.rect.grow(-0.1)
+	if inside.has_point(edge):
+		return
 	if forward != along:
 		var first := _stretches(line, junctions)
 		if first.is_empty():
 			return
 		var start := a + along * float(first[0]["from"]) + out * POLES
 		previous = Vector3(start.x, site.height(start), start.y)
-	var next := Region.tile_at(result.rect.get_center() + forward * Region.TILE)
+	var next := Region.tile_at(edge + forward * 20.0)
 	if not region.zone(next) in [Region.RESIDENTIAL, Region.INDUSTRIAL]:
 		return
 	for street in region.streets(next):
 		if street["name"] == line["name"] and absf((street["b"] - street["a"]).normalized().dot(along)) > 0.99:
-			var rect := result.rect
-			var edge := Vector2(rect.end.x if absf(forward.x) > 0.5 else a.x, rect.end.y if absf(forward.y) > 0.5 else a.y)
-			var landing := edge + forward * CORNER + out * POLES
+			var clear: float = Region.ROUND + 2.5 if line.get("rounds", []).any(func(spot: Vector2) -> bool: return spot.distance_to(edge) < 1.0) else CORNER
+			var landing := edge + forward * clear + out * POLES
 			_string_wires(city, previous, Vector3(landing.x, roundf(region.height_at(landing) * 4.0) / 4.0, landing.y), out)
 			return
 
@@ -283,7 +295,7 @@ static func _bus_stop(result: Gen.AreaResult, site: Site, line: Dictionary, stre
 		if (sheltered or site.put(&"park_bench", at + out * SIDEWALK, -out, Vector3.ONE, 0.2, SIDEWALK_RISE)):
 			site.put(&"road_sign_bus_stop", at + along * 3.0 + out * SIDEWALK, along, Vector3.ONE, 0.1, SIDEWALK_RISE)
 			site.put(&"litter_bin", at - along * 2.6 + out * SIDEWALK, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
-			if posmod(tile.x + sign, 2) == 0 and Kit.GROUPS.has(BUS):
+			if sign == (1 if posmod(tile.x, 2) == 0 else -1) and Kit.GROUPS.has(BUS):
 				site.put(BUS, at + along * 3.0 + out * (KERB - 0.5), -along * float(sign), Vector3.ONE, 0.1, 0.06, 1)
 			return
 		spot += 4.0
@@ -401,5 +413,7 @@ static func paths(city: RefCounted) -> Array[PackedVector2Array]:
 		polygons.append(Gen.ramp_footprint(item.ramp, 1.5))
 		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		var side: Vector2 = (item.street - bottom).normalized().orthogonal() * PATH_WIDTH * 0.5
-		polygons.append(PackedVector2Array([bottom - side, item.street - side, item.street + side, bottom + side]))
+		# A step beyond, so nothing parks where it meets the road.
+		var end: Vector2 = item.street + (item.street - bottom).normalized()
+		polygons.append(PackedVector2Array([bottom - side, end - side, end + side, bottom + side]))
 	return polygons

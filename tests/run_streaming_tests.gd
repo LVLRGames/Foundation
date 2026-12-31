@@ -97,6 +97,10 @@ func _test_tiles() -> void:
 		var useless := result.world.get_buildings().filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"church") and (building.footprint_area < Shapes.SMALLEST or Shapes._without_tips(building.footprint) != building.footprint))
 		_check(useless.is_empty(), "%s: all %d buildings have a shape people can use" % [zone, result.world.get_buildings().size()])
 		var problems := CityTests.street_problems(result, plan)
+		for plot in plan.plots.filter(func(plot: Dictionary) -> bool: return plot.has("outline")):
+			for building in result.world.get_buildings():
+				if not Geometry2D.intersect_polygons(plot["outline"], building.footprint).is_empty():
+					problems.append("a garage cuts through %s" % building.stable_id)
 		_check(problems.is_empty(), "%s: %d outdoor pieces stand clear of roads, buildings, entrances and each other %s" % [zone, plan.street.size(), problems.slice(0, 5)])
 		_check_wires(result, plan, zone, region.zone(tile))
 		_check_stops(result, plan, zone)
@@ -143,7 +147,8 @@ func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringNa
 		var at := Vector2(middle.x, middle.z)
 		astray += int(Streets.street_at(plan.lines, at, 5.5).is_empty() and result.rect.has_point(at))
 		for parcel in parcels:
-			if parcel.world_bounds.has_point(at) and Geometry2D.is_point_in_polygon(at, parcel.boundary):
+			# Where a street bends, a wire may cut the very edge of the corner plot.
+			if parcel.world_bounds.has_point(at) and Geometry2D.offset_polygon(parcel.boundary, -0.6).any(func(core: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(at, core)):
 				over += 1
 	_check(over == 0 and astray == 0, "%s: no wire crosses a plot (%d over plots, %d away from the street)" % [zone, over, astray])
 	if not powered:

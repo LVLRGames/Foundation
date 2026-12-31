@@ -102,7 +102,7 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 	if density > 0.5 and wanted > 40.0 and zone != Region.RESIDENTIAL:
 		for building: FoundationBuildingRecord in buildings:
 			var front: Dictionary = building.get_meta(&"plot")
-			if front.is_empty() or front["width"] < DECK.x + RAMP + 1.5 or front["depth"] < DECK.y + 4.5:
+			if front.is_empty() or front["width"] < DECK.x + RAMP + 1.5 or front["depth"] < DECK.y + 4.5 or not Geometry2D.clip_polygons(_garage_outline(front), parcels[building.parent_id].boundary).is_empty():
 				continue
 			var levels := clampi(ceili(wanted / 14.0), 2, 4)
 			take.call(building, GARAGE, {"levels": levels})
@@ -266,8 +266,14 @@ static func _scene(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> 
 		var basin := Geometry2D.intersect_polygons(_quad(front, 2.5, wide - 2.5, deep * (1.0 - float(scene["water"])), deep - 2.5), Geometry2D.offset_polygon(inner[0], -1.5)[0])
 		if not basin.is_empty():
 			_basin(site, plot, basin[0])
-			for item: Array in scene["afloat"]:
-				_some(site, basin[0], StringName(item[0]), ceili(item[1] * size), item[2], facings, item[1] * 12, rng, AFLOAT)
+			# Clear of the banks, which keep the height of the ground around them.
+			var before: int = site.city.street.size()
+			var deep_part := Geometry2D.offset_polygon(basin[0], -1.3)
+			for item: Array in scene["afloat"] if not deep_part.is_empty() else []:
+				_some(site, deep_part[0], StringName(item[0]), ceili(item[1] * size), item[2], facings, item[1] * 12, rng, AFLOAT)
+			# All at the same height above the water, whatever the bottom is like.
+			for piece: Dictionary in site.city.street.slice(before):
+				piece["transform"].origin.y = plot["surface"] - 0.17
 			site.block(basin[0])
 	var first: int = site.city.street.size()
 	for item: Array in scene["items"]:
@@ -491,12 +497,17 @@ static func _bays(site: Site, asset: StringName, at: Vector2, facing: Vector2) -
 	site.city.street.append({"asset": asset, "transform": frame, "scale": scale, "size": Kit.SIZES[asset] * scale, "id": StringName("out_%d_%s" % [site.city.street.size(), asset])})
 
 
+static func _garage_outline(front: Dictionary) -> PackedVector2Array:
+	var x0: float = (front["width"] - DECK.x - RAMP) * 0.5
+	return _quad(front, x0, x0 + DECK.x + RAMP, 3.0, 3.0 + DECK.y)
+
+
 static func _garage(site: Site, plot: Dictionary, rng: RandomNumberGenerator) -> void:
 	var front: Dictionary = plot["front"]
 	var size := Vector2(DECK.x + RAMP, DECK.y)
 	var x0: float = (front["width"] - size.x) * 0.5
 	var y0 := 3.0
-	var outline := _quad(front, x0, x0 + size.x, y0, y0 + size.y)
+	var outline := _garage_outline(front)
 	var entry := _at(front, x0 + DECK.x * 0.5, y0)
 	var base := site.height(entry) + 0.12
 	# Lower the ground under the decks and find out how far down the walls must reach.

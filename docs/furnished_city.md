@@ -82,6 +82,9 @@ Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the
 - **Power lines** run above ground in residential and industrial districts only, along one side of each street, with a pole at every corner and at most 32 m between poles. Wires never cross a plot, and carry on into the next tile.
 - **Lamps** stand at corners and about every 28 m: on the side without poles, or on both sides downtown.
 - **Bus stops** are only on avenues, at most one per direction and tile, and outside the centre only on every second tile.
+- **Boulevards** cut diagonally through the grid from corner to corner of a tile and carry on in the next: one line of tiles in four, each way. `region.streets(tile)` lists them with the avenues.
+- **Roundabouts** stand where boulevards meet other streets (`region.roundabouts(tile)`), on level ground, with a fountain, statue or garden in the middle. Plots around them are cut back, and there are no signals or crosswalks.
+- **Bent streets**: local streets swing out by 22 m in the middle of some tiles, and some neighbourhoods have a grid turned by 12 to 22 degrees.
 - **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.

@@ -469,7 +469,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 				others.append_array(grid.get(cell + Vector2i(x, y), [] as Array[PackedVector2Array]))
 		for polygon in others:
 			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
-				bad.append(String(piece["id"]))
+				bad.append("%s at %s" % [piece["id"], frame.origin.round()])
 				break
 		grid.get_or_add(cell, [] as Array[PackedVector2Array]).append(shape)
 		if absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
@@ -860,6 +860,9 @@ func _walk(player: CharacterBody3D, route: PackedVector3Array) -> String:
 			ticks += 1
 			if ticks > limit:
 				problem = "stuck at %s on the way to %s (waypoint %d of %d)" % [player.global_position, target, index, route.size()]
+				for hit in player.get_slide_collision_count():
+					var contact := player.get_slide_collision(hit)
+					problem += ", against %s at %s" % [contact.get_collider_shape(), contact.get_position()]
 				break
 		# The ramp's ends are on the slope; from the front door on, height has to match the floor.
 		if problem.is_empty() and index > 2 and absf(player.global_position.y - 0.9 - target.y) > 0.35:
