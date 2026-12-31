@@ -215,6 +215,7 @@ class Assets:
 	## The light under a street lamp.
 	var pool := ShaderMaterial.new()
 	var pool_mesh := PlaneMesh.new()
+	var flame_mesh := QuadMesh.new()
 	var door := StandardMaterial3D.new()
 	var wire := StandardMaterial3D.new()
 	var terrain := ShaderMaterial.new()
@@ -253,6 +254,11 @@ class Assets:
 		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
 		pool_mesh.size = Vector2(9.0, 9.0)
 		pool_mesh.material = pool
+		var flame := ShaderMaterial.new()
+		flame.shader = load("res://addons/foundation/city/pixel/flame.gdshader")
+		flame.set_shader_parameter(&"picture", load("res://addons/foundation/city/pixel/flames.png"))
+		flame_mesh.center_offset.y = 0.5
+		flame_mesh.material = flame
 		road.set_shader_parameter(&"one_pattern", true)
 		road.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("asphalt")))
 		for name: String in Kit.TONES:
@@ -270,6 +276,7 @@ class Assets:
 
 	func warm() -> void:
 		kit.warm()
+		flame_mesh.get_mesh_arrays()
 		pool_mesh.get_mesh_arrays()   # built here, not by a worker thread
 
 	## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
@@ -1306,6 +1313,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 	root.add_child(kit)
 	var panes: Dictionary = {}
 	var pools: Array[Transform3D] = []
+	var flames: Array[Transform3D] = []
 	for key: Array in context.instances:
 		var asset: StringName = key[1]
 		var transforms: Array = context.instances[key]
@@ -1315,6 +1323,16 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			var box: Array = [Kit.PIECES[asset]["min"], Kit.PIECES[asset]["max"]]
 			for transform: Transform3D in transforms:
 				pools.append(transform * Transform3D(Basis.IDENTITY, Vector3((box[0][0] + box[1][0]) * 0.5, 0.16, (box[0][2] + box[1][2]) * 0.5)))
+		var fires := 0
+		while Kit.PIECES.has(asset) and Kit.PIECES[asset]["anchors"].has("flame_%d" % fires):
+			var tall := Kit.anchor(asset, "flame_size")
+			for transform: Transform3D in transforms:
+				var size := transform.basis.get_scale()
+				var foot := transform * Kit.anchor(asset, "flame_%d" % fires)
+				flames.append(Transform3D(Basis.from_scale(Vector3(tall.x * size.x, tall.y * size.y, 1.0)), foot))
+				if outdoors and fires == 0 and tall.x > 0.35:
+					pools.append(Transform3D(Basis.from_scale(Vector3(0.6, 1.0, 0.6)), Vector3(foot.x, transform.origin.y + 0.16, foot.z)))
+			fires += 1
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.mesh = context.assets.kit.mesh(asset)
@@ -1335,18 +1353,20 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] in NO_SHADOW:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kit.add_child(instance)
-	if not pools.is_empty():
+	for glow: Array in [["LampLight", pools, context.assets.pool_mesh, 160.0], ["Flames", flames, context.assets.flame_mesh, 140.0 if outdoors else INDOOR_RANGE]]:
+		if glow[1].is_empty():
+			continue
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = context.assets.pool_mesh
-		multimesh.instance_count = pools.size()
-		for index in pools.size():
-			multimesh.set_instance_transform(index, pools[index])
+		multimesh.mesh = glow[2]
+		multimesh.instance_count = glow[1].size()
+		for index in glow[1].size():
+			multimesh.set_instance_transform(index, glow[1][index])
 		var instance := MultiMeshInstance3D.new()
-		instance.name = "LampLight"
+		instance.name = glow[0]
 		instance.multimesh = multimesh
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.visibility_range_end = 160.0
+		instance.visibility_range_end = glow[3]
 		kit.add_child(instance)
 	for cell: Vector2i in panes:
 		var mesh := ArrayMesh.new()
