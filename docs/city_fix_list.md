@@ -56,12 +56,12 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 5. Skyline
 
-- [ ] Towers on top of finished houses: decide "tower" first, then build lobby, shaft and crown as one
-- [ ] 65% of buildings have one or two floors and only towers more than six: heights fall from the centre outwards, with 7 to 12 floors between
-- [ ] More styles of tower, and low buildings continued upwards
-- [ ] Split levels, set-back top floors, roof houses for stairs and lifts, terraces, lean-to roofs, dormers, glass roofs on factories
+- [x] Towers on top of finished houses: decide "tower" first, then build lobby, shaft and crown as one
+- [x] 65% of buildings have one or two floors and only towers more than six: heights fall from the centre outwards, with 7 to 12 floors between
+- [x] More styles of tower, and low buildings continued upwards
+- [x] Split levels, set-back top floors, roof houses for stairs and lifts, terraces, lean-to roofs, dormers, glass roofs on factories
 - [ ] Porches, stoops, decks, carports, pergolas
-- [ ] Ruined towers in the wasteland; up to seven floors, churches and cathedrals in the Old West
+- [x] Ruined towers in the wasteland; up to seven floors, churches and cathedrals in the Old West
 - [ ] Buildings far away look like those nearby
 
 ## 6. Periods

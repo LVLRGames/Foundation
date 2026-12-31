@@ -201,7 +201,8 @@ static func _buildings(zone: StringName, density: float, facts: Dictionary) -> F
 		profile.minimum_floor_count = facts["floors"][0]
 		profile.maximum_floor_count = facts["floors"][1]
 	profile.maximum_floor_count = mini(profile.maximum_floor_count, District.level()["floors"])
-	profile.minimum_floor_count = mini(profile.minimum_floor_count, profile.maximum_floor_count)
+	# Where three floors are high, not every house has them.
+	profile.minimum_floor_count = mini(profile.minimum_floor_count, maxi(1, profile.maximum_floor_count - int(District.level()["floors"] < 4)))
 	return profile
 
 

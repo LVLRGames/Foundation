@@ -73,7 +73,10 @@ const DETAIL_RANGE := {"crop_field": 240.0,
 	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
 	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
 	"parking_gear": 90.0, "utility_pole": 330.0, "shop_sign": 110.0, "storefront": 230.0, "entrance": 170.0, "door": 170.0,
-	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0, "tower_pier": 150.0, "tower_corner_outer": 150.0, "tower_corner_wide": 150.0, "tower_band": 150.0,
+	"window": 100.0, "tower_wall": 150.0, "tower_base": 150.0, "tower_entrance": 150.0, "tower_ledge": 200.0, "tower_pier": 150.0, "tower_corner_outer": 150.0, "tower_corner_wide": 150.0,
+	"tower_corner_inner": 150.0, "tower_band": 150.0, "tower_band_corner_outer": 150.0, "tower_band_corner_wide": 150.0, "tower_band_corner_inner": 150.0,
+	"tower_ledge_corner_outer": 200.0, "tower_ledge_corner_wide": 200.0, "tower_ledge_corner_inner": 200.0,
+	"mansard": 170.0, "roof_deck": 130.0, "roof_dormer": 200.0, "roof_lantern": 170.0, "porch": 200.0, "stoop": 130.0, "rooftop_unit": 170.0,
 }
 ## Farther away than this a window is also there as one flat picture. Less than the range of the real one,
 ## because the two are measured from the middles of different groups.
@@ -81,7 +84,8 @@ const FAR_WINDOW := 60.0
 ## Trim too shallow for its shadow to be missed.
 const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle",
 	# The plain walls behind these throw the shadow.
-	"storefront", "tower_wall", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "sign", "corner", "entrance"]
+	"storefront", "tower_wall", "tower_base", "tower_entrance", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "tower_corner_inner",
+	"tower_band_corner_outer", "tower_band_corner_wide", "tower_band_corner_inner", "tower_ledge_corner_outer", "tower_ledge_corner_wide", "tower_ledge_corner_inner", "mansard", "sign", "corner", "entrance"]
 ## Nor are things lower than this.
 const LOW := 0.7
 
@@ -721,6 +725,9 @@ static func _crosses_other_road(dash: PackedVector2Array, own: PackedVector2Arra
 
 # --- Buildings
 
+## Glass with a store or a staircase behind it.
+const BLANK_GLASS := Color("4d5a7d")
+
 ## The outside of one building goes into the shared meshes; its node holds collision and, while
 ## nobody is near, a shut front door.
 static func _build_shell(context: Context, parent: Node3D, item: Planner.BuildingPlan) -> void:
@@ -746,16 +753,20 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		node.add_child(solid)
 		_add_solid(solid, footprint, ground, top)
 
-	for wall in Planner.walls(item):
+	for wall in Planner.walls(item) + look.upper:
 		var a: Vector2 = wall["a"]
 		var along: Vector2 = wall["along"]
 		var out: Vector2 = wall["out"]
 		var length: float = wall["length"]
+		# The closed floors of a house have walls of their own.
+		var closed := wall.has("stage")
+		var foot: float = wall["base"] if closed else base
+		var head: float = foot + wall["high"] if closed else top
 		var normal := Vector3(out.x, 0.0, out.y)
 		var facing := Basis(Vector3.UP, atan2(out.x, out.y))
 		var point := func(distance: float, height: float, depth: float) -> Vector3:
 			var xz := a + along * distance - out * depth
-			return Vector3(xz.x, base + height, xz.y)
+			return Vector3(xz.x, foot + height, xz.y)
 		var door: Rect2 = wall["door"]
 		for rect: Rect2 in wall["openings"]:
 			var spot: Vector3 = point.call(rect.get_center().x, rect.position.y, 0.0)
@@ -764,7 +775,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 				# Stained glass for the people inside as well.
 				context.place(StringName(look.windows[0]), Transform3D(facing.rotated(Vector3.UP, PI), point.call(rect.get_center().x, rect.position.y, Planner.WALL)))
 		var openings := Planner.holes(wall)
-		if not item.enterable:
+		if closed or not item.enterable:
 			for gate: Rect2 in wall["gates"]:
 				# Shut for good, with the wall whole behind it.
 				openings.erase(gate)
@@ -772,15 +783,24 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 			_glaze(context.glass, wall, point, 0.1)
 			if door.has_area():
 				context.place(StringName(look.pieces["door"]), Transform3D(facing, point.call(door.get_center().x, 0.0, 0.0)), Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0))
+		if not look.family.is_empty():
+			# The pieces of a tower are its wall. This is what closes it behind them.
+			_wall_face(context.surface("far"), point, openings, length, head - foot, WALL - 0.01, normal, Style.tower_color(look))
+			for rect: Rect2 in wall["blank"]:
+				paint.quad(point.call(rect.position.x, rect.position.y, wall["glass"]), point.call(rect.end.x, rect.position.y, wall["glass"]), point.call(rect.end.x, rect.end.y, wall["glass"]), point.call(rect.position.x, rect.end.y, wall["glass"]), normal, BLANK_GLASS)
+			context.surface(look.cladding).quad(point.call(0.0, ground - base, 0.0), point.call(length, ground - base, 0.0), point.call(length, 0.0, 0.0), point.call(0.0, 0.0, 0.0), normal, look.wall_color.darkened(0.12))
+			continue
 		var before := walls.vertices.size()
-		_wall_face(walls, point, openings, length, top - base, 0.0, normal, look.wall_color)
+		_wall_face(walls, point, openings, length, head - foot, 0.0, normal, look.wall_color)
 		# Dark lines down the corners of the house and under its roof.
 		walls.rims.resize(before * 4)
 		for index in range(before, walls.vertices.size()):
 			var corner := walls.vertices[index]
 			var distance := (Vector2(corner.x, corner.z) - a).dot(along)
-			for far: float in [top - corner.y, 1000.0, distance, length - distance]:
+			for far: float in [head - corner.y, 1000.0, distance, length - distance]:
 				walls.rims.append(far * Pixel.PER_METRE)
+		if closed:
+			continue
 		# Foundation wall below the ground floor.
 		context.surface(look.cladding).quad(point.call(0.0, ground - base, 0.0), point.call(length, ground - base, 0.0), point.call(length, 0.0, 0.0), point.call(0.0, 0.0, 0.0), normal, look.wall_color.darkened(0.12))
 	var covering := context.surface(look.covering)
@@ -803,8 +823,12 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		node.add_child(tower)
 		for stage: Dictionary in look.stages:
 			_add_solid(tower, stage["outline"], base + stage["from"], base + stage["to"])
-			# Seen from afar once the real walls of the tower are out of range.
-			_stage_walls(context.surface("far"), stage, base, 0.12, Color(Kit.PIECES[look.tower_wall]["color"]))
+			if stage.has("mansard"):
+				_mansard(covering, covering, stage, base, 0.12, Color.WHITE)
+				continue
+			if not look.family.is_empty():
+				# Behind the glass of the tower, and all there is of it from afar.
+				_stage_walls(context.surface("far"), stage, base, WALL + 0.02, Style.tower_color(look))
 			_flat_polygon(covering, stage["outline"], base + stage["to"], Vector3.UP, Color.WHITE)
 	for gate in item.gates:
 		var way := StaticBody3D.new()
@@ -857,6 +881,26 @@ static func _add_occluder(parent: Node3D, hiding: PackedVector3Array) -> void:
 	parent.add_child(instance)
 
 
+## The slopes and the flat top of a mansard roof.
+static func _mansard(surface: Surface, covering: Surface, stage: Dictionary, base: float, depth: float, color: Color) -> void:
+	var outline: PackedVector2Array = stage["outline"]
+	var low := Geometry2D.offset_polygon(outline, -depth, Geometry2D.JOIN_MITER)[0] if depth > 0.0 else outline
+	var top := Geometry2D.offset_polygon(outline, -MANSARD - depth, Geometry2D.JOIN_MITER)[0]
+	for index in low.size():
+		var a := low[index]
+		var b := low[(index + 1) % low.size()]
+		var out := -Planner._inward(low, a, b)
+		# The offsets may start at different corners.
+		var near := func(point: Vector2) -> Vector2: return Array(top).reduce(func(best: Vector2, each: Vector2) -> Vector2: return each if each.distance_squared_to(point) < best.distance_squared_to(point) else best)
+		var c: Vector2 = near.call(b)
+		var d: Vector2 = near.call(a)
+		surface.quad(Vector3(a.x, base + stage["from"], a.y), Vector3(b.x, base + stage["from"], b.y), Vector3(c.x, base + stage["to"], c.y), Vector3(d.x, base + stage["to"], d.y), Vector3(out.x, 0.3, out.y).normalized(), color)
+	_flat_polygon(covering, top, base + stage["to"], Vector3.UP, color)
+
+
+## How far a mansard roof leans back over its storey.
+const MANSARD := 0.95
+
 ## Plain walls of one part of a tower, `depth` behind its outline.
 static func _stage_walls(surface: Surface, stage: Dictionary, base: float, depth: float, color: Color) -> void:
 	var outline: PackedVector2Array = stage["outline"]
@@ -898,7 +942,7 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 		var point := func(distance: float, height: float, depth: float) -> Vector3:
 			var xz: Vector2 = wall["a"] + wall["along"] * distance - out * depth
 			return Vector3(xz.x, base + height, xz.y)
-		_glaze(surface, wall, point, 0.1)
+		_glaze(surface, wall, point, wall["glass"])
 	for door in item.doors:
 		if door["kind"] != &"room":
 			var leaf := MeshInstance3D.new()
@@ -912,6 +956,7 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 	var instance := MeshInstance3D.new()
 	instance.name = "Glass"
 	instance.mesh = mesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shut.add_child(instance)
 	var hiding := PackedVector3Array()
 	_add_prism(hiding, item.building.footprint, base - 1.0, base + item.building.height)
@@ -944,14 +989,14 @@ static func _pitched_roof(context: Context, item: Planner.BuildingPlan, shape: D
 	var slope := func(surface: Surface, points: Array[Vector3], color: Color) -> void:
 		var normal := (points[1] - points[0]).cross(points[2] - points[0]).normalized()
 		var middle := (points[0] + points[1] + points[2]) / 3.0
-		var center := (r0 + r1) * 0.5
+		var center := (r0 + r1) * 0.5 if look.roof != &"shed" else (corners[0] + corners[2]) * 0.5
 		if normal.dot(Vector3(middle.x - center.x, 0.0, middle.z - center.z)) < 0.0:
 			normal = -normal
 		if points.size() == 4:
 			surface.quad(points[0], points[1], points[2], points[3], normal, color)
 		else:
 			surface.triangle(points[0], points[1], points[2], normal, color)
-	slope.call(roof, [corners[0], corners[1], r1, r0] as Array[Vector3], Color.WHITE)
+	slope.call(roof if look.roof != &"shed" else ends, [corners[0], corners[1], r1, r0] as Array[Vector3], Color.WHITE if look.roof != &"shed" else end_color)
 	slope.call(roof, [corners[2], corners[3], r0, r1] as Array[Vector3], Color.WHITE)
 	slope.call(ends, [corners[3], corners[0], r0] as Array[Vector3], end_color)
 	slope.call(ends, [corners[1], corners[2], r1] as Array[Vector3], end_color)
@@ -1002,7 +1047,7 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 		var point := func(distance: float, height: float, depth: float) -> Vector3:
 			var xz: Vector2 = wall["a"] + wall["along"] * distance - wall["out"] * depth
 			return Vector3(xz.x, base + height, xz.y)
-		_glaze(panes, wall, point, 0.1)
+		_glaze(panes, wall, point, wall["glass"])
 		_wall_face(hiding, point, Planner.holes(wall), wall["length"], item.building.height, WALL * 0.5, Vector3.UP, Color.WHITE)
 	var indices := Geometry2D.triangulate_polygon(footprint)
 	for index in range(0, indices.size(), 3):
@@ -1069,6 +1114,8 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 			_wall_face(stretch[2], stretch_point, part, stretch[1] - stretch[0], ceiling, WALL, -outward, Color.WHITE)
 		var skirting := inside.filter(func(rect: Rect2) -> bool: return rect.position.y < 0.12)
 		_wall_face(paint_indoor, level_point, skirting, length, 0.12, WALL + 0.012, -outward, trim)
+	# The reveals of a tower start behind its pieces.
+	var skin: float = 0.0 if item.look.family.is_empty() else wall["glass"]
 	for rect in openings:
 		if rect.position.y >= _inner_top(item) - base:
 			continue
@@ -1077,11 +1124,11 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 		var y0 := rect.position.y
 		var y1 := rect.end.y
 		var right := Vector3(along.x, 0.0, along.y)
-		paint.quad(point.call(x0, y0, 0.0), point.call(x0, y1, 0.0), point.call(x0, y1, WALL), point.call(x0, y0, WALL), right, trim)
-		paint.quad(point.call(x1, y0, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x1, y0, WALL), -right, trim)
-		paint.quad(point.call(x0, y1, 0.0), point.call(x1, y1, 0.0), point.call(x1, y1, WALL), point.call(x0, y1, WALL), Vector3.DOWN, trim)
+		paint.quad(point.call(x0, y0, skin), point.call(x0, y1, skin), point.call(x0, y1, WALL), point.call(x0, y0, WALL), right, trim)
+		paint.quad(point.call(x1, y0, skin), point.call(x1, y1, skin), point.call(x1, y1, WALL), point.call(x1, y0, WALL), -right, trim)
+		paint.quad(point.call(x0, y1, skin), point.call(x1, y1, skin), point.call(x1, y1, WALL), point.call(x0, y1, WALL), Vector3.DOWN, trim)
 		if y0 > 0.0:
-			paint.quad(point.call(x0, y0, 0.0), point.call(x1, y0, 0.0), point.call(x1, y0, WALL), point.call(x0, y0, WALL), Vector3.UP, trim)
+			paint.quad(point.call(x0, y0, skin), point.call(x1, y0, skin), point.call(x1, y0, WALL), point.call(x0, y0, WALL), Vector3.UP, trim)
 	var frame := Basis(Vector3.UP, -along.angle())
 	var top := _inner_top(item) - base
 	var ways: Array[Rect2] = wall["gates"].duplicate()
@@ -1550,7 +1597,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			fires += 1
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = context.assets.kit.open_front(asset) if Kit.type_of(asset) in ["storefront", "mall_front"] else context.assets.kit.mesh(asset)
+		multimesh.mesh = context.assets.kit.mesh(Kit.unglazed(asset) if Kit.type_of(asset) in ["storefront", "mall_front"] else asset)
 		multimesh.instance_count = transforms.size()
 		for index in range(transforms.size()):
 			multimesh.set_instance_transform(index, transforms[index])
@@ -1792,7 +1839,7 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 			var b := footprint[(index + 1) % footprint.size()]
 			if a.distance_to(b) > 0.01:
 				var out := -Planner._inward(footprint, a, b)
-				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), look.tone.lightened(0.1))
+				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), look.tone.lightened(0.1) if look.family.is_empty() else Style.tower_color(look))
 		var paint: Surface = surfaces["paint"]
 		var covering := Color(Kit.TONES[look.covering])
 		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
@@ -1803,7 +1850,10 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 				_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
 				_flat_polygon(paint, outline, base + steeple["to"], Vector3.UP, covering)
 		for stage: Dictionary in look.stages:
-			_stage_walls(surfaces["far"], stage, base, 0.0, Color(Kit.PIECES[look.tower_wall]["color"]))
+			if stage.has("mansard"):
+				_mansard(paint, paint, stage, base, 0.0, covering)
+				continue
+			_stage_walls(surfaces["far"], stage, base, 0.0, look.tone.lightened(0.1) if look.family.is_empty() else Style.tower_color(look))
 			_flat_polygon(paint, stage["outline"], base + stage["to"], Vector3.UP, covering)
 		if look.roof != &"flat":
 			for shape: Dictionary in Style.roof_shapes(look, item.building):
@@ -1813,7 +1863,9 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 				var c := Array(p).map(func(point: Vector2) -> Vector3: return Vector3(point.x, top, point.y))
 				for face: Array in [[c[0], c[1], r1], [c[0], r1, r0], [c[2], c[3], r0], [c[2], r0, r1], [c[3], c[0], r0], [c[1], c[2], r1]]:
 					var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0]).normalized()
-					paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, covering)
+					if normal.y < -0.01 or (absf(normal.y) <= 0.01 and normal.dot(face[0] - (c[0] + c[2]) * 0.5) < 0.0):
+						normal = -normal
+					paint.triangle(face[0], face[1], face[2], normal, covering)
 	for patch in plan.paint:
 		if patch.has("far"):
 			# Fields keep their colour in the distance.

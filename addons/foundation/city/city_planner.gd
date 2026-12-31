@@ -29,6 +29,8 @@ const GATE := Vector2(2.94, 3.0)
 const GATE_DEPTH := 5.0
 ## Glass narrower or lower than this is wall.
 const PANE := 0.4
+## The bays of a tower are the wall itself, with their glass well inside it.
+const TOWER_GLASS := 0.165
 ## Makes of doors by what a building is, the most fitting first, and those for rooms that nobody looks into.
 const MAKES := {
 	Layout.HOUSE: ["interior_door_panel_door"], Layout.APARTMENTS: ["interior_door_flush_door"], Layout.FLATS_OVER_SHOP: ["interior_door_panel_door"],
@@ -424,6 +426,7 @@ static func wall_index(footprint: PackedVector2Array, start: Vector2, end: Vecto
 ## The outer walls: {"index", "a", "b", "along", "out", "length", "openings", "panes", "gates", "door"} per footprint
 ## edge, for whoever draws, furnishes or walks through them, from either side. Openings are windows, panes the
 ## glass of shop fronts and gates garage doors, all as Rect2(distance from a, height above the floor, width, height).
+## "glass" is how far behind the face of the wall its panes sit, "blank" the glass of a tower that has a wall behind it.
 static func walls(item: BuildingPlan) -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	var footprint := item.building.footprint
@@ -444,7 +447,7 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 		if item.enterable and wall_index(PackedVector2Array([a, b]), item.door_start, item.door_end) >= 0:
 			var d0 := (item.door_start - a).dot(along)
 			var d1 := (item.door_end - a).dot(along)
-			door = Rect2(minf(d0, d1), 0.0, absf(d1 - d0), DOOR_HEIGHT)
+			door = Rect2(minf(d0, d1), 0.0, absf(d1 - d0), DOOR_HEIGHT if item.look.family.is_empty() else Kit.SIZES[StringName(item.look.pieces["door"])].y)
 		elif not item.enterable and facade != null and facade.get_module(facade.entrance_module_id) != null:
 			var entrance := facade.get_module(facade.entrance_module_id)
 			var center := (entrance.horizontal_start + entrance.horizontal_end) * 0.5
@@ -469,15 +472,19 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 				if not (door.has_area() and rect.intersects(door.grow(0.7))) and not Geometry2D.is_point_in_polygon(a + along * middle, hidden):
 					openings.append(rect)
 		var panes: Array[Rect2] = []
+		var blank: Array[Rect2] = []
 		for front in item.fronts:
 			if front["wall"] == index:
-				panes.append_array(_front_glass(item, front, door))
+				var clear := _front_glass(item, front, door)
+				panes.append_array(clear)
+				if front.has("level"):
+					blank.append_array(_blank_glass(front, clear, door))
 		var gates: Array[Rect2] = []
 		for gate in item.gates:
 			if gate["wall"] == index:
 				gates.append(Rect2(gate["x"] - GATE.x * 0.5, 0.0, GATE.x, GATE.y * gate_scale(item, gate["asset"])))
 		openings = openings.filter(func(rect: Rect2) -> bool: return not _behind_front(item, index, rect))
-		list.append({"index": index, "a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "panes": panes, "gates": gates, "door": door})
+		list.append({"index": index, "a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "panes": panes, "blank": blank, "gates": gates, "door": door, "glass": 0.1 if item.look.family.is_empty() else TOWER_GLASS})
 	return list
 
 
@@ -499,8 +506,8 @@ static func holes(wall: Dictionary) -> Array[Rect2]:
 static func _front_glass(item: BuildingPlan, front: Dictionary, door: Rect2) -> Array[Rect2]:
 	var list: Array[Rect2] = []
 	for pane in Kit.panes(front["asset"]):
-		var whole := Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y, pane.size.x * front["scale"], pane.size.y)
-		for level in item.building.floor_count:
+		var whole := Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y + front.get("y", 0.0), pane.size.x * front["scale"], pane.size.y)
+		for level: int in ([front["level"]] if front.has("level") else range(item.building.floor_count)):
 			var pieces: Array[Rect2] = [whole.intersection(Rect2(-1000.0, item.building.floor_height * level, 2000.0, item.building.floor_height - CEILING))]
 			for span: Vector2 in front["shut"].get(level, []):
 				pieces = _without(pieces, Rect2(span.x, -1.0, span.y - span.x, 100.0))
@@ -508,6 +515,16 @@ static func _front_glass(item: BuildingPlan, front: Dictionary, door: Rect2) -> 
 				pieces = _without(pieces, door.grow_individual(0.12, 0.0, 0.12, 0.1))
 			list.append_array(pieces.filter(func(piece: Rect2) -> bool: return minf(piece.size.x, piece.size.y) > PANE))
 	return list
+
+
+## The glass of a front that nobody can look through.
+static func _blank_glass(front: Dictionary, clear: Array[Rect2], door: Rect2) -> Array[Rect2]:
+	var list: Array[Rect2] = []
+	for pane in Kit.panes(front["asset"]):
+		list.append(Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y + front["y"], pane.size.x * front["scale"], pane.size.y))
+	for hole in clear:
+		list = _without(list, hole)
+	return _without(list, door) if door.has_area() else list
 
 
 ## Rectangles with a hole that starts at or below their foot.
@@ -534,7 +551,7 @@ static func _front_spans(item: BuildingPlan, wall: int, height: float) -> Array[
 	var spans: Array[Vector2] = []
 	for front in item.fronts:
 		var half: float = Kit.SIZES[front["asset"]].x * front["scale"] * 0.5
-		if front["wall"] == wall and height < Kit.SIZES[front["asset"]].y:
+		if front["wall"] == wall and height >= front.get("y", 0.0) and height < front.get("y", 0.0) + Kit.SIZES[front["asset"]].y:
 			spans.append(Vector2(front["x"] - half, front["x"] + half))
 	for gate in item.gates:
 		if gate["wall"] == wall and height < Kit.SIZES[gate["asset"]].y:
@@ -588,6 +605,11 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 	for index in range(1 if layout.upper == null else item.building.floor_count):
 		_plan_level(result, item, layout, index, facades, pinned)
 		pinned = []
+	if not item.look.family.is_empty():
+		# Without stairs the other floors are only there from outside.
+		for index in range(item.levels.size(), item.building.floor_count):
+			for wall in walls(item):
+				Style.clad(item, wall, index, [Vector2(-1.0, wall["length"] + 1.0)] as Array[Vector2])
 
 
 static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layout.Layout, index: int, facades: Array[FoundationFacadeRecord], pinned: Array[Dictionary]) -> void:
@@ -631,6 +653,8 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 
 # --- Shop fronts, garage doors and all doors that open.
 
+const BLIND_ROOMS: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"storage", &"laundry", &"stairs", &"elevator", &"void"]
+
 ## Shop fronts come with the ground floor, or without one for a closed building. Each floor then says where its
 ## inner walls meet them, and a garage door that an inner wall would cut in two is bricked up.
 static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
@@ -638,13 +662,16 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 		return
 	for wall in walls(item):
 		var a: Vector2 = wall["a"]
-		if wall["door"].has_area() and (level == null or level.index == 0):
+		if wall["door"].has_area() and item.look.family.is_empty() and (level == null or level.index == 0):
 			Style.open_front(item, wall, func(x: float) -> bool:
 				var point: Vector2 = a + wall["along"] * x - wall["out"] * 0.7
 				return level != null and level.rooms.any(func(plan: RoomPlan) -> bool: return plan.type in Layout.PRIVATE and Geometry2D.is_point_in_polygon(point, plan.room.boundary)))
 		if level == null:
 			continue
 		var taken := _taken_wall(item, level, a, wall["b"], false)
+		if not item.look.family.is_empty():
+			Style.clad(item, wall, level.index, taken + _blind_wall(level, wall))
+			continue
 		for front in item.fronts:
 			if front["wall"] == wall["index"]:
 				front["shut"][level.index] = taken
@@ -653,11 +680,27 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 				return gate["wall"] != wall["index"] or not taken.any(func(span: Vector2) -> bool: return span.x < gate["x"] + GATE.x * 0.5 and span.y > gate["x"] - GATE.x * 0.5))
 
 
+## The ends of a tower wall, and what lies in front of bathrooms and stores: solid, seen from both sides.
+static func _blind_wall(level: LevelPlan, wall: Dictionary) -> Array[Vector2]:
+	var spans: Array[Vector2] = [Vector2(-1.0, 0.7), Vector2(wall["length"] - 0.7, wall["length"] + 1.0)]
+	var strip := _door_zone(wall["a"], wall["b"], -wall["out"], 0.6, 0.0)
+	for plan in level.rooms:
+		if not plan.type in BLIND_ROOMS:
+			continue
+		for piece in Geometry2D.intersect_polygons(plan.room.boundary, strip):
+			var span := Vector2(INF, -INF)
+			for point in piece:
+				var at: float = (point - wall["a"]).dot(wall["along"])
+				span = Vector2(minf(span.x, at), maxf(span.y, at))
+			spans.append(span)
+	return spans
+
+
 static func _plan_doors(item: BuildingPlan) -> void:
 	var inward := _inward(item.building.footprint, item.door_start, item.door_end)
 	var middle := (item.door_start + item.door_end) * 0.5
 	item.doors.append({
-		"level": 0, "kind": &"street", "asset": StringName(item.look.pieces["door"]), "scale": Vector3(item.door_start.distance_to(item.door_end) / Style.KIT_DOOR.x, 1.0, 1.0), "into": -1.0, "open": false,
+		"level": 0, "kind": &"street", "asset": StringName(item.look.pieces["door"]), "scale": Vector3(item.door_start.distance_to(item.door_end) / (Style.KIT_DOOR.x if item.look.family.is_empty() else Kit.SIZES[StringName(item.look.pieces["door"])].x), 1.0, 1.0), "into": -1.0, "open": false,
 		"frame": Transform3D(Basis(Vector3.UP, atan2(-inward.x, -inward.y)), Vector3(middle.x, item.floor.elevation, middle.y)),
 	})
 	for wall in walls(item):

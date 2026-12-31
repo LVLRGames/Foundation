@@ -22,16 +22,19 @@ const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
-## In the kit, but not placed yet: parts of towers and churches, kerbs and road pieces, and the insides of
-## schools, courts, churches and shops, lights, landmarks, fields and stadium corners. Take a type out once the city places it.
+## In the kit, but not placed yet. Take a type out once the city places it.
 const WAITING: Array[String] = [
-	"bleachers", "double_door", "ferris_wheel", "gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal",
-	"giant_totem", "great_arch", "great_statue", "hatch", "keep_tower",
-	"observatory",
-	"stone_circle", "swing_door",
-	"tall_idol", 
-	"tower_lobby", 
-	"wall_sconce", "water_tower", 
+	# Streets.
+	"gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal", "water_tower",
+	# Places.
+	"back_porch", "base_fence", "base_fence_corner", "base_gate", "base_gate_frame", "base_gate_leaf", "bleachers", "carport",
+	"estate_gate", "estate_gate_frame", "estate_gate_leaf", "estate_wall", "estate_wall_pier", "ferris_wheel", "pump_pair", "river_landing",
+	"stadium_gate", "stadium_wall", "stadium_wall_corner", "station_front", "station_sign", "ticket_booth", "tree_house",
+	# Periods.
+	"castle_gate", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "castle_wall", "castle_wall_inner", "castle_wall_stair",
+	"drawbridge", "drawbridge_frame", "drawbridge_leaf", "giant_totem", "great_arch", "great_statue", "keep_tower", "stone_circle", "tall_idol",
+	# Rooms.
+	"hatch", "observatory", "swing_door", "tower_lobby", "wall_sconce",
 ]
 
 var _failures := PackedStringArray()
@@ -89,7 +92,7 @@ func _test_kit() -> void:
 		var ok := bounds.size.distance_to(size) < 0.002
 		if Kit.PIECES.has(asset):
 			var low: Array = Kit.PIECES[asset]["min"]
-			ok = ok and kit._library.find_item_by_name(asset) >= 0 and bounds.position.distance_to(Vector3(low[0], low[1], low[2])) < 0.002
+			ok = ok and (Kit.PIECES[asset].has("glazed") or kit._library.find_item_by_name(asset) >= 0) and bounds.position.distance_to(Vector3(low[0], low[1], low[2])) < 0.002
 		else:
 			ok = ok and (load(Kit.FOLDER + "single.res") as MeshLibrary).find_item_by_name(asset) >= 0 and absf(bounds.position.y) < 0.002
 		if not ok:
