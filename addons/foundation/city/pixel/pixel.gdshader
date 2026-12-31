@@ -36,8 +36,8 @@ void fragment() {
 	float show = clamp(1.6 - max(step_.x, step_.y) * 0.5, 0.0, 1.0);
 	float light = min(rim.x, rim.z);
 	float dark = min(rim.y, rim.w);
-	tone += show * (step(light, 2.0) - step(dark, 2.0) * step(2.0, light));
-	tone = mix(clamp(tone, 0.0, 4.0), 0.0, show * step(min(light, dark), 1.0));
+	// Edges have no outline, only one texel a step lighter above and left, and a step darker below and right.
+	tone = clamp(tone + show * (step(light, 1.0) - step(dark, 1.0) * step(1.0, light)), 0.0, 4.0);
 	float rows = float(textureSize(palette, 0).y);
 	float x = (tone + 0.5) / 5.0;
 	vec3 color = mix(textureLod(palette, vec2(x, (cell.y + 0.5) / rows), 0.0).rgb, textureLod(palette, vec2(x, (cell.x + 0.5) / rows), 0.0).rgb, dot_.g);
