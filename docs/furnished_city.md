@@ -148,7 +148,10 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - The seed decides the shapes, so a city differs from the one the same seed gave before they were added.
 - The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
 - All surface colours come from a palette of 64 (`Resurrect 64`). `Surface.row_for` and `ground.gdshader` pick the nearest one, so any colour may be asked for. Light and fog then shade it. Small flat pictures (vines, signs, hanging things) are the second surface of a mesh, drawn by `sprite.gdshader`.
-- `Assets.set_lights` sets how bright lit things are and the light under street lamps. The lamps are not real lights. In the demo, L goes through day, dusk and night.
+- `Assets.set_lights` sets how bright lit things are and the light under street lamps. In the demo, L goes through day, dusk and night.
+- **Lamps**: `city_lights.gd` holds 20 real lights and gives them to the lamps nearest to the camera (`Builder.LAMPS` sets the light of each type). Farther street lamps only show as pools on the ground, which fade out where the real light takes over. Their shadows are kept until something in reach changes, so no shader that casts shadows may use `TIME`: `sprite.gdshader` gets its time from the streamer.
+- **Glass** mirrors the sky and a skyline (`glass.gdshaderinc`). On shop fronts, towers and shut houses it also shows a drawn room; open houses have real rooms behind clear panes. Shop fronts and tower walls need `"glass": [x0, y0, x1, y1, z]` in the kit's `.json`.
+- **Hidden parts**: buildings, floors and roofs are occluders, those of open houses with holes for windows and doors. Trim and things under 0.7 m throw no sun shadow, and suns skip furniture (`INDOOR_LAYER`).
 - From about 60 m a window is a flat picture of two triangles (`_add_panes`); the real one stops at 100 m.
 - Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
 - Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.
@@ -157,7 +160,7 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - Doorways are open: rooms and flats have no door leaves.
 - Buildings with a steep or blocked entrance stay closed.
 - Room walls and floors come from `finishes` in the kit (`LININGS` in `city_builder.gd` says which rooms count as wet, work or grand).
-- Rooms are unlit art with fixed brightness, not baked or dynamic lighting.
+- Rooms have no baked light: they get a share of the sky (`INDOOR_SKY`) and the lamps near the camera.
 - `Planner.plan()` and `Builder.build()` for a single area run on the calling thread and take several seconds.
 - A streamed city takes roughly ten seconds before the first building can be entered, and uses up to four worker threads.
 - Streamed ground collides as a height map, which can differ from the visible ground by up to 12 cm on slopes.

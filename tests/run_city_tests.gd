@@ -107,6 +107,18 @@ func _test_kit() -> void:
 		if (points[order[2]] - a).cross(points[order[1]] - a).dot(arrays[Mesh.ARRAY_NORMAL][order[0]]) < 0.0:
 			inside_out.append(asset)
 	_check(inside_out.is_empty(), "%s: no model is inside out (%d are)" % [_period, inside_out.size()])
+	# Exports of new kits do not bring the "glass" of a piece, and may move the layer of the pattern.
+	var pane := Builder.Pixel.LAYERS.find("glass")
+	_check(Builder.Assets.new().glazed.get_shader_parameter(&"glass") == float(pane), "%s: the glass shader knows which pattern is glass" % _period)
+	var blind: Array[StringName] = []
+	for asset: StringName in Kit.PIECES:
+		if Kit.type_of(asset) in ["storefront", "tower_wall"] and not Kit.PIECES[asset].has("glass"):
+			var arrays := (kit.mesh(asset) as ArrayMesh).surface_get_arrays(0)
+			for index in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+				if roundi(arrays[Mesh.ARRAY_TEX_UV2][index].x) == pane and arrays[Mesh.ARRAY_NORMAL][index].z > 0.9:
+					blind.append(asset)
+					break
+	_check(blind.is_empty(), "%s: every shop front and tower wall says where its glass is %s" % [_period, blind.slice(0, 4)])
 	var piece: StringName = Kit.furniture("single_bed", Kit.FURNITURE.keys()[0], 0)
 	var fallback := Kit._fallback(piece).get_aabb()
 	_check(fallback.size.is_equal_approx(Kit.SIZES[piece]) and is_zero_approx(fallback.position.y), "a missing asset falls back to a box of the same size")
@@ -618,6 +630,7 @@ func _test_demo(seed: int) -> void:
 				var above := space.intersect_ray(probe)
 				clear = clear and (above.is_empty() or not String(above["collider"].get_path()).contains("/Terrain/"))
 	_check(clear, "no terrain pokes through the floor of an open building")
+	_test_light(demo, open[0])
 
 	# A closed building and the edge of the map are both solid.
 	var closed := plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return not item.enterable)
@@ -654,6 +667,28 @@ func _test_demo(seed: int) -> void:
 		await process_frame
 	_check(int(demo.get("area_seed")) == 1338 and (demo.get("plan") as Planner.CityPlan).enterable().size() > 0, "F2 generates the next city")
 	demo.free()
+
+
+## Lamps near the camera are real lights, by day only indoors, and walls hide what is behind them.
+func _test_light(demo: Node3D, item: Planner.BuildingPlan) -> void:
+	var lights: Node3D = demo.find_child("Lights", true, false)
+	var camera := demo.get_viewport().get_camera_3d()
+	var was := camera.global_transform
+	for lit: float in [0.0, 1.0]:
+		var street := false
+		var inside := false
+		lights.streets = lit
+		for node: Node3D in get_nodes_in_group(lights.LAMPS):
+			for lamp: Array in node.get_meta(&"lamps").slice(0, 1):
+				camera.global_position = lamp[0] + Vector3(1.0, -1.0, 0.0)
+				lights._process(1.0)
+				var found := lights.get_children().any(func(light: OmniLight3D) -> bool: return light.visible and light.position == lamp[0])
+				street = street or (found and not lamp[4])
+				inside = inside or (found and lamp[4])
+		_check(inside and street == (lit > 0.0), "lamps nearby are real lights, those in the street only %s" % ("at night" if lit == 0.0 else "after dark"))
+	camera.global_transform = was
+	var hidden: Array = demo.find_children("Occluder", "OccluderInstance3D", true, false)
+	_check(not hidden.is_empty() and hidden.any(func(node: Node) -> bool: return String(node.get_path()).contains(String(item.building.stable_id))), "houses hide what is behind them")
 
 
 ## Tents and huts are single models: walk from in front of the door to just inside it.

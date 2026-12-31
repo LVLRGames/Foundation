@@ -50,7 +50,6 @@ class TileState:
 
 var region: Region
 var assets: Builder.Assets
-var lights := Lights.new()
 var focus := Vector3.ZERO
 ## Where the focus is heading: metres per second, smoothed.
 var heading := Vector2.ZERO
@@ -75,6 +74,7 @@ func setup(p_region: Region, p_assets: Builder.Assets = null) -> void:
 	if assets == null:
 		assets = Builder.Assets.new()
 		assets.warm()
+	var lights := Lights.new()
 	lights.name = "Lights"
 	add_child(lights)
 	if region.sea != Vector2i.ZERO:

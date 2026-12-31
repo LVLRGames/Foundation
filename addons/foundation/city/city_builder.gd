@@ -44,11 +44,11 @@ const INDOOR_SKY := 0.4
 ## Furniture is on this layer too, which suns leave out of their shadows: a roof covers it anyway.
 const INDOOR_LAYER := 2
 ## Shop windows and tower walls: seen from afar or shut, the glass shows a drawn room.
-const GLAZED: Array[String] = ["storefront", "tower_wall", "tower_lobby", "mall_front", "tower_top", "tower_crown", "window"]
+const GLAZED: Array[String] = ["storefront", "tower_wall", "mall_front", "tower_top", "tower_crown", "window"]
 ## Colour, energy and reach of the light of each kind of lamp, and how far below its top it hangs.
 const LAMPS := {
 	"street_lamp": [Color("ffc987"), 3.0, 11.0, 0.45], "ceiling_lamp": [Color("ffe2b0"), 2.1, 8.0, 0.3],
-	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2], "wall_sconce": [Color("ffc987"), 0.7, 4.5, 0.2],
+	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2],
 	"hearth": [Color("ff9a4d"), 1.2, 5.5, 1.6], "wall_fitting": [Color("ffc987"), 1.0, 5.0, 0.0],
 }
 const FIRE := [Color("ff9a4d"), 1.6, 7.0]
@@ -80,7 +80,7 @@ const FAR_WINDOW := 60.0
 ## Trim too shallow for its shadow to be missed.
 const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle",
 	# The plain walls behind these throw the shadow.
-	"storefront", "tower_wall", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "shutter", "sign", "corner", "entrance"]
+	"storefront", "tower_wall", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "sign", "corner", "entrance"]
 ## Nor are things lower than this.
 const LOW := 0.7
 
@@ -282,6 +282,7 @@ class Assets:
 		var mirrors := Shader.new()
 		mirrors.code = shader.code.replace("shader_type spatial;", "shader_type spatial;\n#define GLASS")
 		outdoors.shader = mirrors
+		outdoors.set_shader_parameter(&"glass", float(Pixel.LAYERS.find("glass")))
 		glazed = outdoors.duplicate()
 		glazed.set_shader_parameter(&"rooms_behind", true)
 		pane.shader = load("res://addons/foundation/city/pixel/pane.gdshader")
@@ -413,6 +414,9 @@ static func build(result: Gen.AreaResult, plan: Planner.CityPlan, assets: Assets
 	for item in plan.enterable():
 		root.get_node("Buildings/Building_%s" % item.building.stable_id).add_child(build_inside(result, item, assets))
 		open_building(root, item)
+	var lights := Lights.new()
+	lights.name = "Lights"
+	root.add_child(lights)
 	# A tile of a streamed city goes on next door.
 	if not result.inputs.has("tile"):
 		_build_boundary(result, root)
