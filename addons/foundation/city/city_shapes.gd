@@ -24,7 +24,8 @@ const SHARES := {
 
 
 static func apply(result: Gen.AreaResult, zone: StringName) -> void:
-	_add_church(result, zone)
+	if not _add_cathedral(result):
+		_add_church(result, zone)
 	for building: FoundationBuildingRecord in result.world.get_buildings().duplicate():
 		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
 		if not _make_usable(result, building, parcel, zone != Region.COMMERCIAL):
@@ -291,6 +292,97 @@ static func _add_church(result: Gen.AreaResult, zone: StringName) -> void:
 				building.refresh_massing()
 				building.set_meta(&"church", frame * _box(steeple))
 				return
+
+
+# --- The cathedral
+
+## Its plot, and the nave within it; the front row of plots and the one behind it make room.
+const CLOSE := Vector2(31.0, 48.0)
+const CATHEDRAL := Rect2(8.5, 4.0, 14.0, 40.0)
+const CATHEDRAL_NAVE := 12.0
+
+
+## Joins plots into one that is large enough for a cathedral, on an avenue if possible.
+static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
+	if not Kit.GROUPS.has(&"cathedral_front"):
+		return
+	var parcels: Array = Gen._sorted(result.world.get_parcels())
+	var best := {}
+	for parcel: FoundationParcelRecord in parcels:
+		if parcel.frontage_references.is_empty():
+			continue
+		var side := parcel.frontage_references[0].parcel_boundary_segment_index
+		var a := parcel.boundary[side]
+		var b := parcel.boundary[(side + 1) % parcel.boundary.size()]
+		var middle := (a + b) * 0.5
+		var out := (b - a).normalized().orthogonal()
+		if Geometry2D.is_point_in_polygon(middle + out * 0.5, parcel.boundary):
+			out = -out
+		var frame := front_frame(PackedVector2Array([middle]), out)
+		frame.origin -= frame.x * CLOSE.x * 0.5
+		var plot := frame * _box(Rect2(Vector2.ZERO, CLOSE))
+		var covered := 0.0
+		for other: FoundationParcelRecord in parcels:
+			for part in Geometry2D.intersect_polygons(plot, other.boundary):
+				covered += absf(FoundationBlockRecord._signed_area(part))
+		if covered < CLOSE.x * CLOSE.y * 0.998:
+			continue
+		var score := middle.distance_to(result.rect.get_center())
+		for street in streets:
+			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < 7.0:
+				score -= 1000.0
+		if best.is_empty() or score < best["score"]:
+			best = {"score": score, "parcel": parcel, "plot": plot, "frame": frame}
+	if best.is_empty():
+		return
+	var own: FoundationParcelRecord = best["parcel"]
+	for other: FoundationParcelRecord in parcels:
+		var shared := 0.0
+		for part in Geometry2D.intersect_polygons(best["plot"], other.boundary):
+			shared += absf(FoundationBlockRecord._signed_area(part))
+		if other == own or shared > 1.0:
+			result.world.unregister_record(other.stable_id)
+	var plot: PackedVector2Array = best["plot"]
+	if FoundationBlockRecord._signed_area(plot) * FoundationBlockRecord._signed_area(own.boundary) < 0.0:
+		plot.reverse()
+	var reference := FoundationParcelFrontageReference.from_dict(own.frontage_references[0].to_dict())
+	for index in 4:
+		if (plot[index] + plot[(index + 1) % 4]).distance_to(best["frame"] * Vector2(CLOSE.x, 0.0) + best["frame"].origin) < 0.01:
+			reference.parcel_boundary_segment_index = index
+	reference.frontage_length = CLOSE.x
+	own.set_boundary(plot)
+	own.set_frontage_references([reference] as Array[FoundationParcelFrontageReference])
+	own.primary_frontage_index = 0
+	own.buildable = true
+	result.world.register_record(own)
+	result.set_meta(&"cathedral", {"parcel": own.stable_id, "frame": best["frame"]})
+
+
+## A nave as high as four floors between two towers. The meta "church" is the outline of one tower and
+## "cathedral" everything else that stands on the ground: the other tower and the rows of buttresses.
+static func _add_cathedral(result: Gen.AreaResult) -> bool:
+	if not result.has_meta(&"cathedral"):
+		return false
+	var claim: Dictionary = result.get_meta(&"cathedral")
+	for building: FoundationBuildingRecord in result.world.get_buildings():
+		if building.parent_id != claim["parcel"]:
+			continue
+		var frame: Transform2D = claim["frame"]
+		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(frame * _box(CATHEDRAL), FoundationBuildingGenerationProfile.new()))
+		building.floor_count = 1
+		building.floor_height = CATHEDRAL_NAVE
+		building.validation_state = FoundationBuildingRecord.VALID
+		building.refresh_metrics(CLOSE.x * CLOSE.y)
+		building.refresh_massing()
+		var rest: Array[PackedVector2Array] = []
+		for sign: float in [-1.0, 1.0]:
+			var x := CLOSE.x * 0.5 + sign * (CATHEDRAL.size.x * 0.5 + 3.1)
+			rest.append(frame * _box(Rect2(x - 3.0, CATHEDRAL.position.y, 6.0, 6.0)))
+			rest.append(frame * _box(Rect2(CLOSE.x * 0.5 + sign * (CATHEDRAL.size.x * 0.5 + 2.1) - 2.0, CATHEDRAL.position.y + 6.0, 4.0, CATHEDRAL.size.y - 6.0)))
+		building.set_meta(&"church", rest.pop_front())
+		building.set_meta(&"cathedral", rest)
+		return true
+	return false
 
 
 # --- Towers

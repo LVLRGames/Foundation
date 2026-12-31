@@ -58,7 +58,7 @@ const DETAIL_RANGE := {
 	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
 	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
 	"parking_gear": 90.0, "utility_pole": 330.0, "shop_sign": 110.0, "storefront": 230.0, "entrance": 170.0, "door": 170.0,
-	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0,
+	"window": 100.0, "tower_wall": 150.0, "tower_ledge": 200.0, "tower_pier": 150.0, "tower_corner_outer": 150.0, "tower_corner_wide": 150.0, "tower_band": 150.0,
 }
 ## Farther away than this a window is also there as one flat picture. Less than the range of the real one,
 ## because the two are measured from the middles of different groups.
@@ -215,6 +215,7 @@ class Assets:
 	## The light under a street lamp.
 	var pool := ShaderMaterial.new()
 	var pool_mesh := PlaneMesh.new()
+	var flame_mesh := QuadMesh.new()
 	var door := StandardMaterial3D.new()
 	var wire := StandardMaterial3D.new()
 	var terrain := ShaderMaterial.new()
@@ -253,6 +254,11 @@ class Assets:
 		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
 		pool_mesh.size = Vector2(9.0, 9.0)
 		pool_mesh.material = pool
+		var flame := ShaderMaterial.new()
+		flame.shader = load("res://addons/foundation/city/pixel/flame.gdshader")
+		flame.set_shader_parameter(&"picture", load("res://addons/foundation/city/pixel/flames.png"))
+		flame_mesh.center_offset.y = 0.5
+		flame_mesh.material = flame
 		road.set_shader_parameter(&"one_pattern", true)
 		road.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("asphalt")))
 		for name: String in Kit.TONES:
@@ -270,6 +276,7 @@ class Assets:
 
 	func warm() -> void:
 		kit.warm()
+		flame_mesh.get_mesh_arrays()
 		pool_mesh.get_mesh_arrays()   # built here, not by a worker thread
 
 	## How bright lamps, signs and lit windows are, and how much light lamps throw on the ground.
@@ -689,7 +696,9 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 		var steeple := StaticBody3D.new()
 		steeple.name = "Steeple"
 		node.add_child(steeple)
-		_add_solid(steeple, building.get_meta(&"church"), ground, base + 14.0)
+		_add_solid(steeple, building.get_meta(&"church"), ground, base + (14.0 if not building.has_meta(&"cathedral") else 34.0))
+		if building.has_meta(&"cathedral"):
+			_add_solid(steeple, building.get_meta(&"cathedral")[1], ground, base + 34.0)
 	if not look.stages.is_empty():
 		var tower := StaticBody3D.new()
 		tower.name = "Tower"
@@ -932,6 +941,8 @@ static func _woodwork(item: Planner.BuildingPlan) -> Color:
 ## Surface of the walls or the floor of a room.
 static func _lining(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, part: String) -> Surface:
 	var look: Style.Look = item.look
+	if part == "walls" and item.building.has_meta(&"cathedral"):
+		return context.surface("indoor:" + look.wall)
 	var homely: bool = item.kind in [Layout.HOUSE, Layout.APARTMENTS] or room.flat > 0
 	var kind := "home" if homely else "public"
 	for name: String in LININGS:
@@ -1107,8 +1118,26 @@ static func _tidy(polygon: PackedVector2Array) -> PackedVector2Array:
 	return points
 
 
+## Stone ribs from corbels between the windows of a cathedral up to the middle of its ceiling.
+static func _vault(stone: Surface, item: Planner.BuildingPlan, ceiling: float) -> void:
+	for wall in Planner.walls(item):
+		if wall["length"] < 20.0:
+			continue
+		var bays := Style.church_bays(item.building, wall["length"])
+		var turn := Basis(Vector3.UP, atan2(-wall["out"].x, -wall["out"].y))
+		var half: float = Style.Shapes.CATHEDRAL.size.x * 0.5
+		var rise := ceiling - 7.4
+		for bay in range(1, bays):
+			var at: Vector2 = wall["a"] + wall["along"] * wall["length"] * bay / bays
+			var foot := Transform3D(turn, Vector3(at.x, item.floor.elevation, at.y))
+			stone.box(foot.translated_local(Vector3(0.0, 5.1, WALL + 0.14)), Vector3(0.45, 4.8, 0.28), Color.WHITE)
+			stone.box(foot.translated_local(Vector3(0.0, 7.4 + rise * 0.5, half * 0.5)) * Transform3D(Basis(Vector3.RIGHT, -atan2(rise, half)), Vector3.ZERO), Vector3(0.4, 0.4, Vector2(rise, half).length()), Color.WHITE)
+
+
 static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor: Surface, body: StaticBody3D) -> void:
 	var ceiling := item.building.floor_height - CEILING_DROP
+	if item.building.has_meta(&"cathedral"):
+		_vault(context.surface("indoor:" + item.look.wall), item, ceiling)
 	for level in item.levels:
 		for segment in level.partitions:
 			_partition(context, item, level, body, segment, 0.0, ceiling)
@@ -1306,6 +1335,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 	root.add_child(kit)
 	var panes: Dictionary = {}
 	var pools: Array[Transform3D] = []
+	var flames: Array[Transform3D] = []
 	for key: Array in context.instances:
 		var asset: StringName = key[1]
 		var transforms: Array = context.instances[key]
@@ -1315,6 +1345,16 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			var box: Array = [Kit.PIECES[asset]["min"], Kit.PIECES[asset]["max"]]
 			for transform: Transform3D in transforms:
 				pools.append(transform * Transform3D(Basis.IDENTITY, Vector3((box[0][0] + box[1][0]) * 0.5, 0.16, (box[0][2] + box[1][2]) * 0.5)))
+		var fires := 0
+		while Kit.PIECES.has(asset) and Kit.PIECES[asset]["anchors"].has("flame_%d" % fires):
+			var tall := Kit.anchor(asset, "flame_size")
+			for transform: Transform3D in transforms:
+				var size := transform.basis.get_scale()
+				var foot := transform * Kit.anchor(asset, "flame_%d" % fires)
+				flames.append(Transform3D(Basis.from_scale(Vector3(tall.x * size.x, tall.y * size.y, 1.0)), foot))
+				if outdoors and fires == 0 and tall.x > 0.35:
+					pools.append(Transform3D(Basis.from_scale(Vector3(0.6, 1.0, 0.6)), Vector3(foot.x, transform.origin.y + 0.16, foot.z)))
+			fires += 1
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.mesh = context.assets.kit.mesh(asset)
@@ -1335,18 +1375,20 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] in NO_SHADOW:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kit.add_child(instance)
-	if not pools.is_empty():
+	for glow: Array in [["LampLight", pools, context.assets.pool_mesh, 160.0], ["Flames", flames, context.assets.flame_mesh, 140.0 if outdoors else INDOOR_RANGE]]:
+		if glow[1].is_empty():
+			continue
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = context.assets.pool_mesh
-		multimesh.instance_count = pools.size()
-		for index in pools.size():
-			multimesh.set_instance_transform(index, pools[index])
+		multimesh.mesh = glow[2]
+		multimesh.instance_count = glow[1].size()
+		for index in glow[1].size():
+			multimesh.set_instance_transform(index, glow[1][index])
 		var instance := MultiMeshInstance3D.new()
-		instance.name = "LampLight"
+		instance.name = glow[0]
 		instance.multimesh = multimesh
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.visibility_range_end = 160.0
+		instance.visibility_range_end = glow[3]
 		kit.add_child(instance)
 	for cell: Vector2i in panes:
 		var mesh := ArrayMesh.new()
@@ -1555,9 +1597,11 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 		var covering := Color(Kit.TONES[look.covering])
 		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
 		if item.building.has_meta(&"church"):
-			var steeple := {"outline": item.building.get_meta(&"church"), "from": 0.0, "to": 13.5}
-			_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
-			_flat_polygon(paint, steeple["outline"], base + 13.5, Vector3.UP, covering)
+			var grand: bool = item.building.has_meta(&"cathedral")
+			for outline: PackedVector2Array in [item.building.get_meta(&"church")] + ([item.building.get_meta(&"cathedral")[1]] if grand else []):
+				var steeple := {"outline": outline, "from": 0.0, "to": 28.0 if grand else 13.5}
+				_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
+				_flat_polygon(paint, outline, base + steeple["to"], Vector3.UP, covering)
 		for stage: Dictionary in look.stages:
 			_stage_walls(surfaces["far"], stage, base, 0.0, Color(Kit.PIECES[look.tower_wall]["color"]))
 			_flat_polygon(paint, stage["outline"], base + stage["to"], Vector3.UP, covering)

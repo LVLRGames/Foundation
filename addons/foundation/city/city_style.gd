@@ -167,7 +167,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		var rng := _rng(result, item, "look")
 		look.district = district_for(result, item)
 		look.zone = District.DISTRICTS[look.district]["zone"]
-		look.year = region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
+		look.year = 1880 if item.building.has_meta(&"cathedral") else region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
 		var level := District.level()
 		look.era = level.get("age", era_for(look.year))
 		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
@@ -192,7 +192,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			look.stages = Shapes.tower(item.building, region.density(tile), look.era == OLD, _rng(result, item, "tower"))
 			look.tower_wall = Kit.one_of(&"tower_wall", rng.randi(), look.era)
 			if not look.stages.is_empty() and look.stages[0]["whole"]:
-				_match_tower(look)
+				_match_tower(look, look.tower_wall)
 		if item.building.has_meta(&"church"):
 			look.roof = &"gable"
 			look.rise = 1.0
@@ -200,6 +200,12 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			look.windows = [Kit.one_of(&"church_window_lancet", 0, look.era)]
 			look.rooms[&"shop"] = &"nave"
 			look.title = CHURCH_NAMES[rng.randi_range(0, CHURCH_NAMES.size() - 1)]
+			if item.building.has_meta(&"cathedral"):
+				var kinds := ["inner_ashlar", "inner_block"] if Kit.period != &"western" else ["cladding_"]
+				_match_tower(look, Kit.one_of(&"cathedral_front", 0, look.era), kinds)
+				look.wall_color = Color.WHITE
+				look.windows = [Kit.one_of(&"cathedral_window", item.building.world_bounds.position.x, look.era)]
+				look.title = "Cathedral of " + ["St Mary", "St Peter", "the Holy Trinity", "All Saints"][rng.randi_range(0, 3)]
 			continue
 		var venue := _venue(look, item.kind, rng)
 		if not venue.is_empty():
@@ -218,14 +224,15 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		used[look.title] = true
 
 
-## The lower floors of a tower that rises from the street are faced like the tower itself.
-static func _match_tower(look: Look) -> void:
-	var tower := Color(Kit.PIECES[look.tower_wall]["color"])
+## The lower floors of a tower that rises from the street are faced like the tower itself, and the nave of a
+## cathedral like its front.
+static func _match_tower(look: Look, like: StringName, kinds := ["inner_smooth", "inner_block", "inner_marble", "inner_concrete", "inner_brick"]) -> void:
+	var tower := Color(Kit.PIECES[like]["color"])
 	var near := INF
 	for wall: String in Kit.TONES:
 		var tone := Color(Kit.TONES[wall])
 		var far := Vector3(tone.r - tower.r, tone.g - tower.g, tone.b - tower.b).length()
-		if far < near and ["inner_smooth", "inner_block", "inner_marble", "inner_concrete", "inner_brick"].any(func(name: String) -> bool: return wall.begins_with(name)):
+		if far < near and kinds.any(func(name: String) -> bool: return wall.begins_with(name)):
 			near = far
 			look.wall = wall
 	look.cladding = look.wall
@@ -271,6 +278,34 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 	_dress_roof(item, look, base + item.building.height, rng)
 
 
+## How many windows the wall of a church has.
+static func church_bays(building: FoundationBuildingRecord, length: float) -> int:
+	return floori((length - 1.6) / (3.4 if not building.has_meta(&"cathedral") else 4.6))
+
+
+## Two towers, a carved front between them, flying buttresses along the sides and a spire on the ridge.
+static func _dress_cathedral(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
+	var building: FoundationBuildingRecord = item.building
+	var towers: Array[PackedVector2Array] = [building.get_meta(&"church"), building.get_meta(&"cathedral")[1]]
+	for wall in walls:
+		var turn := Basis(Vector3.UP, atan2(wall["out"].x, wall["out"].y))
+		if wall["door"].has_area():
+			_hang(look, &"cathedral_front", wall, wall["length"] * 0.5, 0.0)
+			for tower in towers:
+				var middle := FoundationBlockRecord._polygon_centroid(tower)
+				_add(look, &"cathedral_tower", Transform3D(turn, Vector3(middle.x, base - 0.5, middle.y)))
+			var shape := roof_shape(look, building.footprint)
+			var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.5)
+			at -= wall["out"] * wall["length"] * 0.35
+			_add(look, &"crossing_spire", Transform3D(turn, Vector3(at.x, base + building.height + shape["rise"], at.y)), Vector3.ONE * 1.3)
+			continue
+		var count := church_bays(building, wall["length"])
+		for step in count + 1:
+			var at := clampf(wall["length"] * step / count, 0.6, wall["length"] - 0.6)
+			if wall["length"] > 20.0 and not towers.any(func(tower: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(wall["a"] + wall["along"] * at, Geometry2D.offset_polygon(tower, 0.7)[0])):
+				_hang(look, &"flying_buttress", wall, at, 0.0)
+
+
 ## A steeple beside the door, and buttresses between the windows along the sides.
 static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
 	var steeple: PackedVector2Array = item.building.get_meta(&"church")
@@ -278,6 +313,9 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 	var near := Geometry2D.offset_polygon(steeple, 1.0)[0]
 	for wall in walls:
 		wall["base"] = base
+	if item.building.has_meta(&"cathedral"):
+		_dress_cathedral(item, look, walls, base)
+		return
 	_turn_corners(item, look, walls, item.building.floor_height)
 	for wall in walls:
 		_trim(item, look, wall, item.building.floor_height)
@@ -299,6 +337,7 @@ static func _dress_church(item: RefCounted, look: Look, walls: Array[Dictionary]
 
 ## Walls, ledges and a top for the closed floors, with piers up the whole height and bands around them.
 static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary], base: float) -> void:
+	var pick: int = hash(look.tower_wall) + item.building.floor_count
 	for index in look.stages.size():
 		var stage: Dictionary = look.stages[index]
 		var outline: PackedVector2Array = stage["outline"]
@@ -319,9 +358,34 @@ static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary],
 				var corner := bay == 0 or bay == bays
 				var at := length * bay / bays
 				var foot: float = _pier_foot(item, walls, a.lerp(b, float(bay) / bays), facing) if stage["whole"] else stage["from"]
-				_box(look, face, at, foot, Vector3(1.0 if corner else 0.5, stage["to"] + (1.2 if corner else 0.5) - foot, 0.42 if corner else 0.34), tone)
+				var asset := &"tower_pier"
+				if corner:
+					# The piece for a corner belongs to the wall on its left.
+					var right: bool = facing.y * face["along"].x - facing.x * face["along"].y > 0.0
+					var beyond := outline[(side + 2) % outline.size()] - b if right else a - outline[side - 1]
+					var next := beyond.normalized().orthogonal() * out
+					var bend := absf(facing.angle_to(next))
+					asset = &"tower_corner_outer" if absf(bend - PI * 0.5) < 0.1 else &"tower_corner_wide" if absf(bend - PI * 0.25) < 0.1 else &""
+					if not asset.is_empty() and right != (bay == bays):
+						asset = &"skip"
+				if asset.is_empty() or not Kit.GROUPS.has(&"tower_pier"):
+					_box(look, face, at, foot, Vector3(1.0 if corner else 0.5, stage["to"] + (1.2 if corner else 0.5) - foot, 0.42 if corner else 0.34), tone)
+					continue
+				# A plain core shows from afar, where the carved pieces are left out.
+				_box(look, face, at, foot, Vector3(1.2 if corner else 0.4, stage["to"] + 0.4 - foot, 0.16), tone)
+				if asset == &"skip":
+					continue
+				var spot := a.lerp(b, float(bay) / bays)
+				var height: float = stage["to"]
+				while height > foot + 0.3:
+					var tall := minf(Shapes.STOREY, height - foot)
+					height -= tall
+					_add(look, Kit.one_of(asset, pick, look.era), Transform3D(turn, Vector3(spot.x, base + height, spot.y)), Vector3(1.0, tall / Shapes.STOREY, 1.0))
 			for level in range(6, roundi((stage["to"] - stage["from"]) / Shapes.STOREY) - 2, 6):
-				_box(look, face, length * 0.5, stage["from"] + level * Shapes.STOREY - 0.35, Vector3(length + 0.4, 0.7, 0.24), tone)
+				_box(look, face, length * 0.5, stage["from"] + level * Shapes.STOREY - 0.35, Vector3(length + 0.1, 0.7, 0.12), tone)
+				for bay in bays:
+					var spot := a.lerp(b, (bay + 0.5) / bays)
+					_add(look, Kit.one_of(&"tower_band", pick, look.era), Transform3D(turn, Vector3(spot.x, base + stage["from"] + level * Shapes.STOREY - 0.47, spot.y)), Vector3(length / bays / 4.0, 1.0, 1.0))
 			for bay in bays:
 				var at := a.lerp(b, (bay + 0.5) / bays)
 				var scale := Vector3(length / bays / 4.0, 1.0, 1.0)
@@ -331,9 +395,14 @@ static func _dress_tower(item: RefCounted, look: Look, walls: Array[Dictionary],
 		if index == look.stages.size() - 1:
 			var middle := FoundationBlockRecord._polygon_centroid(outline)
 			var stepped := look.stages.size() > 1
+			var narrow := Shapes._narrowest(outline)
+			# Three in four end in a crown as wide as the tower.
+			if narrow > 9.5 and Kit.GROUPS.has(&"tower_crown") and posmod(hash(outline[0]), 4) > 0:
+				_add(look, &"tower_crown", Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(narrow / 11.6, 0.8, 1.6))
+				return
 			var tops: Array = Kit.GROUPS.get(&"tower_top", []).filter(func(id: StringName) -> bool: return String(look.era) in Kit.PIECES[id].get("ages", [String(look.era)]))
 			var fitting := tops.filter(func(id: StringName) -> bool: return (String(id).contains("spire") or String(id).contains("crown") and not String(id).contains("water")) == stepped)
-			_add(look, &"tower_top" if fitting.is_empty() else fitting[posmod(hash(outline[0]), fitting.size())], Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(Shapes._narrowest(outline) / 9.0, 1.0, 2.2))
+			_add(look, &"tower_top" if fitting.is_empty() else fitting[posmod(hash(outline[0]), fitting.size())], Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(middle.x, base + stage["to"], middle.y)), Vector3.ONE * clampf(narrow / 9.0, 1.0, 2.2))
 
 
 ## Height above the ground floor from which a pier of a tower can run up the building below it.
