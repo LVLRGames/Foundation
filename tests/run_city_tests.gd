@@ -3,6 +3,7 @@ extends SceneTree
 ## Furnished-city acceptance: plans four cities and walks the first. "-- --seed=42" tests only that city;
 ## "--part=2/4" walks every fourth building starting at the second, to spread a city over processes.
 ## "--tile=0,-1" walks that tile of the streamed city instead.
+## "--period=western" builds it with the pieces of that period.
 ## Needs an imported project (run Godot once with --import) so the kit meshes exist.
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
@@ -11,7 +12,9 @@ const WorldState = preload("res://addons/foundation/world_to_chair/world_state.g
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
@@ -23,6 +26,7 @@ var _failures := PackedStringArray()
 var _part := 1
 var _parts := 1
 var _tile := ""
+var _period := Kit.MODERN
 
 
 func _initialize() -> void:
@@ -38,9 +42,12 @@ func _run() -> void:
 			plan_seeds = [walk_seed]
 		elif argument.begins_with("--tile="):
 			_tile = argument.trim_prefix("--tile=")
+		elif argument.begins_with("--period="):
+			_period = StringName(argument.trim_prefix("--period="))
 		elif argument.begins_with("--part="):
 			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
 			_parts = int(argument.get_slice("/", 1))
+	Kit.use(_period)
 	# What does not depend on the walked buildings runs once: planning first, saves and keys last.
 	if _part == 1 and _tile.is_empty():
 		_test_kit()
@@ -75,21 +82,69 @@ func _test_kit() -> void:
 		if not ok:
 			print("  %s: %s, expected size %s" % [asset, bounds, size])
 		exact = exact and ok
-	_check(exact, "all %d kit meshes load, sit on their origin and match their planned size" % Kit.SIZES.size())
-	var fallback := Kit._fallback(&"table_dining").get_aabb()
-	_check(fallback.size.is_equal_approx(Kit.SIZES[&"table_dining"]) and is_zero_approx(fallback.position.y), "a missing asset falls back to a box of the same size")
+	_check(exact, "%s: all %d kit meshes load, sit on their origin and match their planned size" % [_period, Kit.SIZES.size()])
+	var inside_out := PackedStringArray()
+	for asset: StringName in Kit.SIZES:
+		var arrays := kit.mesh(asset).surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array([0, 1, 2])
+		var a := points[order[0]]
+		if (points[order[2]] - a).cross(points[order[1]] - a).dot(arrays[Mesh.ARRAY_NORMAL][order[0]]) < 0.0:
+			inside_out.append(asset)
+	_check(inside_out.is_empty(), "%s: no model is inside out (%d are)" % [_period, inside_out.size()])
+	var piece: StringName = Kit.furniture("single_bed", Kit.FURNITURE.keys()[0], 0)
+	var fallback := Kit._fallback(piece).get_aabb()
+	_check(fallback.size.is_equal_approx(Kit.SIZES[piece]) and is_zero_approx(fallback.position.y), "a missing asset falls back to a box of the same size")
+	_test_catalog()
+
+
+## Every type of piece in the kit has a use, and every group of furniture and district can be furnished.
+func _test_catalog() -> void:
+	var used: Dictionary = {}
 	var known := true
-	for groups: Dictionary in [Planner.WALL_GROUPS, Planner.CENTER_GROUPS]:
-		for pieces: Array in groups.values():
-			for piece: Array in pieces:
-				known = known and Kit.SIZES.has(piece[0])
-	for theme: Dictionary in Planner.THEMES.values():
-		for entry: Variant in theme.get("wall", []):
+	for theme: Dictionary in Furniture.THEMES.values():
+		for entry: Variant in theme.get("wall", []) + theme.get("some", []):
 			for name: StringName in (entry if entry is Array else [entry]):
-				known = known and Planner.WALL_GROUPS.has(name)
+				known = known and Furniture.WALL_GROUPS.has(name)
+				used[name] = Furniture.WALL_GROUPS.get(name, [])
 		for name: StringName in theme.get("center", []) + theme.get("fill", []):
-			known = known and Planner.CENTER_GROUPS.has(name)
-	_check(known, "room themes only reference existing groups and assets")
+			known = known and Furniture.CENTER_GROUPS.has(name)
+			used[name] = Furniture.CENTER_GROUPS.get(name, [])
+	_check(known, "room themes only name existing groups of furniture")
+	# Outdoor types are named where they are placed.
+	var words: Dictionary = {}
+	for group: Array in used.values():
+		for piece: Array in group:
+			words[piece[0]] = true
+	var name := RegEx.create_from_string("\"([a-z_]+)\"")
+	for file in ["style", "streets", "grounds", "district", "border", "builder"]:
+		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
+			words[found.get_string(1)] = true
+	for period: StringName in Kit.PERIODS:
+		Kit.use(period)
+		for use: Dictionary in Kit.PURPOSES.values():
+			for asset: String in use["roof"]:
+				words[Kit.type_of(Kit.one_of(StringName(asset), 0))] = true
+		var idle: Dictionary = {}
+		for asset: StringName in Kit.PIECES:
+			var type := Kit.type_of(asset)
+			if not words.has(type) and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
+				idle[type] = true
+		_check(idle.is_empty(), "%s: all %d models are of a type the city places %s" % [period, Kit.PIECES.size(), idle.keys()])
+		var bare := PackedStringArray()
+		var themes: Dictionary = {}
+		for theme: StringName in Furniture.THEMES.keys().slice(0, Furniture.THEMES.keys().find(&"casino")) + District.VENUES.reduce(func(all: Array, venue: Array) -> Array: return all + venue[3].values(), []):
+			themes[District.level().get("rooms", {}).get(theme, theme)] = true
+		for style: String in Kit.FURNITURE:
+			for theme: StringName in themes:
+				var groups: Array = Furniture.THEMES[theme].get("wall", []) + Furniture.THEMES[theme].get("some", [])
+				var fitting := groups.filter(func(entry: Variant) -> bool: return (entry if entry is Array else [entry]).any(func(group: StringName) -> bool: return not Furniture.arrange(Furniture.WALL_GROUPS[group], style, 0, 2.9).is_empty()))
+				if not groups.is_empty() and fitting.size() < 2:
+					bare.append("%s in %s" % [theme, style])
+		_check(bare.is_empty(), "%s: every room can be furnished in all %d styles %s" % [period, Kit.FURNITURE.size(), bare])
+		var missing: Array = District.DISTRICTS.keys().filter(func(district: StringName) -> bool: return not Kit.STYLES.keys().any(func(style: String) -> bool: return style.begins_with(String(district) + "_")))
+		_check(missing.is_empty(), "%s: all %d districts have their own style of building %s" % [period, District.DISTRICTS.size(), missing])
+	Kit.use(_period)
 
 
 ## Floor-plan rules over made-up footprints: straight, skewed and cut-corner, 5 to 24 m wide.
@@ -203,7 +258,7 @@ func _test_plan(seed: int) -> void:
 		for level in item.levels:
 			for room in level.rooms:
 				pieces += room.furniture.size()
-				if not room.theme in [&"storage", &"corridor", &"passage", &"stairs", &"elevator"]:
+				if not room.type in [&"storage", &"corridor", &"passage", &"stairs", &"elevator"]:
 					rooms += 1
 					bare += int(room.furniture.is_empty())
 				var shapes: Array[PackedVector2Array] = []
@@ -212,11 +267,14 @@ func _test_plan(seed: int) -> void:
 					ids[piece["id"]] = true
 					var frame: Transform3D = piece["transform"]
 					var shape := Gen.box_corners_2d(frame, piece["size"])
-					if absf(frame.origin.y - level.elevation) > 0.001:
+					var raised := frame.origin.y - level.elevation
+					if raised > 0.001 and Kit.type_of(piece["asset"]) != "wall_decor" and not room.furniture.any(func(below: Dictionary) -> bool: return below["transform"].origin.y < frame.origin.y - 0.001 and below["size"].y >= raised - 0.25 and Geometry2D.is_point_in_polygon(Vector2(frame.origin.x, frame.origin.z), Gen.box_corners_2d(below["transform"], below["size"]))):
 						problems.append("%s floats" % piece["id"])
+					if raised < -0.001 or raised + piece["size"].y > item.building.floor_height - Planner.CEILING + 0.001:
+						problems.append("%s sticks through floor or ceiling" % piece["id"])
 					if _area(Geometry2D.clip_polygons(shape, room.room.boundary)) > 0.001:
 						problems.append("%s leaves its room" % piece["id"])
-					if piece["asset"] in Kit.FLAT:
+					if raised > 0.001 or Kit.FLAT.has(piece["asset"]):
 						continue
 					for other in shapes:
 						# Chairs may tuck under the table or desk of their own group.
@@ -255,12 +313,12 @@ func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		var inside := (item.door_start + item.door_end) * 0.5 + Planner._inward(item.building.footprint, item.door_start, item.door_end) * 0.95
 		for index in range(level.rooms.size()):
 			var room := level.rooms[index]
-			types.append(room.theme)
+			types.append(room.type)
 			shapes.append(room.room.boundary)
 			if (level.index == 0 and Geometry2D.is_point_in_polygon(inside, room.room.boundary)) or (level.index > 0 and room.theme == &"stairs"):
 				entry = index
 			if room.flat > 0 or item.kind == Layout.HOUSE:
-				homes.get_or_add(room.flat, []).append(room.theme)
+				homes.get_or_add(room.flat, []).append(room.type)
 		for portal in level.portals:
 			links.append(Vector2i(ids.find(portal.room_a_id), ids.find(portal.room_b_id)))
 		problems.append_array(_layout_problems("%s floor %d" % [item.building.stable_id, level.index + 1], types, shapes, links, entry))
@@ -341,9 +399,9 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
 		var frame: Transform3D = piece["transform"]
-		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale * 0.98)
+		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale, -0.025)
 		var others: Array[PackedVector2Array] = blocked.duplicate()
-		if not String(piece["asset"]).begins_with("car_") and not String(piece["asset"]).begins_with("road_works_"):
+		if not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
 			others.append_array(roads)
 		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
 		for y in range(-1, 2):
@@ -378,6 +436,34 @@ func _test_pinned_area() -> void:
 						chairs += int(piece["id"] == result.furniture[0].stable_id)
 			found = found and chairs == 1
 	_check(found, "a reloaded pin moves the building together with its rooms, furniture and saved chair")
+
+
+## Stopping in the air above a street, a sloped roof and inside a solid building.
+func _test_drop(demo: Node3D, player: CharacterBody3D) -> void:
+	var plan: Planner.CityPlan = demo.get("plan")
+	var fly: Camera3D = demo.get_node("FlyCamera")
+	var spots := {"a street": [plan.enterable()[0].street, 25.0, null]}
+	for item in plan.buildings:
+		if item.look.roof != &"flat":
+			spots["a sloped roof"] = [item.building.label_point, 25.0, item]
+		elif not item.enterable:
+			spots["a solid building"] = [item.building.label_point, 1.0, item]
+	for name: String in spots:
+		var at: Vector2 = spots[name][0]
+		var item: Planner.BuildingPlan = spots[name][2]
+		_press(demo, KEY_F)
+		fly.global_position = Vector3(at.x, demo.call("_ground_height", at) + spots[name][1], at.y)
+		_press(demo, KEY_F)
+		var above := 0.0
+		for tick in 240:
+			await physics_frame
+			if player.is_on_floor():
+				break
+		var landed := Vector2(player.global_position.x, player.global_position.z)
+		above = player.global_position.y - 0.9 - (item.base() + item.building.height if item != null else float(demo.call("_ground_height", landed)))
+		_check(player.is_on_floor() and landed.distance_to(at) < 1.5 and above > -0.1 and above < 4.5, "stopping above or in %s drops the player there (%.1f m aside, %.2f m above it)" % [name, landed.distance_to(at), above])
+	var map: Control = demo.get("_map")
+	_check(map.at.distance_to(Vector2(player.global_position.x, player.global_position.z)) < 0.5 and map._sheets.size() == 1, "the map follows the player")
 
 
 func _test_demo(seed: int) -> void:
@@ -456,7 +542,7 @@ func _test_demo(seed: int) -> void:
 		var building: FoundationBuildingRecord = closed[0].building
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(building.label_point.x, 200.0, building.label_point.y), Vector3(building.label_point.x, -50.0, building.label_point.y))
 		var hit := demo.get_world_3d().direct_space_state.intersect_ray(ray)
-		_check(not hit.is_empty() and absf(hit["position"].y - building.base_elevation - building.height) < 0.05, "closed buildings are solid up to the roof")
+		_check(not hit.is_empty() and hit["position"].y > building.base_elevation + building.height - 0.06 and hit["position"].y < closed[0].roof_top() + 0.05, "closed buildings are solid up to the roof")
 	var result: Gen.AreaResult = demo.get("result")
 	if _tile.is_empty():
 		await _test_map_edge(demo, player, result)
@@ -470,6 +556,7 @@ func _test_demo(seed: int) -> void:
 	_check((demo.get_node("FlyCamera") as Camera3D).current, "F switches to the fly camera")
 	_press(demo, KEY_F)
 	_check(player.call("get_view_camera").current, "F returns to walking")
+	await _test_drop(demo, player)
 	var first: Vector3 = player.global_position
 	_press(demo, KEY_N)
 	_check(player.global_position.distance_to(first) > 1.0, "N moves to the next open building")
@@ -553,7 +640,7 @@ func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Ve
 		solids.append(Geometry2D.offset_polyline(wall, Builder.PARTITION * 0.5 + 0.385, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE)[0])
 	for room in level.rooms:
 		for piece in room.furniture:
-			if not piece["asset"] in Kit.FLAT:
+			if not Kit.FLAT.has(piece["asset"]) and piece["transform"].origin.y < level.elevation + 0.3:
 				solids.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.4))
 	if not item.stairs.is_empty():
 		# The flights are walked separately; here only the landing counts as floor.

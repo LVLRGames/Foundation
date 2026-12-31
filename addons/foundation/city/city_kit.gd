@@ -1,117 +1,87 @@
 extends RefCounted
 
-## The ArtBench furniture, window and street pieces used by the furnished city.
+## The ArtBench pieces the furnished city is made of: facades, street and garden pieces and furniture.
 ## Contract: 1 unit = 1 m, Y up, +Z front, origin at the bottom centre; pieces for walls have it on the
 ## wall face instead. Sizes are part of the plan data, so planning never loads a mesh and collision
 ## matches even when art is missing.
+## A city is made of the pieces of one period, chosen with use(). pack_kit.gd writes the files.
 
 const FOLDER := "res://addons/foundation/city/kit/"
-const INDOOR := {
+## Older single pieces that no kit has a counterpart for.
+const SINGLE := {
 	&"chair": Vector3(0.5, 0.9375, 0.5),
-	&"inset_window": Vector3(1.5, 1.5, 0.1875),
-	&"bench_entry": Vector3(1.125, 0.46875, 0.4375),
-	&"bench_settle": Vector3(2.1875, 1.28125, 0.65625),
-	&"chair_dining": Vector3(0.53125, 1.09375, 0.53125),
-	&"chair_lounge": Vector3(0.71875, 1.125, 0.6875),
-	&"table_coffee": Vector3(1.1875, 0.40625, 0.75),
-	&"table_dining": Vector3(2.0, 0.78125, 1.0),
-	&"table_bistro": Vector3(0.9375, 0.75, 0.9375),
-	&"bed_double": Vector3(1.625, 0.71875, 2.0625),
-	&"bed_king": Vector3(2.0, 0.96875, 2.1875),
-	&"bed_single": Vector3(0.9375, 0.71875, 1.9375),
-	&"shelf_low": Vector3(1.25, 0.875, 0.34375),
-	&"shelf_tower": Vector3(0.6875, 2.09375, 0.375),
-	&"shelf_library": Vector3(1.875, 1.6875, 0.4375),
-	&"cabinet_nightstand": Vector3(0.5625, 0.5625, 0.5),
-	&"cabinet_dresser": Vector3(1.375, 0.8125, 0.5625),
-	&"cabinet_wardrobe": Vector3(1.1875, 1.9375, 0.6875),
-	&"counter_island": Vector3(1.5, 0.90625, 0.9375),
-	&"counter_service": Vector3(2.1875, 1.09375, 0.6875),
-	&"office_writing": Vector3(1.1875, 0.75, 0.75),
-	&"office_computer": Vector3(1.5625, 1.3125, 0.75),
-	&"office_reception": Vector3(2.0625, 1.09375, 0.75),
-	&"office_storage_files": Vector3(0.53125, 1.375, 0.6875),
-	&"office_storage_credenza": Vector3(1.5625, 0.78125, 0.625),
-	&"office_storage_archive": Vector3(1.1875, 1.59375, 0.40625),
-	&"lab_workbench": Vector3(1.875, 1.625, 0.8125),
-	&"lab_sink": Vector3(1.6875, 1.25, 0.8125),
-	&"lab_island": Vector3(2.3125, 1.625, 1.125),
-	&"lab_storage_cart": Vector3(0.75, 0.96875, 0.5),
-	&"lab_storage_locker": Vector3(0.75, 1.875, 0.5625),
-	&"lab_storage_display": Vector3(1.375, 2.0, 0.5625),
-	&"bath_basin": Vector3(0.7031, 1.1515, 0.5313),
-	&"bath_shower": Vector3(0.8906, 2.0781, 1.1094),
-	&"bath_toilet": Vector3(0.4688, 0.8599, 0.6594),
-	&"bath_tub": Vector3(1.6094, 0.6719, 0.8219),
-	&"cafe_bar": Vector3(2.6406, 1.1938, 0.8281),
-	&"cafe_booth": Vector3(1.3594, 1.0697, 0.6844),
-	&"clinic_bed": Vector3(0.6719, 0.8319, 1.7568),
-	&"clinic_cart": Vector3(0.7706, 0.9063, 0.4755),
-	&"clinic_screen": Vector3(1.8219, 1.6094, 0.1875),
-	&"floor_lamp": Vector3(0.483, 1.4562, 0.483),
-	&"kitchen_counter": Vector3(1.6406, 0.9906, 0.7625),
-	&"kitchen_fridge": Vector3(0.7969, 1.7813, 0.7422),
-	&"kitchen_sink": Vector3(1.3281, 1.125, 0.7406),
-	&"kitchen_stove": Vector3(0.8906, 0.9484, 0.7547),
-	&"office_chair": Vector3(0.6406, 1.092, 0.6676),
-	&"office_cooler": Vector3(0.4034, 1.3594, 0.4031),
-	&"office_copier": Vector3(1.2814, 1.0003, 0.8178),
-	&"office_desk": Vector3(1.5781, 0.7563, 0.8438),
-	&"office_waiting": Vector3(1.6469, 0.89, 0.6024),
-	&"office_whiteboard": Vector3(1.425, 1.7188, 0.4688),
-	&"plant_tall": Vector3(0.5442, 1.1563, 0.5273),
-	&"rug_large": Vector3(2.1719, 0.0188, 1.5781),
-	&"shop_case": Vector3(1.4562, 1.0712, 0.6313),
-	&"shop_checkout": Vector3(1.9219, 1.6094, 0.75),
-	&"shop_fridge": Vector3(0.7813, 2.0156, 0.7172),
-	&"shop_rack": Vector3(1.5342, 1.8125, 0.5342),
-	&"shop_rail": Vector3(1.4219, 1.4688, 0.4688),
-	&"shop_shelving": Vector3(1.3125, 1.6563, 0.875),
-	&"street_bench": Vector3(1.8125, 0.9015, 0.5813),
-	&"street_bikes": Vector3(1.7781, 0.8719, 0.625),
-	&"street_bin": Vector3(0.4709, 0.9219, 0.4709),
-	&"street_hydrant": Vector3(0.4219, 0.7813, 0.3662),
-	&"street_lamp": Vector3(0.6754, 3.4688, 0.2264),
-	&"street_newsbox": Vector3(0.4688, 1.2656, 0.4453),
-	&"street_picnic": Vector3(1.7813, 0.6909, 1.5906),
-	&"street_planter": Vector3(1.2031, 0.7, 0.5469),
-	&"street_postbox": Vector3(0.5469, 1.25, 0.5125),
-	&"street_shelter": Vector3(3.2969, 2.6658, 1.375),
-	&"table_meeting": Vector3(3.375, 0.7563, 1.375),
-	&"tv_set": Vector3(1.2969, 0.8594, 0.5437),
-	# Outdoor pieces that the exterior kit has no counterpart for.
 	&"portico": Vector3(4.4688, 4.0, 1.775),
 	&"roof_vent": Vector3(0.5156, 0.7344, 0.4904),
 	&"roof_pipes": Vector3(0.5203, 0.75, 0.2391),
 	&"yard_reel": Vector3(1.0938, 1.0663, 0.6662),
 }
+const MODERN := &"modern"
+const PERIODS: Array[StringName] = [MODERN, &"western", &"primitive", &"tribal", &"wasteland", &"future"]
 
-## Types of the exterior kit to walk over or through.
-const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays"]
+## Types to walk over or through.
+const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays", "rug", "crops"]
 ## Types that meet the ground in one post or trunk, with its thickness. They are placed and collide by it.
 const POSTS := {
 	"tree": 0.4, "street_tree": 0.5, "utility_pole": 0.35, "traffic_light": 0.25, "road_sign": 0.12, "flagpole": 0.2, "house_mailbox": 0.25,
+	"street_lamp": 0.2,
 }
-const CATALOG := "res://addons/foundation/city/kit/exterior.json"
-const LIBRARY := "res://addons/foundation/city/kit/exterior.res"
+## Roofs on posts, to walk under.
+const SHELTERS: PackedStringArray = ["pergola", "camo_net"]
+## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
+const SWAPS := {
+	"car": ["hover_car", "wagon"], "container": ["barrels"], "dumpster": ["barrels"], "pallets": ["barrels"], "storage_tank": ["water_catcher"],
+	"shed": ["outhouse"], "fountain": ["well"], "monument": ["megalith", "totem"], "flagpole": ["totem"], "street_lamp": ["totem"],
+	"hedge": ["topiary"], "garden_wall": ["fence"], "guard_booth": ["outhouse"], "bike_rack": ["hitching_rail"], "bus_shelter": ["hitching_rail"],
+	"litter_bin": ["barrels"], "fire_hydrant": ["trough"], "play_equipment": ["megalith"], "guard_rail": ["fence"], "tunnel": ["gatehouse"],
+	"mobile_home": ["wagon", "hut"], "shack": ["hut"], "street_junk": ["bone_pile"], "tyre_stack": ["barrels"], "military_vehicle": ["wagon"],
+	"gun_emplacement": ["sandbags"], "razor_wire": ["obstacle"], "swimming_pool": ["water_catcher"], "basketball_hoop": ["log_pile"],
+	"shopping_trolleys": ["wagon"], "wagon": ["hover_car"], "washing_line": ["fishing_gear"], "crops": ["planter"], "hay": ["barrels"],
+	"windmill": ["energy_tower"], "farm_machine": ["wagon"], "classic_vehicle": ["hover_car", "wagon"], "barbecue": ["fire_pit"],
+}
 
-## Everything below comes from the catalogue of the exterior kit; pack_exterior.gd writes it.
-static var _catalog: Dictionary = (load(CATALOG) as JSON).data
-## Per exterior piece: {"type", "min", "max", "anchors", "color"}. Wall pieces hang from their origin.
-static var PIECES := _pieces()
+static var period := &""
+static var _catalog: Dictionary
+## Per piece of the period: {"type", "min", "max", "anchors", "color"}. Wall pieces hang from their origin.
+static var PIECES: Dictionary
 ## Outline of every piece, indoors and out.
-static var SIZES := _sizes()
-## Piece names by every leading part of the name: "tree", "tree_round" and "tree_round_2".
-static var GROUPS := _groups()
+static var SIZES: Dictionary
+## Names of outdoor pieces by every leading part of the name: "tree", "tree_round" and "tree_round_2".
+static var GROUPS: Dictionary
+static var TYPES: Dictionary
 ## Pieces to walk over.
-static var FLAT := _flat()
+static var FLAT: Dictionary
 ## Pieces whose solid part is smaller than their outline: [centre, size].
-static var SOLID := _solid()
-## The twelve looks, "<district>_<era>".
-static var STYLES: Dictionary = _catalog["styles"]
-static var PURPOSES: Dictionary = _catalog["purposes"]
+static var SOLID: Dictionary
+## Looks of buildings by "<district>_<age>", and what each purpose of a building needs.
+static var STYLES: Dictionary
+static var PURPOSES: Dictionary
+## Names of pieces by furniture style and type.
+static var FURNITURE: Dictionary
 ## Average colour of each wall, roof and ground texture.
-static var TONES: Dictionary = _catalog["tones"]
+static var TONES: Dictionary = use(MODERN)
+
+
+## Changes all tables to another period. ponytail: one period at a time for the whole program, so call
+## it only while no city is being planned or built; per-city tables if two periods ever share a screen.
+static func use(name: StringName) -> Dictionary:
+	if name == period:
+		return TONES
+	period = name if name in PERIODS else MODERN
+	_catalog = (load(FOLDER + String(period) + ".json") as JSON).data
+	STYLES = _catalog["styles"]
+	PURPOSES = _catalog["purposes"]
+	FURNITURE = _catalog["furniture"]
+	TONES = _catalog["tones"]
+	PIECES = {}
+	TYPES = {}
+	for id: String in _catalog["pieces"]:
+		PIECES[StringName(id)] = _catalog["pieces"][id]
+		TYPES[_catalog["pieces"][id]["type"]] = true
+	SIZES = _sizes()
+	GROUPS = _groups()
+	FLAT = _flat()
+	SOLID = _solid()
+	return TONES
 
 
 var _meshes: Dictionary = {}
@@ -122,13 +92,14 @@ var _library: MeshLibrary
 func mesh(asset: StringName) -> Mesh:
 	if _meshes.has(asset):
 		return _meshes[asset]
-	var found: Mesh
-	if _library == null and PIECES.has(asset) and ResourceLoader.exists(LIBRARY):
-		_library = load(LIBRARY)
+	var library := FOLDER + String(period) + ".res"
+	if _library == null and PIECES.has(asset) and ResourceLoader.exists(library):
+		_library = load(library)
 		for id in _library.get_item_list():
 			_meshes[StringName(_library.get_item_name(id))] = _library.get_item_mesh(id)
 		if _meshes.has(asset):
 			return _meshes[asset]
+	var found: Mesh
 	var path := FOLDER + String(asset) + ".gltf"
 	if ResourceLoader.exists(path):
 		var scene := load(path) as PackedScene
@@ -150,34 +121,60 @@ func warm() -> void:
 		mesh(asset)
 
 
-## Texture of a wall, roof or ground of the exterior kit, or null.
+## Texture of a wall, roof or ground, or null.
 func surface(name: String) -> Texture2D:
-	mesh(&"hedge_square")
+	mesh(PIECES.keys()[0])
 	return _library.get_meta(&"surfaces").get(name) if _library != null else null
 
 
-## The piece itself, or one of a group such as "tree_round", chosen by `pick`.
-static func one_of(name: StringName, pick: int) -> StringName:
-	if SIZES.has(name):
-		return name
-	var group: Array = GROUPS[name]
-	return group[posmod(pick, group.size())]
+## The piece itself, or one of a group such as "tree_round", chosen by `pick`. `age` prefers pieces of
+## that time, `style` the furniture of that style. Empty when the period has nothing of the kind.
+static func one_of(name: StringName, pick: int, age: StringName = &"", style := "") -> StringName:
+	if FURNITURE.has(style) and FURNITURE[style].has(String(name)):
+		var set: Array = FURNITURE[style][String(name)]
+		return StringName(set[posmod(pick, set.size())])
+	var group: Array = [name] if SIZES.has(name) else GROUPS.get(name, [])
+	if group.is_empty():
+		# Another make of the same thing, or else what this period had in its place.
+		var type := String(name)
+		while type.contains("_") and not TYPES.has(type) and not SWAPS.has(type):
+			type = type.left(type.rfind("_"))
+		if TYPES.has(type) and GROUPS.has(StringName(type)) and StringName(type) != name:
+			return one_of(StringName(type), pick, age, style)
+		for other: String in SWAPS.get(type, []):
+			if GROUPS.has(StringName(other)) or (FURNITURE.has(style) and FURNITURE[style].has(other)):
+				return one_of(StringName(other), pick, age, style)
+		return &""
+	if age.is_empty():
+		return group[posmod(pick, group.size())]
+	var fitting := group.filter(func(id: StringName) -> bool: return not PIECES.has(id) or String(age) in PIECES[id].get("ages", [String(age)]))
+	var id: StringName = (group if fitting.is_empty() else fitting)[posmod(pick, group.size() if fitting.is_empty() else fitting.size())]
+	var aged := StringName("%s@%s" % [id, age])
+	# A piece that has a version for every age is itself of no age in particular.
+	if not SIZES.has(aged) or (SIZES.has(StringName("%s@%s" % [id, PIECES[id]["ages"][0]])) and posmod(pick / 7, 2) == 0):
+		return id
+	return aged
+
+
+## A piece of furniture of a style, or what its period used instead. Empty when there was neither.
+static func furniture(type: String, style: String, pick: int) -> StringName:
+	for name: String in [type, String(_catalog["swaps"].get(type, ""))]:
+		if FURNITURE[style].has(name):
+			return StringName(FURNITURE[style][name][posmod(pick, FURNITURE[style][name].size())])
+	return &""
+
+
+static func type_of(asset: StringName) -> String:
+	return PIECES[asset]["type"] if PIECES.has(asset) else ""
 
 
 static func anchor(asset: StringName, name: String) -> Vector3:
-	var at: Array = PIECES[asset]["anchors"][name]
+	var at: Array = PIECES[asset]["anchors"].get(name, [0.0, 0.0, 0.0])
 	return Vector3(at[0], at[1], at[2])
 
 
-static func _pieces() -> Dictionary:
-	var out := {}
-	for id: String in _catalog["pieces"]:
-		out[StringName(id)] = _catalog["pieces"][id]
-	return out
-
-
 static func _sizes() -> Dictionary:
-	var out := INDOOR.duplicate()
+	var out := SINGLE.duplicate()
 	for id: StringName in PIECES:
 		var low: Array = PIECES[id]["min"]
 		var high: Array = PIECES[id]["max"]
@@ -186,36 +183,43 @@ static func _sizes() -> Dictionary:
 
 
 static func _groups() -> Dictionary:
+	var indoor := {}
+	for style: String in FURNITURE:
+		for type: String in FURNITURE[style]:
+			indoor[type] = true
 	var out := {}
 	for id: StringName in PIECES:
+		if indoor.has(PIECES[id]["type"]) or String(id).contains("@"):
+			continue
 		var parts := String(id).split("_")
 		for count in range(1, parts.size() + 1):
 			(out.get_or_add(StringName("_".join(parts.slice(0, count))), []) as Array).append(id)
 	return out
 
 
-static func _flat() -> Array[StringName]:
-	var out: Array[StringName] = [&"rug_large"]
+static func _flat() -> Dictionary:
+	var out := {}
 	for id: StringName in PIECES:
-		if PIECES[id]["type"] in FLAT_TYPES or String(id).begins_with("shrub_loose") or String(id).begins_with("shrub_flowering"):
-			out.append(id)
+		var type: String = PIECES[id]["type"]
+		if type in FLAT_TYPES or String(id).begins_with("shrub_loose") or String(id).begins_with("shrub_flowering") or (type == "landing_pad" and SIZES[id].y < 0.5):
+			out[id] = true
 	return out
 
 
 static func _solid() -> Dictionary:
-	var out := {
-		&"street_lamp": [Vector3(-0.25, 1.7, 0.0), Vector3(0.2, 3.4, 0.2)],
-		&"street_shelter": [Vector3(0.0, 1.3, -0.42), Vector3(3.2, 2.6, 0.5)],
-		&"play_equipment_swings": [Vector3(0.0, 1.1, 0.0), Vector3(0.1, 0.1, 0.1)],
-	}
+	var out := {}
 	for id: StringName in PIECES:
 		var type: String = PIECES[id]["type"]
+		var high: float = PIECES[id]["max"][1]
 		if POSTS.has(type):
 			var foot := anchor(id, "foot")
-			var high: float = PIECES[id]["max"][1]
 			out[id] = [Vector3(foot.x, high * 0.5, foot.z), Vector3(POSTS[type], high, POSTS[type])]
-		elif type == "pergola":
-			out[id] = [Vector3(0.0, 2.4, 0.0), Vector3(3.2, 0.1, 2.6)]
+		elif type in SHELTERS:
+			out[id] = [Vector3(0.0, high - 0.1, 0.0), Vector3(SIZES[id].x * 0.8, 0.1, SIZES[id].z * 0.8)]
+		elif type == "bus_shelter":
+			out[id] = [Vector3(0.0, high * 0.5, -SIZES[id].z * 0.32), Vector3(SIZES[id].x, high, SIZES[id].z * 0.35)]
+		elif String(id).begins_with("play_equipment_swings"):
+			out[id] = [Vector3(0.0, 1.1, 0.0), Vector3(0.1, 0.1, 0.1)]
 	return out
 
 

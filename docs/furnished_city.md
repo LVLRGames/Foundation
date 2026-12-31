@@ -17,8 +17,10 @@
 | `city_elevator.gd` | The elevator node: `call_to(floor)`, `level_at_door(point)`, `is_inside(point)`. |
 | `city_builder.gd` | Turns the area and plan into disposable nodes, meshes and collision. |
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
-| `kit/` | ArtBench glTF furniture and street benches, bins and lamps, plus the exterior kit: `exterior.res` (565 models, 68 wall, roof and ground textures) and `exterior.json` (sizes, attachment points, styles). |
-| `pack_exterior.gd` | Builds those two files from an ArtBench export. |
+| `city_district.gd` | The 21 districts, their open places (market, harbour, farm, base...), the venues in them and the 6 periods. |
+| `city_furniture.gd` | Groups of furniture and which groups stand in which room. |
+| `kit/` | One pack per period: `modern.res` (5510 models, 41 MB), `western`, `primitive`, `tribal`, `wasteland` and `future` (548 to 944 models, 7 to 9 MB each), each with a `.json` of sizes, attachment points and styles. Five single glTF models. |
+| `pack_kit.gd` | Builds the packs from ArtBench exports. |
 
 ## Use it from code
 
@@ -69,20 +71,31 @@ The same area always gives the same plan; `plan.fingerprint()` is a hash of it. 
 - **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
-- **Age and purpose**: every building has a year. District and era (before 1940, 1940 to 1979, since 1980) give one of twelve styles, each with two sets of walls, windows, doors, cornices and roofs; its purpose adds shop signs and awnings, balconies and fire escapes, porticos, roller doors, loading docks or smokestacks.
+- **Age and purpose**: every building has a year. District and era give its style, with its own walls, windows, doors, cornices and roofs; its purpose adds shop signs and awnings, balconies and fire escapes, porticos, roller doors, loading docks or smokestacks.
 - The floor plans exist only in this layer. The interior records saved by Phase 12 keep their own rooms; the chair building's saved chair stays where the world says it is and the plan is drawn around it.
 - Floors are convex solids. A capsule can snag on a triangle-mesh floor and stop dead.
 - The generator sets a floor from the footprint's corners, so a hill can rise through the middle of it. The builder lowers a display-only copy of the terrain under open buildings.
 
-## Update the exterior kit
+## Periods and districts
 
-Export it from ArtBench Workshop (`tools/export_exterior.gd`), then pack it:
-
+```gdscript
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
+Kit.use(&"western")     # before planning or building anything; also modern, primitive, tribal, wasteland, future
 ```
-godot --headless --path . --script res://addons/foundation/city/pack_exterior.gd -- <folder of the exported kit>
-```
 
-The export repeats the same 86 textures in 565 files; packing shares them and cuts the panes out of the windows, so rooms show behind them. The city asks for pieces by type and style (`tree_round`, `window_commercial_old_a`), so new variations are used without code changes. `Kit.one_of(name, number)` picks one of a group.
+One period is in use at a time, for the whole program. Call `await streamer.leave()` and free the old city before changing it, because its worker threads read the same tables. In the demo set `period`, or press P.
+
+- **Modern** mixes three ages in every district: before 1940, 1940 to 1979 and since 1980, each with its own facades, street furniture and furniture inside.
+- Every other period has one look per district. The Old West, Stone Age and Tribal cities have dirt roads and no motor traffic; wagons stand at the kerb.
+- A tile is one of 21 districts. All of them occur in a city of radius 3.
+- What a period does not have is replaced (`Kit.SWAPS`), or left out.
+- Furniture is chosen by type and by the style of the building; `city_furniture.gd` never names a model.
+
+To add a type of furniture, pack it, add a group in `city_furniture.gd` and name that group in a room. The tests fail for a type that nothing places.
+
+## Update the kit
+
+Export it from ArtBench Workshop, then pack it. The usage is at the top of `pack_kit.gd`. Packing shares equal textures and cuts the panes out of the windows, so rooms show behind them. The sample buildings of the kit are examples and are not packed.
 
 ## Limits
 
@@ -115,4 +128,6 @@ The city ends in ground too steep to climb or a wall of trees, with an invisible
 
 Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, and climbs its parking garage.
 
-`tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. `-- --only=streets` and `--only=stream` run one half.
+`tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
+
+In the demo F flies, and F again drops the player where the camera is. The map in the corner is north up: orange buildings can be entered, grey ones are shut, yellow lines are avenues. M enlarges it and names the districts. Both suites take `--period=western` and so on; `--only=streets --part=1/4` checks every fourth district.

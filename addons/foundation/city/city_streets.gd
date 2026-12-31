@@ -6,6 +6,7 @@ extends RefCounted
 
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Site = preload("res://addons/foundation/city/city_site.gd")
@@ -23,6 +24,9 @@ const CORNER := 5.6
 const POLE_SPAN := 32.0
 const LAMP_SPAN := 28.0
 const CARS: Array[StringName] = [&"car_saloon", &"car_hatch", &"car_estate", &"car_suv", &"car_van", &"car_pickup"]
+## Older models that still turn up between the others, and a bus for the bus stops.
+const CLASSICS: Array[StringName] = [&"classic_vehicle_tourer", &"classic_vehicle_roadster", &"classic_vehicle_delivery_van", &"classic_vehicle_fifties", &"classic_vehicle_camper"]
+const BUS := &"classic_vehicle_city_bus"
 const PAINT := Color(0.93, 0.9, 0.76)
 const SIGN_TEXT := Color("f4f4ee")
 
@@ -76,15 +80,17 @@ static func plan(result: Gen.AreaResult, city: RefCounted, site: Site) -> void:
 		crossings.append(_junctions(city.lines, index))
 	# Poles, signals and signs have fixed places, so they go first and everything else fits around them.
 	for index in city.lines.size():
-		if zone in [Region.RESIDENTIAL, Region.INDUSTRIAL]:
+		if zone in [Region.RESIDENTIAL, Region.INDUSTRIAL] and District.level()["wires"]:
 			_power_line(result, city, site, region, index, crossings[index])
 	for index in city.lines.size():
 		_junction_signs(result, city, site, index, crossings[index])
+	var motor: bool = District.level()["motor"]
 	for index in city.lines.size():
 		var line: Dictionary = city.lines[index]
 		var stops := _stretches(line, crossings[index])
 		for sign: int in [-1, 1]:
-			_bus_stop(result, site, line, stops, sign, density)
+			if motor:
+				_bus_stop(result, site, line, stops, sign, density)
 		for number in stops.size():
 			for sign: int in [-1, 1]:
 				_furnish_stretch(result, site, line, stops[number], sign, number, zone, density, rng)
@@ -144,6 +150,8 @@ static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site
 				continue
 			var right := -direction.orthogonal()
 			var stop := center - direction * (float(junction["clear"]) + 0.5)
+			if not District.level()["motor"]:
+				continue
 			if other["avenue"]:
 				if line["avenue"]:
 					# The arm reaches from the kerb over the lane.
@@ -175,7 +183,7 @@ static func _name_sign(result: Gen.AreaResult, city: RefCounted, site: Site, lin
 				var out: Vector2 = entry[1].orthogonal() * side
 				city.labels.append({
 					"text": entry[0], "height": minf(0.13, 1.5 / float(String(entry[0]).length())), "color": SIGN_TEXT,
-					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + Kit.anchor(&"road_sign_street_name", entry[2]).y * 1.1, at.y + out.y * 0.04)),
+					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + Kit.anchor(city.street[-1]["asset"], entry[2]).y * 1.1, at.y + out.y * 0.04)),
 				})
 		return
 
@@ -269,10 +277,12 @@ static func _bus_stop(result: Gen.AreaResult, site: Site, line: Dictionary, stre
 	var spot: float = stretch["from"] + 9.0
 	while spot < stretch["to"] - 6.0:
 		var at := a + along * spot
-		var sheltered := density >= 0.45 and site.put(&"street_shelter", at + out * 5.35, -out, Vector3.ONE, 0.3)
-		if (sheltered or site.put(&"street_bench", at + out * SIDEWALK, -out, Vector3.ONE, 0.2, SIDEWALK_RISE)):
+		var sheltered := density >= 0.45 and site.put(&"bus_shelter", at + out * 5.35, -out, Vector3.ONE, 0.3)
+		if (sheltered or site.put(&"park_bench", at + out * SIDEWALK, -out, Vector3.ONE, 0.2, SIDEWALK_RISE)):
 			site.put(&"road_sign_bus_stop", at + along * 3.0 + out * SIDEWALK, along, Vector3.ONE, 0.1, SIDEWALK_RISE)
-			site.put(&"street_bin", at - along * 2.6 + out * SIDEWALK, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"litter_bin", at - along * 2.6 + out * SIDEWALK, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			if posmod(tile.x + sign, 2) == 0 and Kit.GROUPS.has(BUS):
+				site.put(BUS, at + along * 3.0 + out * (KERB - 0.5), -along * float(sign), Vector3.ONE, 0.1, 0.06, 1)
 			return
 		spot += 4.0
 
@@ -296,14 +306,14 @@ static func _furnish_stretch(
 			var at := from + length * float(step) / float(count)
 			for shift: float in [0.0, 1.0, -1.0, 2.0, -2.0]:
 				# The lamp's arm reaches along its own +x, over the road.
-				if site.put(&"street_lamp", a + along * clampf(at + shift, from, to) + out * (SIDEWALK - 0.1), Vector2(-out.y, out.x), Vector3.ONE * 1.35, 0.05, SIDEWALK_RISE, 1):
+				if site.put(&"street_lamp", a + along * clampf(at + shift, from, to) + out * (SIDEWALK - 0.1), Vector2(-out.y, out.x), Vector3.ONE * (1.35 if District.level()["motor"] else 1.0), 0.05, SIDEWALK_RISE, 1):
 					break
 	if number % 2 == int(sign > 0) and length > 35.0:
-		walk.call(&"street_hydrant", from + 3.0)
+		walk.call(&"fire_hydrant", from + 3.0)
 	if urban and number % 3 == 0 and sign > 0:
-		walk.call(&"street_postbox", to - 3.0)
-		walk.call(&"street_newsbox", to - 4.0)
-	if line["avenue"] and number == 0 and length > 30.0:
+		walk.call(&"post_box", to - 3.0)
+		walk.call(&"news_box", to - 4.0)
+	if line["avenue"] and number == 0 and length > 30.0 and District.level()["motor"]:
 		# Speed limit for the traffic keeping right on this side.
 		if walk.call(&"road_sign_round", from + 7.0 if sign > 0 else to - 7.0, along * -float(sign)):
 			var sign_piece: Dictionary = site.city.street[-1]
@@ -322,7 +332,7 @@ static func _furnish_stretch(
 			site.put(trees[0], a + along * at + out * trees[2], out, Vector3.ONE * trees[3] * rng.randf_range(0.88, 1.12), 0.15)
 			at += trees[1]
 	# Parked cars keep to one side of local streets, so there is always a lane to drive.
-	if not line["avenue"] and sign < 0 and length > 40.0 and rng.randf() < 0.06:
+	if not line["avenue"] and sign < 0 and length > 40.0 and rng.randf() < 0.06 and District.level()["motor"]:
 		_road_works(site, a + along * (from + 14.0), along, out)
 	if not line["avenue"] and sign > 0:
 		var at := from + 7.0
@@ -331,7 +341,7 @@ static func _furnish_stretch(
 			if urban:
 				walk.call(&"parking_gear_meter", at + 2.6)
 			if rng.randf() < share:
-				site.put(CARS[rng.randi_range(0, CARS.size() - 1)], a + along * at + out * KERB, along, Vector3.ONE, 0.1, 0.06, 1)
+				site.put(car(rng), a + along * at + out * KERB, along, Vector3.ONE, 0.1, 0.06, 1)
 			at += 6.0
 	# Covers in the road, and drains at the kerb. They come last: cars may stand on neither.
 	if sign > 0:
@@ -341,6 +351,11 @@ static func _furnish_stretch(
 		site.put(&"street_plate_drain", a + along * spot + out * (Gen.ROAD_HALF_WIDTH - 0.5), out, Vector3.ONE, 0.0, 0.05, 1)
 	if length > 24.0:
 		site.put(&"street_plate_service", a + along * (from + length * 0.5) + out * SIDEWALK, along, Vector3.ONE, 0.0, SIDEWALK_RISE)
+
+
+static func car(rng: RandomNumberGenerator) -> StringName:
+	var classic := rng.randf() < 0.12 and Kit.GROUPS.has(CLASSICS[0])
+	return CLASSICS[rng.randi_range(0, CLASSICS.size() - 1)] if classic else CARS[rng.randi_range(0, CARS.size() - 1)]
 
 
 ## A hole in the kerb lane, fenced off, with a warning sign before it.
@@ -368,13 +383,13 @@ static func _shop_fronts(city: RefCounted, site: Site, rng: RandomNumberGenerato
 		var side := out.orthogonal()
 		var kerb: Vector2 = item.street - out * SIDEWALK
 		for sign: float in [-1.0, 1.0]:
-			site.put(&"street_planter", door + out * 0.75 + side * sign * 2.1, out, Vector3.ONE, 0.05)
+			site.put(&"planter", door + out * 0.75 + side * sign * 2.1, out, Vector3.ONE, 0.05)
 		if rng.randf() < 0.4:
 			var sign := 1.0 if rng.randf() < 0.5 else -1.0
-			site.put(&"street_bench", kerb + side * sign * 2.6, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
-			site.put(&"street_bin", kerb + side * sign * 4.1, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"park_bench", kerb + side * sign * 2.6, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
+			site.put(&"litter_bin", kerb + side * sign * 4.1, -out, Vector3.ONE, 0.1, SIDEWALK_RISE)
 		if rng.randf() < 0.3:
-			site.put(&"street_bikes", door + out * 1.0 + side * 4.2, out, Vector3.ONE, 0.1)
+			site.put(&"bike_rack", door + out * 1.0 + side * 4.2, out, Vector3.ONE, 0.1)
 
 
 ## Ground that has to stay free: every open building's ramp and its walk from the street.

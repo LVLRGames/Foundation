@@ -2,7 +2,7 @@
 
 ## Furniture, window and street kit
 
-The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace: the first set was copied unchanged, and the bathroom, kitchen, office, shop, clinic, `street_*` and a few roof pieces were exported with its Workshop generator. `exterior.res` and `exterior.json` pack the Workshop's exterior kit. `wall_far.png` was drawn by a script for this project. `masonry.png` and `wood.png` are crops of its wall atlas, and `floor.png` is a recoloured `wood.png`.
+The models in `addons/foundation/city/kit/` come from the project's ArtBench workspace. Each `<period>.res` and `<period>.json` packs the world kit and exterior kit exported with its Workshop generator; the five `.gltf` files are single models from the same workspace. `wall_far.png` was drawn by a script for this project, and `floor.png` is a recoloured crop of the workspace's wall atlas.
 
 ## gd-retroterrain
 

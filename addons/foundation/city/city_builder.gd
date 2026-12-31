@@ -6,6 +6,7 @@ extends RefCounted
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const AreaBuilder = preload("res://addons/foundation/world_to_chair/area_scene_builder.gd")
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
+const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
@@ -17,7 +18,7 @@ const FLOOR := "res://addons/foundation/city/kit/floor.png"
 
 const WALL := Planner.WALL
 const PARTITION := Planner.PARTITION
-const CEILING_DROP := 0.2
+const CEILING_DROP := Planner.CEILING
 const TEXTURE_METERS := 4.0
 ## Skirting and door linings indoors.
 const TRIM := Color(0.25, 0.37, 0.38)
@@ -30,8 +31,9 @@ const INDOOR_GLOW := 0.45
 const PAINT := Color(0.93, 0.9, 0.76)
 const TILE := Color(0.78, 0.85, 0.85)
 const STEP := Color(0.62, 0.52, 0.42)
+const WATER := Color(0.2, 0.47, 0.58)
 const STEEL := Color(0.68, 0.71, 0.74)
-const TILED: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"exam", &"lab", &"stairs"]
+const TILED: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"exam", &"lab", &"stairs", &"med_bay", &"laboratory"]
 const STEPS := 10
 const GUARD := 0.1
 const RAIL_HEIGHT := 1.0
@@ -132,6 +134,8 @@ class Assets:
 	var door := StandardMaterial3D.new()
 	var wire := StandardMaterial3D.new()
 	var terrain := StandardMaterial3D.new()
+	## Roads of periods without asphalt, or null.
+	var road: StandardMaterial3D
 	var _pieces: Dictionary = {}
 
 	func _init() -> void:
@@ -151,19 +155,32 @@ class Assets:
 			walls[name].albedo_texture = kit.surface(name)
 			if walls[name].albedo_texture == null:
 				walls[name].albedo_color = Color(Kit.TONES[name])
+		# Rooms of other periods: the tone of their walls and what their floors are made of.
+		indoor.albedo_color = Color(District.level().get("plaster", "ffffff"))
+		if District.level().has("floor"):
+			indoor_floor.albedo_texture = kit.surface(District.level()["floor"])
+		if District.level().has("road"):
+			road = _surface_material("")
+			# The mesh is coloured for asphalt.
+			road.vertex_color_use_as_albedo = false
+			road.albedo_texture = kit.surface(District.level()["road"])
+			road.uv1_triplanar = true
+			road.uv1_world_triplanar = true
+			road.uv1_scale = Vector3.ONE / TEXTURE_METERS
 
 	func warm() -> void:
 		kit.warm()
-		for asset: StringName in Kit.SIZES:
+		for asset: StringName in Kit.SINGLE:
 			piece_material(asset, true)
-			if not Kit.PIECES.has(asset):
-				piece_material(asset, false)
+			piece_material(asset, false)
+		piece_material(Kit.PIECES.keys()[0], false)
 
 	func piece_material(asset: StringName, outdoors: bool) -> Material:
-		# Pieces of the exterior kit share materials, which are ready to use as they are.
-		if outdoors and Kit.PIECES.has(asset):
+		# All pieces of a period share one material, which is ready to use outdoors.
+		var shared := Kit.PIECES.has(asset)
+		if outdoors and shared:
 			return kit.mesh(asset).surface_get_material(0)
-		var key := [asset, outdoors]
+		var key := [&"" if shared else asset, outdoors]
 		if not _pieces.has(key):
 			_pieces[key] = _kit_material(kit.mesh(asset), outdoors)
 		return _pieces[key]
@@ -256,7 +273,7 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	for entry in plan.surfaces:
 		_paint_cells(plan.ground, entry[0], entry[1])
 	build_terrain(plan.ground, root, assets)
-	AreaBuilder._build_roads(result, root, result.rect)
+	build_roads(result, root, assets)
 	_build_street_details(result, plan, root, assets)
 	var buildings := Node3D.new()
 	buildings.name = "Buildings"
@@ -266,6 +283,8 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			_build_garage(context, buildings, plot)
+		if plot.has("water"):
+			_flat_polygon(context.surface("paint"), plot["water"], plot["surface"], Vector3.UP, WATER)
 	context.add_surfaces(root, "Shells")
 	for piece in plan.street:
 		context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
@@ -274,6 +293,13 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	_build_labels(root, plan)
 	_build_wires(root, plan.wires, assets)
 	return root
+
+
+## The roads of the area, in the surface of the period.
+static func build_roads(result: Gen.AreaResult, root: Node3D, assets: Assets) -> void:
+	AreaBuilder._build_roads(result, root, result.rect)
+	if assets.road != null:
+		(root.get_child(-1) as MeshInstance3D).material_override = assets.road
 
 
 ## The ground with exact collision. Never reads a mesh back from the graphics card, which would make
@@ -360,7 +386,8 @@ static func _build_street_details(result: Gen.AreaResult, plan: Planner.CityPlan
 					SurfaceDrape.append(dashes, result.sampler, result.terrain_origin, dash, 0.1)
 				distance += step
 	var surfaces := {"ground": Surface.new(), WALK: Surface.new()}
-	for entry: Array in [[walk, Color.WHITE, WALK], [dashes, PAINT, "ground"]]:
+	surfaces[District.level().get("walk", WALK)] = Surface.new()
+	for entry: Array in [[walk, Color.WHITE, District.level().get("walk", WALK)], [dashes if District.level()["motor"] else PackedVector3Array(), PAINT, "ground"]]:
 		var points: PackedVector3Array = entry[0]
 		for index in range(0, points.size(), 3):
 			surfaces[entry[2]].triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, entry[1])
@@ -445,7 +472,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 	var building := item.building
 	var footprint := building.footprint
 	var look: Style.Look = item.look
-	var base := item.floor.elevation if item.floor != null else building.base_elevation
+	var base := item.base()
 	var top := base + building.height
 	var ground := AreaBuilder._ground_min(context.result, footprint) - AreaBuilder.PLINTH_DEPTH
 	var walls := context.surface(look.wall)
@@ -494,7 +521,7 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 	for index in range(0, indices.size(), 3):
 		_flat(covering, [footprint[indices[index]], footprint[indices[index + 1]], footprint[indices[index + 2]]] as Array[Vector2], top, Vector3.UP, Color.WHITE)
 	if look.roof != &"flat":
-		_pitched_roof(context, item, top)
+		_pitched_roof(context, item, top, node)
 	if item.enterable:
 		var step := StaticBody3D.new()
 		step.name = "Ramp"
@@ -549,7 +576,7 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 	return shut
 
 
-static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: float) -> void:
+static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: float, parent: Node3D) -> void:
 	var look: Style.Look = item.look
 	var shape := Style.roof_shape(look, item.building.footprint)
 	var p: PackedVector2Array = shape["corners"]
@@ -561,6 +588,14 @@ static func _pitched_roof(context: Context, item: Planner.BuildingPlan, top: flo
 	var to: Vector2 = shape["ridge"][1]
 	var r0 := Vector3(from.x, top + shape["rise"], from.y)
 	var r1 := Vector3(to.x, top + shape["rise"], to.y)
+	var body := StaticBody3D.new()
+	body.name = "Roof"
+	parent.add_child(body)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = PackedVector3Array(corners + ([r0, r1] as Array[Vector3]))
+	var collision := CollisionShape3D.new()
+	collision.shape = hull
+	body.add_child(collision)
 	var roof := context.surface(look.covering)
 	var ends := roof if look.roof == &"hip" else context.surface(look.cladding)
 	var end_color := Color.WHITE.darkened(0.06) if look.roof == &"hip" else look.wall_color
@@ -800,13 +835,14 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 			if room.theme in TILED and not (room.theme == &"stairs" and level.index > 0):
 				_flat_polygon(indoor, room.room.boundary, level.elevation + 0.01, Vector3.UP, TILE)
 			for piece in room.furniture:
-				context.place(piece["asset"], piece["transform"])
-				_add_piece(body, piece)
+				context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
+				if piece["transform"].origin.y < level.elevation + 0.3:
+					_add_piece(body, piece)
 
 
 static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var asset: StringName = piece["asset"]
-	if asset in Kit.FLAT:
+	if Kit.FLAT.has(asset):
 		return
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)

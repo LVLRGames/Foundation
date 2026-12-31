@@ -23,6 +23,8 @@ const FAR := 3
 ## further batch starts.
 const BATCH := 12
 const BUDGET := 2500
+## While the city is hidden and going away, nobody notices slower frames.
+const LEAVING_BUDGET := 10000
 ## Measured: four threads give 2.3 times the speed of one, eight give less than four, because script
 ## threads share the engine's locks. More would only slow the frame down.
 const THREADS := 4
@@ -82,15 +84,34 @@ func _process(delta: float) -> void:
 	heading = heading.lerp(speed, minf(delta, 1.0)) if speed.length() < 60.0 else Vector2.ZERO
 	_reap()
 	var start := Time.get_ticks_usec()
-	while Time.get_ticks_usec() - start < BUDGET:
+	while Time.get_ticks_usec() - start < (LEAVING_BUDGET if _leaving else BUDGET):
 		_mutex.lock()
 		var job: Callable = _done.pop_front() if not _done.is_empty() else Callable()
 		_mutex.unlock()
 		if not job.is_valid():
 			break
 		job.call()
+	if _leaving:
+		return
 	_update()
 	_dispatch()
+
+
+## Await this before freeing the city: a node cannot be freed while worker threads run its code, and
+## the period may not change while they plan. The city is taken down over several frames.
+func leave() -> void:
+	_leaving = true
+	visible = false
+	_waiting = [[], [], []]
+	for state: TileState in tiles.values():
+		for id in state.inside:
+			_retire(state.inside[id])
+		_retire(state.far)
+		_retire(state.near)
+		state.near = null
+	tiles.clear()
+	while not _tasks.is_empty() or not _done.is_empty():
+		await get_tree().process_frame
 
 
 func _exit_tree() -> void:
@@ -373,6 +394,15 @@ func has_ground(point: Vector2) -> bool:
 func plan_at(point: Vector2) -> Planner.CityPlan:
 	var state: TileState = tiles.get(Region.tile_at(point))
 	return state.plan if state != null and state.working != &"far" else null
+
+
+## The plans of all tiles known so far, by tile.
+func plans() -> Dictionary:
+	var out: Dictionary = {}
+	for state: TileState in tiles.values():
+		if state.plan != null and state.working != &"far":
+			out[state.tile] = state.plan
+	return out
 
 
 func height_at(point: Vector2) -> float:
