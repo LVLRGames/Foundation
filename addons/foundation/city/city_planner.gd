@@ -15,6 +15,7 @@ const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 
 const DOOR_HEIGHT := 2.4
+const NO_ENTRANCE := "neither a ramp nor stairs fit in front of the door"
 ## Share of the free floor that furniture may not cut off from the door.
 const OPEN_SHARE := 0.85
 ## Share of the empty room that a walker must still be able to stand on.
@@ -306,6 +307,11 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 		_center_door(item)
 	item.ramp = result.ramp if selected else Gen.entry_ramp_for(result, building, item.floor)
 	item.closed_reason = _entry_problem(result, item)
+	for slope: float in [34.0, 38.0]:
+		if item.closed_reason != NO_ENTRANCE:
+			break
+		_climb(result, item, slope)
+		item.closed_reason = _entry_problem(result, item)
 	if not item.closed_reason.is_empty():
 		return item
 	item.enterable = true
@@ -332,11 +338,29 @@ static func _seed_for(result: Gen.AreaResult, building: FoundationBuildingRecord
 	return FoundationSeed.derive(result.world.metadata.seed, StringName("city_building:%s" % (building.get_meta(&"plan") if building.has_meta(&"plan") else building.stable_id)))
 
 
+## Turns the ramp to the door into stairs, which take about half its length.
+static func _climb(result: Gen.AreaResult, item: BuildingPlan, slope: float) -> void:
+	var top: Vector3 = item.ramp["top"]
+	var out: Vector3 = ((item.ramp["bottom"] - top) * Vector3(1, 0, 1)).normalized()
+	var bottom := top
+	var length := 1.0
+	for pass_index in 6:
+		bottom = top + out * length
+		bottom.y = Gen.terrain_height(result, Vector2(bottom.x, bottom.z))
+		length = maxf(1.0, (top.y - bottom.y) / tan(deg_to_rad(slope)))
+	item.ramp = item.ramp.merged({"bottom": bottom, "slope_degrees": slope, "steps": maxi(2, roundi((top.y - bottom.y) / 0.17))}, true)
+
+
 static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String:
 	if not item.door_start.is_finite() or wall_index(item.building.footprint, item.door_start, item.door_end) < 0:
 		return "no usable front door"
-	if not Gen.entry_safe_for(result, item.building, item.ramp):
-		return "entrance ramp is too steep or obstructed"
+	var way := item.ramp
+	if way.has("steps"):
+		# Stairs may be steeper than a ramp, and a metre in front of them is enough.
+		var back: Vector3 = (way["top"] - way["bottom"]) * Vector3(1, 0, 1)
+		way = way.merged({"slope_degrees": 0.0, "bottom": way["bottom"] + back.normalized() * 0.5}, true)
+	if not Gen.entry_safe_for(result, item.building, way):
+		return NO_ENTRANCE
 	item.street = ChairPin.street_point(result, item.building, item.ramp)
 	if result.inputs.has("tile"):
 		# street_point() does not count an avenue on the east or south edge of the tile as inside it.

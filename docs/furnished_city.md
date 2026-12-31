@@ -65,11 +65,11 @@ Open these in the editor and change them in the Inspector:
 - `demo/look/camera.tres`: the CameraAttributes (exposure, depth of field) for every hour.
 - `demo/city_demo.tscn`, under `Suns`: the direction, colour, strength and shadows of the light of each hour.
 
-Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the Forward+ renderer. The project uses Compatibility, which ignores them. To switch, choose Forward+ at the top right of the editor. The city draws the same in both.
+Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the Forward+ renderer, which the project uses. It needs a graphics card with Vulkan or Direct3D 12. The strengths of the suns, the ambient light and the lamp pools are tuned for it: in Compatibility, chosen at the top right of the editor, the city is too bright and these effects are ignored.
 
 ## Rules
 
-- A building opens when it has a front door, a ramp that passes the generator's own safety check, and a clear approach from the street. Otherwise `closed_reason` says why and the building is solid.
+- A building opens when it has a front door, a ramp or, where that would run into the road, stairs (`Planner._climb`) that pass the generator's own safety check, and a clear approach from the street. Otherwise `closed_reason` says why and the building is solid.
 - Furniture stays inside its room and clear of doors. Pieces are removed until a walker can get from the room's door to its other doors and to most of the floor.
 - A building's kind (house, apartments, shop and flats, offices, clinic, shop, café) follows its size, its district and the seed.
 - Rooms hang off a hallway that starts at the front door. No bedroom, bathroom or office is the way to another room, except to its own bathroom or store room. Every house and flat has a place to sleep, cook and wash.
