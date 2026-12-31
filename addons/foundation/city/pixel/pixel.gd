@@ -1,9 +1,9 @@
 class_name Pixel
 extends RefCounted
-## The "Pixel art" look: 16-bit style outlines, highlights and five-tone palettes.
+## The "Pixel art" look: 16-bit style patterns with soft lines and highlights in small palettes.
 ## Every material is one 128 x 128 pattern of tones (0 outline .. 4 highlight) that repeats, plus one palette row.
 ## All patterns are layers of one texture and all colours one small palette, so any number of models
-## draws with one material. Outlines come from the distances to each face's hard edges, kept per corner.
+## draws with one material. The light and dark lines come from the distances to each face's hard edges, kept per corner.
 ## Stands alone (needs only pixel.gdshader), so the city uses the same file.
 
 const LAYERS := ["wood", "planks", "smooth", "weave", "leather", "plaid", "brushed", "worn", "stone", "glass",
@@ -20,7 +20,7 @@ const PER_METRE := 64.0
 ## Second colour of the patterns that have one.
 const ACCENTS := {leather = "f9c22b", plaid = "fdcbb0", stone = "547e64", block = "547e64", cobble = "547e64", stripe = "ffffff", leaf = "e83b3b", grass = "f9c22b", rust = "cd683d",
 	circuit = "30e1b9", zigzag = "fbb954", peeling = "ab947a", tarp = "fdcbb0", marble = "fbb954", hull = "f79617", facade = "f9c22b", pane = "4d65b4", pane_lit = "fbb954", turf = "d5e04b", hide = "fdcbb0",
-	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "6e2727", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
+	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "9e4539", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
 	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "4d65b4", oldboards = "2e222f", cracked = "547e64",
 	wallpaper = "fdcbb0", damask = "fbb954", carpet = "fbb954", checker = "ffffff", furrow = "676633", stalks = "f79617",
 	lamp = "fbff86", neon = "f04f78", screen = "30e1b9", neonpanel = "f04f78"}
@@ -31,16 +31,17 @@ const UPRIGHT := ["brick", "block", "siding", "shingle", "leaf", "stone", "cobbl
 const EDGELESS := ["furrow", "stalks"]
 ## Palette rows that are always there, right after the second colours: white, floorboards, and the first chair.
 const FIXED := ["ffffff", "a87848", "94502f", "415c5e"]
-## The look uses only the 64 colours of Resurrect 64 by Kerrie Lake. Every colour has a ramp of five: outline, shade, itself, light and shine.
-const RAMPS := """2e222f 2e222f 2e222f 3e3546 625565,2e222f 2e222f 3e3546 625565 7f708a,2e222f 3e3546 625565 7f708a 9babb2,3e3546 625565 7f708a 9babb2 c7dcd0,3e3546 7f708a 9babb2 c7dcd0 ffffff,625565 9babb2 c7dcd0 ffffff ffffff,625565 c7dcd0 ffffff ffffff ffffff
-2e222f 45293f 694f62 966c6c ab947a,2e222f 694f62 966c6c ab947a c7dcd0,45293f 966c6c ab947a fdcbb0 ffffff,694f62 ab947a fdcbb0 ffffff ffffff,2e222f 45293f 6e2727 9e4539 cd683d,2e222f 6e2727 9e4539 cd683d e6904e,45293f 9e4539 cd683d e6904e fbb954,6e2727 cd683d e6904e fbb954 fdcbb0,9e4539 e6904e fbb954 fdcbb0 ffffff
-2e222f 2e222f 4c3e24 676633 ab947a,2e222f 45293f 7a3045 9e4539 cd683d,2e222f 6e2727 ae2334 e83b3b f68181,45293f 6e2727 b33831 ea4f36 f57d4a,6e2727 b33831 ea4f36 f57d4a fca790,6e2727 ae2334 e83b3b fb6b1d fbb954,6e2727 ea4f36 f57d4a fbb954 fbff86,6e2727 b33831 fb6b1d f79617 f9c22b,9e4539 fb6b1d f79617 f9c22b fbff86,9e4539 f79617 f9c22b fbff86 ffffff,676633 f9c22b fbff86 ffffff ffffff
-2e222f 4c3e24 676633 a2a947 d5e04b,4c3e24 676633 a2a947 d5e04b fbff86,4c3e24 a2a947 d5e04b fbff86 ffffff,2e222f 313638 165a4c 239063 1ebc73,313638 165a4c 239063 1ebc73 91db69,165a4c 239063 1ebc73 91db69 cddf6c,165a4c 1ebc73 91db69 cddf6c fbff86,239063 91db69 cddf6c fbff86 ffffff
-2e222f 2e222f 313638 374e4a 547e64,2e222f 313638 374e4a 547e64 92a984,313638 374e4a 547e64 92a984 b2ba90,374e4a 547e64 92a984 b2ba90 c7dcd0,547e64 92a984 b2ba90 c7dcd0 ffffff
-2e222f 323353 0b5e65 0b8a8f 0eaf9b,323353 0b5e65 0b8a8f 0eaf9b 30e1b9,0b5e65 0b8a8f 0eaf9b 30e1b9 8ff8e2,0b5e65 0eaf9b 30e1b9 8ff8e2 ffffff,0b8a8f 30e1b9 8ff8e2 ffffff ffffff
-2e222f 2e222f 323353 484a77 4d65b4,2e222f 323353 484a77 4d65b4 4d9be6,323353 484a77 4d65b4 4d9be6 8fd3ff,323353 4d65b4 4d9be6 8fd3ff ffffff,484a77 4d9be6 8fd3ff ffffff ffffff
-2e222f 2e222f 45293f 694f62 966c6c,2e222f 45293f 6b3e75 905ea9 a884f3,45293f 6b3e75 905ea9 a884f3 eaaded,6b3e75 905ea9 a884f3 eaaded ffffff,6b3e75 a884f3 eaaded fdcbb0 ffffff
-2e222f 45293f 753c54 a24b6f cf657f,45293f 753c54 a24b6f cf657f ed8099,45293f a24b6f cf657f ed8099 fca790,753c54 cf657f ed8099 fca790 fdcbb0,2e222f 45293f 831c5d c32454 f04f78,45293f 831c5d c32454 f04f78 f68181,831c5d c32454 f04f78 f68181 fdcbb0,831c5d f04f78 f68181 fca790 fdcbb0,7a3045 f68181 fca790 fdcbb0 ffffff"""
+## The look uses only the 64 colours of Resurrect 64 by Kerrie Lake. Every colour has a ramp of five: line, shade, itself, light and shine.
+## The look is soft: lines are no darker than shade and shine no brighter than light, each one small step from the colour.
+const RAMPS := """2e222f 2e222f 2e222f 3e3546 3e3546,2e222f 2e222f 3e3546 625565 625565,3e3546 3e3546 625565 7f708a 7f708a,625565 625565 7f708a 9babb2 9babb2,7f708a 7f708a 9babb2 c7dcd0 c7dcd0,9babb2 9babb2 c7dcd0 c7dcd0 c7dcd0,c7dcd0 c7dcd0 ffffff ffffff ffffff
+45293f 45293f 694f62 966c6c 966c6c,694f62 694f62 966c6c ab947a ab947a,966c6c 966c6c ab947a ab947a ab947a,fca790 fca790 fdcbb0 ffffff ffffff,45293f 45293f 6e2727 9e4539 9e4539,6e2727 6e2727 9e4539 cd683d cd683d,9e4539 9e4539 cd683d e6904e e6904e,cd683d cd683d e6904e fbb954 fbb954,f79617 f79617 fbb954 fdcbb0 fdcbb0
+2e222f 2e222f 4c3e24 676633 676633,6e2727 6e2727 7a3045 9e4539 9e4539,7a3045 7a3045 ae2334 b33831 b33831,ae2334 ae2334 b33831 ea4f36 ea4f36,b33831 b33831 ea4f36 f57d4a f57d4a,b33831 b33831 e83b3b fb6b1d fb6b1d,ea4f36 ea4f36 f57d4a fbb954 fbb954,ea4f36 ea4f36 fb6b1d f79617 f79617,e6904e e6904e f79617 fbb954 fbb954,f79617 f79617 f9c22b fbff86 fbff86,cddf6c cddf6c fbff86 ffffff ffffff
+4c3e24 4c3e24 676633 547e64 547e64,676633 676633 a2a947 b2ba90 b2ba90,91db69 91db69 d5e04b fbff86 fbff86,313638 313638 165a4c 239063 239063,165a4c 165a4c 239063 1ebc73 1ebc73,239063 239063 1ebc73 91db69 91db69,1ebc73 1ebc73 91db69 cddf6c cddf6c,91db69 91db69 cddf6c fbff86 fbff86
+2e222f 2e222f 313638 374e4a 374e4a,313638 313638 374e4a 547e64 547e64,374e4a 374e4a 547e64 92a984 92a984,547e64 547e64 92a984 b2ba90 b2ba90,92a984 92a984 b2ba90 c7dcd0 c7dcd0
+165a4c 165a4c 0b5e65 0b8a8f 0b8a8f,0b5e65 0b5e65 0b8a8f 0eaf9b 0eaf9b,0b8a8f 0b8a8f 0eaf9b 30e1b9 30e1b9,0eaf9b 0eaf9b 30e1b9 8ff8e2 8ff8e2,30e1b9 30e1b9 8ff8e2 ffffff ffffff
+2e222f 2e222f 323353 484a77 484a77,323353 323353 484a77 4d65b4 4d65b4,484a77 484a77 4d65b4 4d9be6 4d9be6,4d65b4 4d65b4 4d9be6 8fd3ff 8fd3ff,4d9be6 4d9be6 8fd3ff 8fd3ff 8fd3ff
+2e222f 2e222f 45293f 694f62 694f62,45293f 45293f 6b3e75 905ea9 905ea9,6b3e75 6b3e75 905ea9 a884f3 a884f3,905ea9 905ea9 a884f3 eaaded eaaded,a884f3 a884f3 eaaded fdcbb0 fdcbb0
+6e2727 6e2727 753c54 a24b6f a24b6f,753c54 753c54 a24b6f cf657f cf657f,a24b6f a24b6f cf657f ed8099 ed8099,cf657f cf657f ed8099 fca790 fca790,45293f 45293f 831c5d c32454 c32454,ae2334 ae2334 c32454 f04f78 f04f78,c32454 c32454 f04f78 f68181 f68181,f04f78 f04f78 f68181 fca790 fca790,f68181 f68181 fca790 fdcbb0 fdcbb0"""
 const NONE := 1000.0            # "no edge near"
 
 static func h(a: int, b := 0, c := 0) -> int:
@@ -82,7 +83,7 @@ static func lumps(x: int, y: int, cells: int, salt: int, loose := 0.7) -> Array:
 static func grain(x: int, y: int, row: int, base: int) -> int:
 	var run := posmod(x + h(row, y, 1) % 128, SIZE) / 8
 	var r := h(run, y, row)
-	return base - 1 if r > 850 else (base + 1 if r < 70 else base)
+	return base - 1 if r > 925 else (base + 1 if r < 45 else base)
 
 static func boards(x: int, y: int, tall: int, joint: int) -> int:
 	var row := y / tall
@@ -122,7 +123,7 @@ static func course(x: int, y: int, wide: int, tall: int, salt: int) -> int:
 static func _px(kind: String, x: int, y: int) -> Array:      # [tone, accent]
 	match kind:
 		"plain": return [2, 0]
-		"smooth": return [3 if h(x / 6, y, 2) > 988 else (1 if h(x / 5, y, 3) > 990 else 2), 0]
+		"smooth": return [3 if h(x / 6, y, 2) > 992 else 2, 0]
 		"wood": return [(1 if y % 32 == 31 else grain(x, y, y / 32, 2 + (1 if h(y / 4, 8) > 800 else 0))), 0]
 		"planks": return [boards(x, y, 16, 64), 0]
 		"weave":
@@ -202,7 +203,7 @@ static func _px(kind: String, x: int, y: int) -> Array:      # [tone, accent]
 			var l := lumps(x, y, 9, 33, 0.5)
 			if l[1] < 1.0: return [0, 0]
 			var lit: float = (-l[0].x * 0.6 - l[0].y) / 6.5
-			return [(3 if l[2] % 6 == 0 else 2) + (1 if lit > 0.5 else (-1 if lit < -0.45 else 0)), 1 if l[2] > 880 else 0]
+			return [(3 if l[2] % 12 == 0 else 2) + (1 if lit > 0.8 else (-1 if lit < -0.6 else 0)), 1 if l[2] > 880 else 0]
 		"gravel":
 			var l := lumps(x, y, 18, 40, 0.9)
 			if l[2] < 420: return [1 if h(x / 2, y / 2, 2) > 900 else 2, 0]
@@ -550,11 +551,11 @@ static func _leaf(x: int, y: int) -> Array:
 	if id > 860 and from.length() < 4.6:
 		return [0 if from.length() > 3.7 else (4 if from.x < 0 and from.y < -0.5 and from.length() < 2.4 else 2), 1]
 	if deep < 1.0:
-		return [0, 0]
+		return [1, 0]
 	var light := (-from.y * 0.95 - from.x * 0.35) / 20.0 + (h(x / 2, y / 2, 5) - 500) * 0.0005
 	if deep < 2.4 and light > 0.2:
 		return [4, 0]
-	return [3 if light > 0.42 else (2 if light > -0.12 else 1), 0]
+	return [3 if light > 0.42 else (2 if light > -0.3 else 1), 0]
 
 # ---------- Textures ----------
 static func layer(index: int) -> Image:
@@ -697,6 +698,7 @@ static func bake(t: Dictionary, mats: Array, colors: Array) -> Dictionary:
 		else:
 			zoom /= 2
 	var image := Image.create_empty(wide, high, false, Image.FORMAT_RGB8)
+	image.fill(paint.get_pixel(2, LAYERS.size()))      # gaps in the piece's own colour, so nothing dark shows from afar
 	var out := {pos = PackedVector3Array(), nor = PackedVector3Array(), uv = PackedVector2Array(), image = image}
 	for c in charts:
 		# Position in the pattern and distance to the edges change evenly over a flat piece.
@@ -734,12 +736,10 @@ static func bake(t: Dictionary, mats: Array, colors: Array) -> Dictionary:
 				var light := minf(far.x, far.z)
 				var dark := minf(far.y, far.w)
 				var tone := roundi(dot.r8 / 63.0)
-				if light <= 2.0:
+				if light <= 1.0:
 					tone += 1
-				elif dark <= 2.0:
+				elif dark <= 1.0:
 					tone -= 1
-				if minf(light, dark) <= 1.0:
-					tone = 0
 				image.set_pixelv(c.at + Vector2i(x, y), paint.get_pixel(clampi(tone, 0, 4), int(look.x if dot.g > 0.5 else look.y)))
 	return out
 

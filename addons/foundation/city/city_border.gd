@@ -59,6 +59,11 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 			var hp := region.height_at(p) + 0.12
 			var hq := region.height_at(q) + 0.12
 			surface.quad(Vector3(p.x - side.x, hp, p.y - side.y), Vector3(q.x - side.x, hq, q.y - side.y), Vector3(q.x + side.x, hq, q.y + side.y), Vector3(p.x + side.x, hp, p.y + side.y), Vector3.UP, Color(0.18, 0.18, 0.2))
+	for spot in region.roundabouts(tile):
+		var disc := Region.circle(spot, Region.ROUND)
+		var high := region.height_at(spot) + 0.14
+		for index in 32:
+			surface.triangle(Vector3(spot.x, high, spot.y), Vector3(disc[index].x, high, disc[index].y), Vector3(disc[(index + 1) % 32].x, high, disc[(index + 1) % 32].y), Vector3.UP, Color(0.18, 0.18, 0.2))
 	if zone == Region.WILD:
 		# Distant trees are plain cones.
 		for spot in _spots(region, tile, 220 if region.border == Region.FOREST else 90):

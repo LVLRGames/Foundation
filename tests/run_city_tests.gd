@@ -29,7 +29,7 @@ const WAITING: Array[String] = [
 	"cell_bars", "city_dome", "claw_machine", "cook_hearth", "crop_field",
 	"double_door", "evidence_board", "ferris_wheel", "gear_rack", "giant_totem", "great_arch", "great_statue", "gumball", "hatch", "healer_cot",
 	"interior_door", "judge_bench", "jury_box", "keep_tower", "library_shelf", "neon_wall", "observatory", "order_counter", 
-	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "roundabout", "stands_corner", "stands_upper", "stands_upper_corner",
+	"potion_shelf", "privy_seat", "produce_stand", "public_benches", "pupil_desk", "stands_corner", "stands_upper", "stands_upper_corner",
 	"stone_circle", "tall_idol", "tapestry", "teacher_desk", "throne", "till_belt", "tower_lobby", 
 	"trade_counter", "tree_line", "wall_sconce", "wash_tub", "water_tower", "wine_rack", "witness_stand",
 ]
@@ -433,6 +433,8 @@ func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) ->
 static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> PackedStringArray:
 	var roads := Gen.road_polygons(result)
 	var blocked: Array[PackedVector2Array] = []
+	for spot: Vector2 in plan.lines[0].get("rounds", []) if not plan.lines.is_empty() else []:
+		blocked.append(Grounds.Region.circle(spot, Grounds.Region.ROUND))
 	for item in plan.buildings:
 		blocked.append(item.building.footprint)
 	for item in plan.enterable():
@@ -444,7 +446,8 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 	var grid: Dictionary = {}
 	for piece in plan.street:
 		# Manhole covers and painted bays lie flat, on the road and under cars.
-		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays"]:
+		# The middle of a roundabout stands where its streets would cross.
+		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays", "roundabout"]:
 			continue
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
@@ -466,7 +469,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 				others.append_array(grid.get(cell + Vector2i(x, y), [] as Array[PackedVector2Array]))
 		for polygon in others:
 			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
-				bad.append(String(piece["id"]))
+				bad.append("%s at %s" % [piece["id"], frame.origin.round()])
 				break
 		grid.get_or_add(cell, [] as Array[PackedVector2Array]).append(shape)
 		if absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
@@ -857,6 +860,9 @@ func _walk(player: CharacterBody3D, route: PackedVector3Array) -> String:
 			ticks += 1
 			if ticks > limit:
 				problem = "stuck at %s on the way to %s (waypoint %d of %d)" % [player.global_position, target, index, route.size()]
+				for hit in player.get_slide_collision_count():
+					var contact := player.get_slide_collision(hit)
+					problem += ", against %s at %s" % [contact.get_collider_shape(), contact.get_position()]
 				break
 		# The ramp's ends are on the slope; from the front door on, height has to match the floor.
 		if problem.is_empty() and index > 2 and absf(player.global_position.y - 0.9 - target.y) > 0.35:
