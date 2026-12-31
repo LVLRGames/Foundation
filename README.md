@@ -10,7 +10,7 @@ Addresses, prefabs, production road/bridge/parking/public-space assets, final ma
 
 1. Open the project in Godot 4.7 and press **F5**. The main scene is `demo/city_demo.tscn`. The first import takes a minute, and a new city about ten seconds before you can walk; the rest loads as you go.
 2. Walk with **WASD**, sprint with **Shift**, jump with **Space**. Click to capture the mouse, **Escape** to release it.
-3. Go through any open doorway. Rooms have furniture, interior walls and collision, and the labels at the top left name the street, the crossing, the district, the building and the room you are in.
+3. Press **E** in front of a door to open or shut it. Rooms have furniture, interior walls and collision, and the labels at the top left name the street, the crossing, the district, the building and the room you are in.
 4. **N** jumps to the next open building, **T** to the next district, **F** switches between flying and walking, **F2** generates the next city, **F6** loads the area saved by the World-to-Chair demo, **H** hides the help.
 
 The city is seven tiles of 256 m across and ends in mountains, cliffs or forest. Select the root node to change its seed, its radius (0 never ends) or its border, or to turn streaming off.
