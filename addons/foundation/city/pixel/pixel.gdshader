@@ -5,7 +5,7 @@ render_mode diffuse_lambert, specular_disabled;
 #ifdef GLASS
 // Out of doors glass mirrors the street. Shop fronts, towers and the windows of shut houses have rooms behind it.
 #include "res://addons/foundation/city/pixel/glass.gdshaderinc"
-uniform float glass = 9.0;
+uniform float glass = -1.0;
 // The pane itself says where it is: UV in metres from the corner of its room, UV2.y which room.
 uniform bool by_uv = false;
 uniform bool rooms_behind = false;
@@ -23,6 +23,8 @@ uniform sampler2D palette : source_color, filter_linear, repeat_disable;
 uniform float glow = 0.0;
 uniform float open_air = 1.0;
 uniform float shine_from = 1000.0;
+// Patterns below this number are the first of five versions; every tile shows one of them. See Pixel.version().
+uniform float varied = 0.0;
 uniform float shine = 1.6;
 
 varying flat vec2 look;   // pattern, palette row
@@ -72,7 +74,14 @@ void fragment() {
 		EMISSION = snap(seen) * (1.0 + 0.5 * shine * room.a);
 	} else {
 #endif
-	vec2 dot_ = texture(patterns, vec3(UV, cell.x)).rg;
+	float layer = cell.x;
+	if (layer < varied) {
+		ivec2 t = ivec2(mod(floor(UV), 32.0));
+		int n = t.x + t.y * 57 + 11;
+		int roll = (n * (n * 41 + 289) + 97) % 10007 % 1009 / 5;
+		layer += float((t.x + t.y) % 2 == 0 ? roll % 2 : 2 + roll % 3);
+	}
+	vec2 dot_ = texture(patterns, vec3(UV, layer)).rg;
 	float tone = dot_.r * 255.0 / 63.0;
 	// Lines thinner than a screen pixel fade instead of flickering.
 	vec2 step_ = fwidth(UV) * 128.0;

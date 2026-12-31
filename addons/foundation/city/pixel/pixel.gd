@@ -6,7 +6,9 @@ extends RefCounted
 ## draws with one material. The light and dark lines come from the distances to each face's hard edges, kept per corner.
 ## Stands alone (needs only pixel.gdshader), so the city uses the same file.
 
-const LAYERS := ["wood", "planks", "smooth", "weave", "leather", "plaid", "brushed", "worn", "stone", "glass",
+const LAYERS := ["wood", "wood_2", "wood_3", "wood_4", "wood_5", "oak", "oak_2", "oak_3", "oak_4", "oak_5", "pine", "pine_2", "pine_3", "pine_4", "pine_5",
+	"birch", "birch_2", "birch_3", "birch_4", "birch_5", "walnut", "walnut_2", "walnut_3", "walnut_4", "walnut_5",
+	"planks", "planks_2", "planks_3", "planks_4", "planks_5", "smooth", "weave", "leather", "plaid", "brushed", "worn", "stone", "glass",
 	"brick", "block", "concrete", "siding", "corrugated", "shingle", "stripe", "leaf", "bark", "asphalt", "paving", "cobble", "gravel", "grass",
 	"logs", "thatch", "hide", "rust", "hull", "circuit", "adobe", "zigzag", "marble", "camo", "peeling", "tarp",
 	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "fur", "mossbrick", "bared", "ivy", "rustplate", "graffiti",
@@ -14,6 +16,15 @@ const LAYERS := ["wood", "planks", "smooth", "weave", "leather", "plaid", "brush
 	"wallpaper", "damask", "panelling", "carpet", "checker", "parquet", "rushes", "furrow", "stalks",     # for rooms and fields
 	"facade", "turf", "plain", "pane",     # for distant buildings, open ground, flat paint and distant windows
 	"pane_lit", "lamp", "neon", "screen", "neonpanel"]     # the second colour of these last ones shines
+## The first patterns are the woods, each in five versions with the same edges. A face asks for the first version, and every
+## 2 m tile of it shows one of the five, never the same as the tile beside it.
+const VERSIONS := 5
+const VARIED := 30
+## The natural colour of each kind of wood.
+const WOODS := {oak = "cd683d", pine = "e6904e", birch = "fdcbb0", walnut = "6e2727"}
+## Which wood a piece in a style's colour is made of, dark to pale. Red-brown stays plain "wood", and so do painted colours.
+const GROWN := {"2e222f": "walnut", "45293f": "walnut", "6e2727": "walnut", "4c3e24": "walnut", "966c6c": "oak", "cd683d": "oak",
+	"ab947a": "pine", "e6904e": "pine", "fbb954": "pine", "fca790": "birch", "fdcbb0": "birch", "c7dcd0": "birch", "ffffff": "birch"}
 const SHINE := "pane_lit"      # the first that shines
 const SIZE := 128
 const PER_METRE := 64.0
@@ -558,13 +569,31 @@ static func _leaf(x: int, y: int) -> Array:
 	return [3 if light > 0.42 else (2 if light > -0.3 else 1), 0]
 
 # ---------- Textures ----------
+## Patterns with a picture in gen/patterns come from there: red is the tone times 63, green marks the second colour.
 static func layer(index: int) -> Image:
+	var path := "res://gen/patterns/%s.png" % LAYERS[index]
+	if FileAccess.file_exists(path):
+		var drawn := Image.new()
+		if drawn.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK and drawn.get_size() == Vector2i(SIZE, SIZE):
+			drawn.convert(Image.FORMAT_RG8)
+			return drawn
+		push_error("cannot use " + path)
 	var img := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RG8)
 	for y in SIZE:
 		for x in SIZE:
 			var p := _px(LAYERS[index], x, y)
 			img.set_pixel(x, y, Color8(clampi(p[0], 0, 4) * 63, 255 * p[1], 0))
 	return img
+
+## The version of a varied pattern that a tile shows. The same sums as in pixel.gdshader.
+static func version(index: int, tile: Vector2i) -> int:
+	if index >= VARIED:
+		return index
+	var a := posmod(tile.x, 32)
+	var b := posmod(tile.y, 32)
+	var n := a + b * 57 + 11
+	var roll := (n * (n * 41 + 289) + 97) % 10007 % 1009 / 5
+	return index + (roll % 2 if (a + b) % 2 == 0 else 2 + roll % 3)
 
 static func patterns() -> Texture2DArray:
 	var images: Array[Image] = []
@@ -610,6 +639,9 @@ static func _lab(c: Color) -> Vector3:      # Oklab
 static func snap(color: Color) -> Color:
 	return _ramps[_nearest(color)][2]
 
+static func wood_for(color: Color) -> String:
+	return GROWN.get(ramp(color)[2].to_html(false), "wood")
+
 ## Dull colours lean to the livelier ones of the palette.
 static func ramp(color: Color) -> Array:
 	var bright := Color.from_hsv(color.h, clampf(color.s * 1.22 + (0.02 if color.s > 0.05 else 0.0), 0, 1), minf(color.v * 1.02, 1.0))
@@ -631,6 +663,7 @@ static func material(textures: Texture2DArray, colors: Image, shader: Shader) ->
 	out.set_shader_parameter("patterns", textures)
 	out.set_shader_parameter("palette", ImageTexture.create_from_image(colors))
 	out.set_shader_parameter("shine_from", float(LAYERS.find(SHINE)))
+	out.set_shader_parameter("varied", float(VARIED))
 	return out
 
 # ---------- Workshop ----------
@@ -731,6 +764,8 @@ static func bake(t: Dictionary, mats: Array, colors: Array) -> Dictionary:
 				var s := (q - p).cross(f) / e.cross(f)
 				var r := e.cross(q - p) / e.cross(f)
 				var far: Vector4 = rim[0] + (rim[1] - rim[0]) * s + (rim[2] - rim[0]) * r
+				if look.x < VARIED:
+					pattern = _layer(version(int(look.x), Vector2i((q / SIZE).floor())))
 				var dot := pattern.get_pixel(posmod(floori(q.x), SIZE), posmod(floori(q.y), SIZE))
 				# The same steps as in pixel.gdshader.
 				var light := minf(far.x, far.z)
@@ -803,6 +838,8 @@ static func arrays(pos: PackedVector3Array, uvs: PackedVector2Array, looks: Arra
 		var seen := {}
 		var look := Vector2(looks[c.tile][0], looks[c.tile][1])
 		var shift: Vector2 = -(c.lo / SIZE).floor()
+		if look.x < VARIED:      # one start for the whole model, so the grain runs on round corners; other models start elsewhere
+			shift = Vector2(h(count, 1) % 8, h(count, 2) % 8)
 		for t: int in c.list:
 			for k: int in [0, 2, 1]:   # Godot front faces are clockwise
 				var i := t * 3 + k
