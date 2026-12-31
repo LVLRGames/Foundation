@@ -749,6 +749,27 @@ func _test_light(demo: Node3D, item: Planner.BuildingPlan) -> void:
 				street = street or (found and not lamp[4])
 				inside = inside or (found and lamp[4])
 		_check(inside and street == (lit > 0.0), "lamps nearby are real lights, those in the street only %s" % ("at night" if lit == 0.0 else "after dark"))
+	# Past a row of lamps and back, high above the city: they come into reach and leave it again.
+	var row := Node3D.new()
+	var lamps := range(60).map(func(index: int) -> Array: return [Vector3(index * 4.0, 900.0, 0.0), Color.WHITE, 1.0, 8.0, true])
+	row.set_meta(&"lamps", lamps)
+	row.set_meta(&"reach", AABB(Vector3(-50.0, 850.0, -50.0), Vector3(340.0, 100.0, 100.0)))
+	row.add_to_group(lights.LAMPS)
+	demo.add_child(row)
+	var wrong := 0
+	for step in 240:
+		camera.global_position = Vector3(absf(120.0 - step) * 2.0, 900.0, 0.0)
+		lights._process(1.0)
+		var lit: Dictionary = {}
+		var shining := 0
+		for light: OmniLight3D in lights.get_children():
+			shining += int(light.visible)
+			if light.visible:
+				lit[light.position] = true
+		var near := lamps.filter(func(lamp: Array) -> bool: return absf(lamp[0].x - camera.global_position.x) <= lights.FAR).size()
+		wrong += int(lit.size() != shining or shining != mini(near, lights.COUNT))
+	row.free()
+	_check(wrong == 0, "every lamp in reach has one light of its own")
 	camera.global_transform = was
 	var hidden: Array = demo.find_children("Occluder", "OccluderInstance3D", true, false)
 	_check(not hidden.is_empty() and hidden.any(func(node: Node) -> bool: return String(node.get_path()).contains(String(item.building.stable_id))), "houses hide what is behind them")
