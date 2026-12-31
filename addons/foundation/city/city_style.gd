@@ -152,6 +152,10 @@ static func purpose(item: RefCounted) -> String:
 	return PURPOSE.get(item.kind, "house")
 
 
+## Colour schemes the houses of a suburb share.
+const PAINTS := 6
+
+
 ## Gives every building its age, materials and name.
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
@@ -172,6 +176,12 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.zone = District.DISTRICTS[look.district]["zone"]
 		look.year = 1880 if item.building.has_meta(&"cathedral") else region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
 		var level := District.level()
+		if item.building.has_meta(&"plan"):
+			# Built all at once, by one builder.
+			look.year = region.year_for(tile, &"suburb")
+			rng = RandomNumberGenerator.new()
+			# The shape repeats, the paint does not.
+			rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_paint:%d" % posmod(hash("paint " + item.building.stable_id), PAINTS)))
 		look.era = level.get("age", era_for(look.year))
 		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
 		var style: Dictionary = Kit.STYLES[look.style]

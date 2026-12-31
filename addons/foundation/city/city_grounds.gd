@@ -26,6 +26,7 @@ const AISLE := 6.2
 const DRIVE := 5.6
 ## Garage: decks one parking module wide with a straight ramp beside them.
 const Services = preload("res://addons/foundation/city/city_services.gd")
+const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 const DECK := Vector2(16.2, 28.0)
 const RAMP := 4.2
 const RAMP_FROM := 5.0
@@ -60,7 +61,7 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 		cars += building.gross_floor_area / {Region.COMMERCIAL: 130.0, Region.ADMINISTRATIVE: 110.0, Region.INDUSTRIAL: 260.0}.get(zone, 700.0)
 		building.set_meta(&"plot", _front(parcels[building.parent_id].boundary, streets) if parcels.has(building.parent_id) else {})
 	var given := buildings.filter(func(building: FoundationBuildingRecord) -> bool: return building.has_meta(&"need"))
-	buildings = buildings.filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"need"))
+	buildings = buildings.filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"need") and not building.has_meta(&"farm"))
 	buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool:
 		return a.gross_floor_area < b.gross_floor_area if a.gross_floor_area != b.gross_floor_area else String(a.stable_id) < String(b.stable_id))
 	var wanted := cars * 0.5 if District.level()["motor"] else 0.0
@@ -226,6 +227,9 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 	for yard: Array in yards:
 		site.age = yard[0].look.era
 		site.style = _street_style(district, site.age)
+		if yard[0].building.has_meta(&"farm"):
+			_farm(site, yard[1], yard[2], rng)
+			continue
 		match yard[0].look.zone:
 			Region.INDUSTRIAL: _yard(site, yard[0], yard[1], yard[2], rng)
 			Region.ADMINISTRATIVE: _civic(site, yard[0], yard[1], yard[2], rng)
@@ -483,8 +487,24 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 		var end: Vector2 = item.street - out * (Gen.ROAD_HALF_WIDTH + 0.9)
 		if (end - door).dot(out) > 0.0:
 			site.paint(PackedVector2Array([door - side - out * 0.3, end - side, end + side, door + side - out * 0.3]), Color.WHITE, 0.07, {Style.OLD: BRICK, Style.MID: CONCRETE, Style.NEW: PAVING}[item.look.era])
-	if zone == Region.COMMERCIAL or (zone == Region.RESIDENTIAL and item.kind != Layout.HOUSE):
+	if zone == Region.COMMERCIAL or (zone == Region.RESIDENTIAL and item.kind != Layout.HOUSE) or item.building.has_meta(&"farm"):
 		return
+	if item.building.has_meta(&"garage"):
+		var local: Vector2 = item.building.get_meta(&"garage") - front["a"]
+		var x: float = local.dot(front["along"])
+		var y: float = local.dot(front["in"])
+		site.age = item.look.era
+		var drive := _quad(front, x - 1.6, x + 1.6, -front["gap"] + 0.05, y - Shapes.GARAGE.y * 0.5)
+		if site.is_free(drive, 1):
+			# Houses of one plan share a make of garage. It has no floor of its own.
+			var makes: Array = Kit.GROUPS.get(&"garage", []).filter(func(id: StringName) -> bool: return String(id).ends_with("_single") and String(site.age) in Kit.PIECES[id].get("ages", [String(site.age)]))
+			if not makes.is_empty():
+				site.put(makes[int(item.building.get_meta(&"plan")) % makes.size()], _at(front, x, y), -front["in"])
+			site.paint(_quad(front, x - 1.6, x + 1.6, -front["gap"] + 0.05, y + 2.8), Color.WHITE, 0.1, CONCRETE)
+			if rng.randf() < 0.6:
+				site.put(_car(rng), _at(front, x, 3.2), front["in"], Vector3.ONE, 0.0, 0.1)
+			site.block(drive)
+			return
 	var wide := 3.0 if zone == Region.RESIDENTIAL else 5.0
 	for x: float in ([front["width"] - wide - 0.5, 0.5] if rng.randf() < 0.5 else [0.5, front["width"] - wide - 0.5]):
 		for deep: float in [13.0, 9.0, 6.0]:
@@ -741,7 +761,9 @@ static func _garden(site: Site, item: RefCounted, boundary: PackedVector2Array, 
 	var fronts: Array = {Style.OLD: [&"fence_iron", &"hedge", &"garden_wall_railing", &"garden_wall_ridge"], Style.MID: [&"fence_picket", &"hedge", &"garden_wall_coping"], Style.NEW: [&"hedge", &"fence_rail", &"garden_wall_coping"]}[item.look.era]
 	fronts = District.FENCES.get(item.look.district, fronts)
 	var middle: Vector2 = _at(front, front["width"] * 0.5, front["depth"] * 0.5)
-	if rng.randf() < 0.55:
+	if item.building.has_meta(&"plan"):
+		_back_yard(site, item, boundary, front, rng)
+	elif rng.randf() < 0.55:
 		var kind := Kit.one_of(fronts[rng.randi_range(0, fronts.size() - 1)], rng.randi())
 		# A gate stands open beside the path wherever the fence has one to match.
 		if item.enterable and Kit.SIZES.has(StringName(String(kind).replace("fence", "gate"))) and String(kind).begins_with("fence"):
@@ -749,12 +771,12 @@ static func _garden(site: Site, item: RefCounted, boundary: PackedVector2Array, 
 			site.put(StringName(String(kind).replace("fence", "gate")), _at(front, path + 2.2, 0.55), front["along"], Vector3(0.9, 1.0, 1.0), 0.0)
 		_edge(site, boundary, kind, 0.4, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(inward) < 1.0 and absf((b - a).normalized().dot(inward)) < 0.3)
 	# Neighbours share a fence: each plot builds only the ones on two of its sides.
-	if rng.randf() < 0.7:
+	if not item.building.has_meta(&"plan") and rng.randf() < 0.7:
 		_edge(site, boundary, &"fence_board", 0.12, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return _own_side(a, b, middle) and ((a + b) * 0.5 - front["a"]).dot(inward) > minf(line, front["depth"] * 0.3))
 	if item.enterable and item.kind in [Layout.HOUSE, Layout.APARTMENTS]:
 		var path: float = (item.door_start.lerp(item.door_end, 0.5) - front["a"]).dot(front["along"])
 		site.put(&"house_mailbox", _at(front, path - 1.75, 0.35), -inward, Vector3.ONE, 0.15)
-	if item.kind == Layout.HOUSE and rng.randf() < 0.35:
+	if item.kind == Layout.HOUSE and not item.building.has_meta(&"plan") and rng.randf() < 0.35:
 		# A shed at the back, against the fence.
 		for x_share: float in [0.14, 0.86]:
 			if site.put(&"shed", _at(front, front["width"] * x_share, front["depth"] - 2.0), -inward, Vector3.ONE, 0.15):
@@ -766,6 +788,84 @@ static func _garden(site: Site, item: RefCounted, boundary: PackedVector2Array, 
 	_scatter(site, boundary, [&"shrub_loose", &"shrub_flowering", &"flower_bed_open", &"flower_bed_timber", &"shrub_ball", &"rock_group", &"grass_tuft_grass"], 4, Vector2(0.8, 1.1), 0.2, rng)
 	if rng.randf() < 0.18:
 		_scatter(site, boundary, [&"play_equipment_swings", &"play_equipment_slide", &"picnic_table", &"pergola"], 2, Vector2.ONE, 0.5, rng)
+
+
+## Behind a suburban house: a high fence all round with a way in beside the house, a deck, and what fits of a pool,
+## a shed and a grill.
+static func _back_yard(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var span := _span(item.building.footprint, front)
+	var back := 0.0
+	for point: Vector2 in item.building.footprint:
+		back = maxf(back, (point - front["a"]).dot(front["in"]))
+	var from := span.z + 7.6
+	var yard := Geometry2D.intersect_polygons(boundary, _quad(front, -40.0, front["width"] + 40.0, from, front["depth"] + 1.0))
+	if yard.is_empty():
+		return
+	var garage: float = (item.building.get_meta(&"garage") - front["a"]).dot(front["along"]) if item.building.has_meta(&"garage") else span.x
+	var gate := span.x - 1.0 if garage > span.x else span.y + 1.0
+	site.block(_quad(front, gate - 0.6, gate + 0.6, from - 0.8, from + 1.6))
+	var middle := _at(front, front["width"] * 0.5, front["depth"] * 0.5)
+	_edge(site, yard[0], &"privacy_fence", 0.12, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(front["in"]) < from + 0.5 or _own_side(a, b, middle))
+	var deck := Kit.one_of(&"garden_deck", rng.randi(), site.age)
+	if not deck.is_empty():
+		site.put(deck, _at(front, (span.x + span.y) * 0.5, back + Kit.SIZES[deck].z * 0.5 + 0.35), front["in"], Vector3.ONE, 0.0)
+	var facings := [front["in"], -front["in"], front["along"], -front["along"]]
+	if rng.randf() < 0.55:
+		_some(site, yard[0], &"swimming_pool", 1, 0.5, facings, 40, rng)
+	if rng.randf() < 0.6:
+		for x: float in [2.2, front["width"] - 2.2]:
+			if site.put(&"shed", _at(front, x, front["depth"] - 2.0), -front["in"], Vector3.ONE, 0.15):
+				break
+	_some(site, yard[0], &"barbecue", 1, 0.3, facings, 12, rng)
+
+
+## A farm: house and barn in the front corner, a track past them, and fields up to the trees on its edge.
+static func _farm(site: Site, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
+	var wide: float = front["width"]
+	var deep: float = front["depth"]
+	var yard := Vector2(42.0, 34.0)
+	for track: PackedVector2Array in [_quad(front, yard.x, yard.x + 3.4, -front["gap"] + 0.05, deep - 6.0), _quad(front, 26.0, yard.x, yard.y - 13.0, yard.y - 9.6)]:
+		site.paint(track, Color.WHITE, 0.06, SOIL)
+		site.block(track)
+	var facings := [-front["in"], front["along"], -front["along"]]
+	site.put(&"barn", _at(front, 33.0, 13.0), front["in"], Vector3.ONE, 0.5)
+	for piece: Array in [["silo", 25.0, 28.5], ["silo", 30.0, 28.5], ["windmill", 6.0, 28.0]]:
+		site.put(StringName(piece[0]), _at(front, piece[1], piece[2]), -front["in"], Vector3.ONE, 0.3)
+	var court := _quad(front, 2.5, yard.x - 1.0, 2.0, yard.y - 1.0)
+	for piece: Array in [["farm_machine", 2], ["wagon", 1], ["trough", 2], ["hay", 3], ["well", 1], ["log_pile", 1], ["outhouse", 1], ["tree", 2]]:
+		_some(site, court, StringName(piece[0]), piece[1], 0.4, facings, 16, rng)
+	var fields: Array[Rect2] = [
+		Rect2(yard.x + 5.0, 4.0, wide - yard.x - 9.5, deep * 0.5 - 6.0), Rect2(yard.x + 5.0, deep * 0.5 + 1.0, wide - yard.x - 9.5, deep * 0.5 - 6.5),
+		Rect2(4.5, yard.y + 3.0, yard.x - 6.0, deep - yard.y - 8.5)]
+	for field in fields:
+		var crop := Kit.one_of(&"crop_field", rng.randi(), site.age)
+		if crop.is_empty() or field.size.x < 6.0 or field.size.y < 6.0:
+			continue
+		site.paint(_quad(front, field.position.x, field.end.x, field.position.y, field.end.y), Color("f0b541") if String(crop).contains("wheat") else Color("3f8a57") if String(crop).contains("corn") else Color(Kit.PIECES[crop]["color"]) if Kit.PIECES.has(crop) else Color("5e4a46"), 0.03)
+		site.city.paint[-1]["far"] = true
+		var piece: Vector3 = Kit.SIZES[crop]
+		var count := (field.size / Vector2(piece.x, piece.z)).round().max(Vector2.ONE)
+		var step := field.size / count
+		for y in int(count.y):
+			for x in int(count.x):
+				var at := _at(front, field.position.x + (x + 0.5) * step.x, field.position.y + (y + 0.5) * step.y)
+				var scale := Vector3(step.x / piece.x, 1.0, step.y / piece.z)
+				var frame := Transform3D(Basis(Vector3.UP, atan2(-front["in"].x, -front["in"].y)), Vector3(at.x, 0.0, at.y))
+				var claim := Gen.box_corners_2d(frame, piece * scale, -0.02)
+				if not site.is_free(claim):
+					continue
+				# Fields follow the slope: a shear, not a turn, so the pieces keep meeting each other.
+				var ends: Array = [frame.basis.x, frame.basis.z].map(func(axis: Vector3) -> Vector2: return Vector2(axis.x, axis.z) * 3.0)
+				var rise := Vector2(site.height(at + ends[0]) - site.height(at - ends[0]), site.height(at + ends[1]) - site.height(at - ends[1])) / 6.0
+				frame.basis.x.y = rise.x
+				frame.basis.z.y = rise.y
+				frame.origin.y = (site.height(at) + (site.height(at + ends[0]) + site.height(at - ends[0]) + site.height(at + ends[1]) + site.height(at - ends[1])) * 0.25) * 0.5 + 0.08
+				site.city.street.append({"asset": crop, "transform": frame, "scale": scale, "size": piece * scale, "id": StringName("out_%d_%s" % [site.city.street.size(), crop])})
+				site.block(claim)
+		if rng.randf() < 0.7:
+			site.put(&"scarecrow", _at(front, field.position.x - 1.0, field.get_center().y), -front["along"])
+	_edge(site, boundary, &"tree_line", 1.9, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(front["in"]) > 4.0)
+	_edge(site, boundary, District.FENCES[&"country"][rng.randi_range(0, 2)], 0.3, rng, 1.0)
 
 
 ## True for the sides of a plot whose shared fence this plot builds, rather than its neighbour.

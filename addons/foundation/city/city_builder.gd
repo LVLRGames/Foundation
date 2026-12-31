@@ -53,7 +53,7 @@ const RAIL_HEIGHT := 1.0
 const INDOOR_RANGE := 35.0
 ## Small outdoor pieces are grouped by cells of this size and drawn from closer by.
 const DETAIL_CELL := 64.0
-const DETAIL_RANGE := {
+const DETAIL_RANGE := {"crop_field": 240.0, 
 	"flower_bed": 80.0, "grass_tuft": 60.0, "shrub": 100.0, "hedge": 170.0, "fence": 130.0, "garden_wall": 150.0, "gate": 130.0, "car": 220.0,
 	"wall_fitting": 70.0, "balcony": 170.0, "fire_escape": 200.0, "awning": 130.0, "sign": 110.0, "cornice": 150.0, "parapet": 190.0, "band": 170.0,
 	"plinth": 120.0, "pilaster": 170.0, "street_plate": 45.0, "house_mailbox": 70.0, "road_sign": 110.0, "road_works": 90.0, "guard_rail": 160.0,
@@ -1207,7 +1207,7 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var asset: StringName = piece["asset"]
 	if Kit.FLAT.has(asset):
 		return
-	if Kit.type_of(asset) == "home" and _add_home(body, piece):
+	if Kit.type_of(asset) in Kit.HOLLOW and _add_home(body, piece):
 		return
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)
@@ -1637,6 +1637,17 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 				for face: Array in [[c[0], c[1], r1], [c[0], r1, r0], [c[2], c[3], r0], [c[2], r0, r1], [c[3], c[0], r0], [c[1], c[2], r1]]:
 					var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0]).normalized()
 					paint.triangle(face[0], face[1], face[2], normal if normal.y > 0.0 else -normal, covering)
+	for patch in plan.paint:
+		if patch.has("far"):
+			# Fields keep their colour in the distance.
+			var corners: PackedVector2Array = patch["polygon"]
+			for index in 64:
+				var p: Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)].map(func(step: Vector2) -> Vector3:
+					var share := (Vector2(index % 8, index / 8) + step) / 8.0
+					var at := corners[0].lerp(corners[1], share.x).lerp(corners[3].lerp(corners[2], share.x), share.y)
+					return Vector3(at.x, Gen.terrain_height(plan.ground, at) + 0.35, at.y))
+				for triangle: Array in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
+					surfaces["paint"].triangle(triangle[0], triangle[1], triangle[2], Vector3.UP, patch["color"])
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			var outline: PackedVector2Array = plot["outline"]

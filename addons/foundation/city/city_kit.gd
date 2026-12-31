@@ -19,13 +19,15 @@ const MODERN := &"modern"
 const PERIODS: Array[StringName] = [MODERN, &"western", &"primitive", &"tribal", &"wasteland", &"future", &"noir", &"medieval"]
 
 ## Types to walk over or through.
-const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays", "rug", "crops", "garden_deck"]
+const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate", "parking_bays", "rug", "crops", "crop_field", "garden_deck"]
 ## Types that meet the ground in one post or trunk, with its thickness. They are placed and collide by it.
 const POSTS := {
 	"tree": 0.4, "street_tree": 0.5, "utility_pole": 0.35, "traffic_light": 0.25, "road_sign": 0.12, "flagpole": 0.2, "house_mailbox": 0.25,
 	"street_lamp": 0.2, "banner_pole": 0.3,
 }
 ## Roofs on posts, to walk under.
+## One model to walk into: solid walls, an open door and no floor.
+const HOLLOW: PackedStringArray = ["home", "garage"]
 const SHELTERS: PackedStringArray = ["pergola", "camo_net", "station_canopy", "hospital_canopy", "cemetery_gate", "plank_bridge"]
 ## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
 const SWAPS := {

@@ -22,6 +22,14 @@ const SHARES := {
 	Region.ADMINISTRATIVE: {&"U": 0.22, &"T": 0.18, &"+": 0.18, &"E": 0.2},
 	Region.INDUSTRIAL: {&"L": 0.35, &"U": 0.1},
 }
+## Suburbs repeat four houses all over: [width and depth, shape, floors]. The garage stands on the right of the
+## first two and on the left of the others.
+const PLANS := [[Vector2(13.0, 9.5), &"L", 1], [Vector2(11.0, 10.0), &"", 2], [Vector2(14.0, 9.5), &"T", 1], [Vector2(12.0, 10.5), &"L", 2]]
+const PLANNED: Array[StringName] = [&"suburb", &"gated"]
+const GARAGE := Vector2(4.0, 6.8)
+## Farms take whole blocks where they can. The house stands in the front corner.
+const FARMS := [Vector2(112.0, 108.0), Vector2(96.0, 84.0), Vector2(76.0, 60.0)]
+const FARMHOUSE := Rect2(8.0, 10.0, 13.0, 9.5)
 
 
 static func apply(result: Gen.AreaResult, zone: StringName) -> void:
@@ -32,7 +40,9 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
 		if not _make_usable(result, building, parcel, zone != Region.COMMERCIAL):
 			continue
-		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church"):
+		if StringName(result.inputs.get("district", "")) in PLANNED and _repeat_plan(result, building, parcel):
+			continue
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm"):
 			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.stable_id))
@@ -127,6 +137,43 @@ static func _largest_box(outline: PackedVector2Array) -> PackedVector2Array:
 						best = _box(box)
 					break
 	return best
+
+
+## Puts one of PLANS on a plot, with room for its garage if there is any. The meta "garage" is the middle of that.
+static func _repeat_plan(result: Gen.AreaResult, building: FoundationBuildingRecord, parcel: FoundationParcelRecord) -> bool:
+	if parcel == null or building.has_meta(&"church") or building.has_meta(&"need"):
+		return false
+	var index := posmod(hash(String(building.stable_id)), PLANS.size())
+	var plan: Array = PLANS[index]
+	var size: Vector2 = plan[0]
+	var frame := front_frame(building.footprint, building.frontage_direction)
+	var plot: PackedVector2Array = frame.affine_inverse() * parcel.boundary
+	var bounds := FoundationBlockRecord._bounds_for_boundary(plot)
+	var room := Geometry2D.offset_polygon(plot, -0.9)
+	if room.is_empty():
+		return false
+	for beside: float in [GARAGE.x + 0.8, 0.0]:
+		var wide := size.x + beside
+		var middle := bounds.get_center().x - wide * 0.5
+		for x: float in [middle, middle - 2.0, middle + 2.0, middle - 4.0, middle + 4.0]:
+			if not Geometry2D.clip_polygons(_box(Rect2(x, 0.0, wide, size.y)), room[0]).is_empty():
+				continue
+			var rng := RandomNumberGenerator.new()
+			rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_plan:%d" % index))
+			var cut := outline(_box(Rect2(Vector2.ZERO, size)), size, plan[1], rng)
+			var house := frame * Transform2D(0.0, Vector2(x + (beside if index > 1 else 0.0), 0.0))
+			building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(house * (cut["shape"] as PackedVector2Array), FoundationBuildingGenerationProfile.new()))
+			building.floor_count = mini(plan[2], Services.District.level()["floors"])
+			building.refresh_metrics(parcel.area)
+			building.refresh_massing()
+			building.set_meta(&"plan", index)
+			building.set_meta(&"shape", plan[1])
+			if not cut["wings"].is_empty():
+				building.set_meta(&"wings", cut["wings"].map(func(wing: PackedVector2Array) -> PackedVector2Array: return house * wing))
+			if beside > 0.0:
+				building.set_meta(&"garage", house * Vector2(-0.8 - GARAGE.x * 0.5 if index > 1 else size.x + 0.8 + GARAGE.x * 0.5, 1.0 + GARAGE.y * 0.5))
+			return true
+	return false
 
 
 ## Origin at the left front corner seen from inside, x along the front, y into the building.
@@ -272,7 +319,7 @@ static func _add_church(result: Gen.AreaResult, zone: StringName) -> void:
 	for index in buildings.size():
 		var building: FoundationBuildingRecord = buildings[(first + index) % buildings.size()]
 		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
-		if building.footprint.size() != 4 or parcel == null:
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"need") or building.has_meta(&"farm"):
 			continue
 		var frame := front_frame(building.footprint, building.frontage_direction)
 		var plot := Geometry2D.offset_polygon(frame.affine_inverse() * parcel.boundary, -1.2, Geometry2D.JOIN_MITER)
@@ -321,6 +368,17 @@ static func claim_site(result: Gen.AreaResult, streets: Array[Dictionary], need:
 		sites[claim["parcel"]] = {"need": need, "frame": claim["frame"]}
 		result.set_meta(&"sites", sites)
 		_level(result, claim["frame"], Services.NEEDS[need]["site"])
+
+
+static func claim_farms(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
+	for size: Vector2 in FARMS:
+		for attempt in 4:
+			var claim := _claim(result, streets, size)
+			if claim.is_empty():
+				break
+			var sites: Dictionary = result.get_meta(&"sites", {})
+			sites[claim["parcel"]] = {"need": &"", "frame": claim["frame"], "size": size}
+			result.set_meta(&"sites", sites)
 
 
 ## Makes a site as flat as the street in front of it, sloping up or down to its neighbours at the edge.
@@ -409,12 +467,17 @@ static func _add_halls(result: Gen.AreaResult) -> void:
 		if not sites.has(building.parent_id):
 			continue
 		var site: Dictionary = sites[building.parent_id]
-		var facts: Dictionary = Services.NEEDS[site["need"]]
-		building.set_meta(&"need", site["need"])
+		var facts: Dictionary = Services.NEEDS.get(site["need"], {"site": site.get("size"), "hall": FARMHOUSE.size, "floors": 2})
+		var at := Vector2((facts["site"].x - facts.get("hall", Vector2.ZERO).x) * 0.5, 8.0)
+		if site["need"] == &"":
+			building.set_meta(&"farm", true)
+			at = FARMHOUSE.position
+		else:
+			building.set_meta(&"need", site["need"])
 		if not facts.has("hall"):
 			continue
 		var hall: Vector2 = facts["hall"]
-		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(site["frame"] * _box(Rect2((facts["site"].x - hall.x) * 0.5, 8.0, hall.x, hall.y)), FoundationBuildingGenerationProfile.new()))
+		building.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(site["frame"] * _box(Rect2(at, hall)), FoundationBuildingGenerationProfile.new()))
 		building.floor_count = mini(facts["floors"], Services.District.level()["floors"])
 		building.validation_state = FoundationBuildingRecord.VALID
 		building.refresh_metrics(facts["site"].x * facts["site"].y)
