@@ -34,7 +34,9 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 	for y in range(count + 1):
 		for x in range(count + 1):
 			heights.append(region.bed_at(rect.position + Vector2(x, y) * step) - 0.15)
-	var color: Color = {Region.COMMERCIAL: Color("a7a7a2"), Region.INDUSTRIAL: Color("77756e"), Region.WILD: GREEN}.get(zone, GREEN)
+	var color := GREEN
+	if zone in [Region.COMMERCIAL, Region.INDUSTRIAL]:
+		color = Builder.ground_tone(FoundationTerrainSurface.Type.CONCRETE if zone == Region.COMMERCIAL and District.level()["motor"] else FoundationTerrainSurface.Type.GRAVEL)
 	for y in range(count):
 		for x in range(count):
 			var p: Array[Vector3] = []
@@ -56,7 +58,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 			var out: Vector3 = [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT][side]
 			surface.quad(ends[0], ends[1], ends[1] + Vector3.DOWN * SKIRT, ends[0] + Vector3.DOWN * SKIRT, out, color.darkened(0.2))
 	# In the colour of the roads nearby.
-	var tarmac := Color(Kit.TONES[District.level()["road"]]) if District.level().has("road") else Color(0.18, 0.18, 0.2)
+	var tarmac := District.road_color()
 	for street in region.streets(tile):
 		var a: Vector2 = street["a"].clamp(rect.position, rect.end)
 		var b: Vector2 = street["b"].clamp(rect.position, rect.end)

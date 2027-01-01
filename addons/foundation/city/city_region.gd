@@ -52,8 +52,8 @@ const OFFSHORE := 90.0
 ## Outer radius of the carriageway of a roundabout.
 const ROUND := 14.0
 ## Half the width of the carriageway and the width of each pavement, by kind of street. District.LEVELS has
-## those of other periods. A path is for walking only.
-const WIDTHS := {&"highway": Vector2(7.7, 2.8), &"avenue": Vector2(6.2, 2.8), &"street": Vector2(3.5, 2.2), &"lane": Vector2(2.4, 2.0), &"path": Vector2(0.0, 1.2)}
+## those of other periods. A path is for walking only, and only towns of the Old West have a main street.
+const WIDTHS := {&"main": Vector2(6.2, 2.8), &"highway": Vector2(7.7, 2.8), &"avenue": Vector2(6.2, 2.8), &"street": Vector2(3.5, 2.2), &"lane": Vector2(2.4, 2.0), &"path": Vector2(0.0, 1.2)}
 
 ## Districts with dead ends.
 const CLOSES: Array[StringName] = [&"suburb", &"gated", &"wealthy", &"trailer", &"projects"]
@@ -755,6 +755,11 @@ func _is_highway(vertical: bool, line: int) -> bool:
 	return line == pick if radius > 0 else posmod(line - pick, 5) == 0
 
 
+## The one wide street that a town of the Old West grew along. It runs beside the river and not across it.
+func _is_main(vertical: bool, line: int) -> bool:
+	return line == 0 and radius > 0 and vertical == (river.y != 0) and District.level().get("streets", {}).has(&"main")
+
+
 func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	var rect := tile_rect(tile)
 	var out: Array[Dictionary] = []
@@ -767,8 +772,10 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 			continue
 		var a := corners[side]
 		var b := corners[(side + 1) % 4]
-		out.append({"key": "avenue_%d" % side, "name": _line_name(side % 2 == 1, a.x if side % 2 == 1 else a.y), "a": a, "b": b, "avenue": true,
-			"kind": &"highway" if _is_highway(side % 2 == 1, roundi((a.x if side % 2 == 1 else a.y) / TILE)) else &"avenue"})
+		var line := roundi((a.x if side % 2 == 1 else a.y) / TILE)
+		var main := _is_main(side % 2 == 1, line)
+		out.append({"key": "avenue_%d" % side, "name": "Main Street" if main else _line_name(side % 2 == 1, a.x if side % 2 == 1 else a.y), "a": a, "b": b, "avenue": true,
+			"kind": &"main" if main else &"highway" if _is_highway(side % 2 == 1, line) else &"avenue"})
 	if not inside:
 		for side in 4:
 			out.append_array(_way_out(tile, beside[side]))
@@ -891,10 +898,10 @@ func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
 
 
 ## Whether a diagonal avenue runs through a tile: one line in four, for each of the two ways.
-## Not between the fields, nor through a place with a wall round it.
+## Not between the fields, nor through a place with a wall round it, nor in a town with a main street.
 func _diagonal(tile: Vector2i, way: int) -> bool:
 	var line := tile.x - tile.y if way == 0 else tile.x + tile.y
-	return is_city(tile) and not has_river(tile) and not _outside.has(tile) and district(tile) != &"country" and not District.DISTRICTS[district(tile)].has("wall") and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
+	return is_city(tile) and not District.level().get("streets", {}).has(&"main") and not has_river(tile) and not _outside.has(tile) and district(tile) != &"country" and not District.DISTRICTS[district(tile)].has("wall") and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
 
 
 ## Centres of the roundabouts in and at the corners of a tile, where diagonal avenues meet other streets.
@@ -937,8 +944,8 @@ func _grid(tile: Vector2i) -> Dictionary:
 	var quarters := [STEP, STEP * 2.0, STEP * 3.0]
 	if not shut_sides(tile).is_empty():
 		return {"angle": 0.0, "x": half, "y": quarters, "side": &"lane"}
-	# Nobody planned a medieval town: most of its lanes run askew or wind.
-	var crooked: bool = District.level().get("town_wall", false)
+	# Nobody planned a village or a medieval town: most of its lanes run askew or wind.
+	var crooked: bool = District.level().get("crooked", false)
 	match zone(tile):
 		INDUSTRIAL, ADMINISTRATIVE:
 			return {"angle": 0.0, "x": half, "y": half}

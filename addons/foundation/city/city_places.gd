@@ -605,7 +605,7 @@ static func _leaning(site: Site, asset: StringName, a: Vector2, b: Vector2, out:
 	var size: Vector3 = Kit.SIZES[asset] * Vector3(stretch, 1.0, 1.0)
 	var frame := Transform3D(basis, Vector3(at.x, (site.height(at + side * half) + site.height(at - side * half)) * 0.5 - 0.06, at.y))
 	site.city.street.append({"asset": asset, "transform": frame, "scale": Vector3(stretch, 1.0, 1.0), "size": size, "id": StringName("out_%d_%s" % [site.city.street.size(), asset])})
-	site.block(Gen.box_corners_2d(Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), frame.origin), size, -0.02))
+	site.block(Gen.box_corners_2d(Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), frame.origin).translated_local(Kit.center(asset) * Vector3(stretch, 1.0, 1.0)), size, -0.02))
 
 
 ## Stands open: its leaves are swung inwards.
@@ -628,6 +628,8 @@ static func _gate(site: Site, frame_asset: StringName, at: Vector2, out: Vector2
 		if part[0] != frame_asset:
 			site.block(swung)
 	site.block(Gen.box_corners_2d(frame, Vector3(Kit.SIZES[frame_asset].x * wider, 1.0, 3.0)))
+	# Its wings may reach further.
+	site.block(Gen.box_corners_2d(frame.translated_local(Kit.center(frame_asset)), Kit.SIZES[frame_asset] * Vector3(wider, 1.0, 1.0)))
 
 
 ## Fruit trees in rows with a cart between them.

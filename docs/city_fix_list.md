@@ -64,15 +64,15 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] Split levels, set-back top floors, roof houses for stairs and lifts, terraces, lean-to roofs, dormers, glass roofs on factories
 - [x] Porches, stoops, decks, carports, pergolas
 - [x] Ruined towers in the wasteland; up to seven floors, churches and cathedrals in the Old West
-- [ ] Buildings far away look like those nearby
+- [x] Buildings far away look like those nearby
 
 ## 6. Periods
 
 - [x] Medieval: town wall with gates, one great castle on high ground with its own wall, crooked lanes
-- [ ] Western: one main street; tribal and primitive: huts along paths
+- [x] Western: one main street; tribal and primitive: huts along paths
 - [x] Nothing from another age: medieval street lamps and factory chimneys, western power lines, sun banners in the future
 - [x] Three kinds of house per neighbourhood, and no loud colours outside the entertainment district
-- [ ] Worn buildings only where the district or their age explains it
+- [x] Worn buildings only where the district or their age explains it
 
 ## 7. Signs
 
@@ -81,4 +81,4 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 8. Speed
 
-- [ ] 60 frames per second at all times, with room left for a game: single slow frames of 30 to 60 ms while streaming
+- [x] 60 frames per second at all times, with room left for a game: single slow frames of 30 to 60 ms while streaming

@@ -58,6 +58,8 @@ var tiles: Dictionary = {}
 var _mutex := Mutex.new()
 ## Finished work as callables to run on the main thread, a few per frame.
 var _done: Array[Callable] = []
+## Nodes on their way out, and below them the parts that go first.
+var _old: Array = []
 var _tasks: Dictionary = {}
 ## Work waiting for a free thread: insides, near tiles, far tiles.
 var _waiting: Array[Array] = [[], [], []]
@@ -101,6 +103,8 @@ func _process(delta: float) -> void:
 		if not job.is_valid():
 			break
 		job.call()
+	while not _old.is_empty() and Time.get_ticks_usec() - start < (LEAVING_BUDGET if _leaving else BUDGET):
+		_take_down()
 	if _leaving:
 		return
 	_update()
@@ -120,7 +124,7 @@ func leave() -> void:
 		_retire(state.near)
 		state.near = null
 	tiles.clear()
-	while not _tasks.is_empty() or not _done.is_empty():
+	while not _tasks.is_empty() or not _done.is_empty() or not _old.is_empty():
 		await get_tree().process_frame
 
 
@@ -137,6 +141,9 @@ func _exit_tree() -> void:
 	for job in _done:
 		job.call()
 	_done.clear()
+	for node: Variant in _old:
+		if is_instance_valid(node) and node.get_parent() == null:
+			node.free()
 
 
 func _reap() -> void:
@@ -167,20 +174,14 @@ func _finish(node: Node3D, parent: Callable, ready: Callable) -> void:
 	var parts: Array = []
 	var branches: Array[Node] = [node]
 	for child in node.get_children():
-		if child.get_child_count() > BATCH:
+		if child.get_child_count() > BATCH and not child is CollisionObject3D:
 			branches.append(child)
 	for branch in branches:
-		var batch: Array[Node] = []
-		for index in range(branch.get_child_count() - 1, -1, -1):
-			var child := branch.get_child(index)
-			if branch == node and child in branches:
-				continue
-			branch.remove_child(child)
-			batch.append(child)
-			if batch.size() == BATCH or branch == node:
-				parts.append([branch, batch])
-				batch = []
-		parts.append([branch, batch])
+		var children := branch.get_children().filter(func(child: Node) -> bool: return not (branch == node and child in branches))
+		for index in range(children.size() - 1, -1, -1):
+			branch.remove_child(children[index])
+		for batch in _batches(children, 1 if branch == node else BATCH):
+			parts.append([branch, batch])
 	var jobs: Array[Callable] = []
 	jobs.append(func() -> void:
 		var target: Node = parent.call()
@@ -205,25 +206,45 @@ func _finish(node: Node3D, parent: Callable, ready: Callable) -> void:
 	_mutex.unlock()
 
 
+## Splits nodes into portions of about equal work. A body with many shapes takes as long as several models.
+static func _batches(nodes: Array[Node], most: int) -> Array[Array]:
+	var out: Array[Array] = []
+	var weight := most
+	for node in nodes:
+		if weight >= most:
+			out.append([])
+			weight = 0
+		out[-1].append(node)
+		weight += 1 + node.get_child_count() / BATCH
+	return out
+
+
 ## Removes a node over several frames.
 func _retire(node: Node3D) -> void:
-	if node == null:
+	if node != null:
+		node.visible = false
+		_old.append(node)
+
+
+## Frees one piece of what is no longer wanted, from the leaves down.
+func _take_down() -> void:
+	var node: Variant = _old[-1]
+	if not is_instance_valid(node):
+		# It went with its parent.
+		_old.pop_back()
 		return
-	node.visible = false
-	var jobs: Array[Callable] = []
-	for child in node.get_children():
+	var child: Node = node.get_child(-1) if node.get_child_count() > 0 else null
+	if child == null:
+		_old.pop_back()
+		node.free()
+	elif child.is_in_group(&"foundation_elevators") or child.get_child_count() == 0:
 		# An elevator is a machine that needs all of its parts until it goes.
-		if child.is_in_group(&"foundation_elevators"):
-			continue
-		for first in range(0, child.get_child_count(), BATCH):
-			var batch := child.get_children().slice(first, first + BATCH)
-			jobs.append(func() -> void:
-				for grandchild: Node in batch:
-					grandchild.free())
-	jobs.append(func() -> void: node.free())
-	_mutex.lock()
-	_done.append_array(jobs)
-	_mutex.unlock()
+		child.free()
+	else:
+		if child is CollisionObject3D:
+			# In the world, a body is put together again for every shape it loses.
+			node.remove_child(child)
+		_old.append(child)
 
 
 static func _distance(tile: Vector2i, point: Vector2) -> float:
@@ -404,7 +425,7 @@ func is_ready_at(point: Vector2) -> bool:
 
 ## True when nothing is being built or taken down.
 func is_idle() -> bool:
-	return _tasks.is_empty() and _done.is_empty() and _waiting.all(func(queue: Array) -> bool: return queue.is_empty())
+	return _tasks.is_empty() and _done.is_empty() and _old.is_empty() and _waiting.all(func(queue: Array) -> bool: return queue.is_empty())
 
 
 func has_ground(point: Vector2) -> bool:

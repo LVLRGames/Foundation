@@ -563,7 +563,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays", "roundabout", "median", "overpass", "gantry_sign"]:
 			continue
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
-		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])
+		var solid: Array = Kit.SOLID.get(piece["asset"], [Kit.center(piece["asset"]), Kit.SIZES[piece["asset"]]])
 		var frame: Transform3D = piece["transform"]
 		var shape := Gen.box_corners_2d(frame.translated_local(solid[0] * scale * Vector3(1, 0, 1)), solid[1] * scale, -0.025)
 		if piece.has("indoor"):

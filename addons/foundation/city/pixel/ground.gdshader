@@ -12,6 +12,8 @@ uniform float bare = 0.0;
 uniform bool one_pattern = false;
 // From the green of the terrain to one the palette has in every tone: the nearest to the terrain's own is lemon in the sun.
 const vec3 CALM = vec3(-0.035, -0.118, 0.059);
+// The nearest colour to the grey of concrete is cream: a touch of blue makes it grey again.
+const vec3 COOL = vec3(-0.01, 0.02, 0.07);
 // Replaces the vertex colours when it is not transparent.
 uniform vec4 dye = vec4(0.0);
 
@@ -24,7 +26,7 @@ void vertex() {
 void fragment() {
 	bool green = !one_pattern && COLOR.g > COLOR.r;
 	float layer = green ? grass : bare;
-	vec3 tint = COLOR.rgb + (green ? CALM * smoothstep(0.0, 0.1, COLOR.g - COLOR.r) : vec3(0.0));
+	vec3 tint = COLOR.rgb + (green ? CALM * smoothstep(0.0, 0.1, COLOR.g - COLOR.r) : COLOR.r - COLOR.b < 0.04 && COLOR.r > 0.5 ? COOL : vec3(0.0));
 	vec2 cell = texture(patterns, vec3(at, layer)).rg;
 	float tone = clamp(cell.r * 255.0 / 63.0, 0.0, 4.0);
 	// The pattern decides which colour wins where two kinds of ground meet, so the border is made of pixels.

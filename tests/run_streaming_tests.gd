@@ -97,7 +97,7 @@ func _test_region() -> void:
 				kinds[street["kind"]] = true
 			kinds["dead end"] = kinds.get("dead end", false) or not region.streets(tile)[0]["ends"].is_empty()
 			kinds["flyover"] = kinds.get("flyover", false) or not region.flyovers(tile).is_empty()
-		var expected := Region.WIDTHS.keys() if District.level()["motor"] else [&"avenue", &"street", &"lane"]
+		var expected := Region.WIDTHS.keys().filter(func(kind: StringName) -> bool: return kind != &"main") if District.level()["motor"] else [&"avenue", &"street", &"lane"]
 		kinds_ok = kinds_ok and kinds.has_all(expected) and kinds["dead end"]
 		over += int(kinds["flyover"])
 		if not kinds_ok:
@@ -269,7 +269,7 @@ func _check_places(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringN
 				wrong.append("the way into %s is built up" % name)
 		for piece in plan.street:
 			var foot := (piece["transform"] as Transform3D).affine_inverse() * Vector3(at.x + front["in"].x * 0.8, piece["transform"].origin.y + 0.5, at.y + front["in"].y * 0.8)
-			var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, piece["size"]])
+			var solid: Array = Kit.SOLID.get(piece["asset"], [Kit.center(piece["asset"]), piece["size"]])
 			if absf(foot.x - solid[0].x) < solid[1].x * 0.5 and absf(foot.z - solid[0].z) < solid[1].z * 0.5 and not Kit.FLAT.has(piece["asset"]) and not Kit.type_of(piece["asset"]) in Kit.SHELTERS \
 					and not Kit.type_of(piece["asset"]).contains("gate") and not Kit.type_of(piece["asset"]) in Kit.HOLLOW:
 				wrong.append("%s stands in the way into %s at %s from %s" % [piece["asset"], name, at.round(), -front["in"]])

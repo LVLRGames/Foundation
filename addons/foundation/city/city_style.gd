@@ -282,6 +282,10 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			building.refresh_massing()
 		if not building.has_meta(&"church") and not building.has_meta(&"farm") and item.look.roof == &"flat":
 			_raise(item, region.density(tile), _rng(result, item, "tower"))
+			if District.level().get("crooked", false) and item.look.stages.is_empty() and item.need != &"town_hall" and (building.footprint.size() == 4 or building.has_meta(&"wings")):
+				# Straw and shingles only keep the rain out on a slope.
+				item.look.roof = &"gable" if item.look.pick % 3 > 0 else &"hip"
+				item.look.rise = 0.9
 
 
 ## What stands on the walkable floors: the rest of a tower, a few more floors of the same house, or a storey over
@@ -737,7 +741,7 @@ static func _dress_tower(item: RefCounted, look: Look, base: float) -> void:
 ## Is this a bright blue, purple or pink?
 static func _loud(wall: String) -> bool:
 	var color := Color(Kit.TONES.get(wall, "808080"))
-	return color.s > 0.4 and color.h > 0.42 and color.h < 0.95
+	return color.h > 0.36 and color.h < 0.935 and color.s > (0.4 if color.h < 0.62 and color.v < 0.75 else 0.17)
 
 
 ## Name, lamps and sign at the entrance of a tower.
@@ -867,6 +871,9 @@ static func _overgrow(item: RefCounted, look: Look, wall: Dictionary, rng: Rando
 	var share: float = GROWTH.get(Kit.period, 0.0)
 	if look.district in SHABBY:
 		share += 0.25
+	elif look.era == NEW and share < 0.1:
+		# A new house that is looked after has clean walls.
+		return
 	var options: Array = Kit.GROUPS.get(type, [])
 	if options.is_empty() or wall["length"] < 3.5:
 		return
