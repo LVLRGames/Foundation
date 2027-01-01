@@ -1139,7 +1139,12 @@ static func _furnish(
 	# A small room often has just one arrangement that holds everything.
 	for attempt in (TRIES if room.area < SMALL_ROOM * 3.0 else 1):
 		var tried := before.duplicate()
-		for choice: Variant in must:
+		var order: Array = must.duplicate()
+		var score := 0
+		if attempt > TRIES / 2 and attempt % 2 == 1:
+			# The tub takes the only wall: first what a bathroom cannot do without.
+			order.reverse()
+		for choice: Variant in order:
 			var names: Array = choice.duplicate() if choice is Array else [choice]
 			if attempt >= TRIES / 2:
 				# A shower instead of a tub, a narrower bed.
@@ -1151,10 +1156,12 @@ static func _furnish(
 					# Rather in front of a window than nowhere. The way through a big room is checked once, at the end.
 					stands = stands or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, free, tried, rng, clear, entry, _pull(theme, name) if attempt < 2 else 0.0, grid if room.area < WIDE_ROOM else null, stops)
 				free = []
-		if tried.size() > most:
-			most = tried.size()
+			score += int(stands and &"toilet" in names)
+		score += tried.size() * 2
+		if score > most:
+			most = score
 			groups = tried
-		if most >= before.size() + must.size():
+		if tried.size() >= before.size() + must.size():
 			break
 	if theme.has("columns") and room.area > COLUMNS:
 		_place_columns(wall_group.call(&"column_tall" if room_height > 3.4 else &"column"), room.boundary, elevation, doors + windows, groups)
