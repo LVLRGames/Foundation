@@ -39,7 +39,7 @@ const PASSAGE := 1.6
 ## Smallest depth of a row of rooms beside a hallway.
 const BAND := 3.2
 ## A room behind the front door for visitors: [depth, width].
-const FOYERS := {APARTMENTS: [4.2, 5.4], FLATS_OVER_SHOP: [3.6, 4.4], OFFICE: [5.4, 7.6], CLINIC: [5.6, 7.6]}
+const FOYERS := {APARTMENTS: [4.2, 5.4], FLATS_OVER_SHOP: [6.0, 4.4], OFFICE: [5.4, 7.6], CLINIC: [5.6, 7.6]}
 ## Offices this deep get an anteroom.
 const SUITE := 6.4
 ## From the middle of a workshop's gate to the wall between it and the shop.
@@ -68,7 +68,22 @@ const LENGTHS := {
 	&"wc": [1.9, 2.1], &"laundry": [2.0, 2.4], &"storage": [1.9, 2.3], &"great_room": [6.0, 11.0], &"galley": [3.6, 5.4], &"open_office": [5.0, 9.0],
 	&"office": [3.0, 3.8], &"meeting": [3.8, 5.0], &"break_room": [3.2, 4.4], &"waiting": [3.4, 5.5],
 	&"exam": [2.8, 3.4], &"lab": [3.8, 5.0], &"shop": [4.0, 9.0], &"cafe": [4.0, 8.0], &"warehouse": [5.0, 12.0], &"stock": [2.6, 4.0],
+	&"classroom": [5.6, 8.0], &"lecture_hall": [8.0, 12.0], &"council_chamber": [7.5, 12.0], &"courtroom": [7.5, 12.0], &"squad_room": [5.5, 9.0],
+	&"library": [5.0, 8.0], &"canteen": [5.0, 9.0], &"mess": [3.4, 5.5], &"laboratory": [5.0, 7.5], &"med_bay": [5.0, 7.5], &"surgery": [4.4, 5.6],
+	&"cells": [3.6, 6.5], &"bunk_room": [3.4, 5.5], &"armoury": [3.0, 4.5], &"engine_hall": [6.0, 16.0], &"great_hall": [8.0, 15.0], &"shrine": [4.4, 7.0],
+	&"hearth_hall": [4.4, 7.0], &"cave": [4.0, 7.0], &"solar": [3.8, 6.0], &"parlour": [4.4, 6.5], &"den": [2.6, 3.8],
 }
+## So many of these are enough for one floor; after that the rooms grow.
+const MOST := {&"bedroom": 4, &"small_bedroom": 3, &"den": 3, &"bunk_room": 2, &"stock": 3, &"office": 6}
+## Rooms that city_plans.gd asks for, and the ordinary room that each has the walls and doors of.
+const BUILT_AS := {
+	&"classroom": &"open_office", &"lecture_hall": &"open_office", &"council_chamber": &"open_office", &"courtroom": &"open_office", &"squad_room": &"open_office",
+	&"library": &"open_office", &"canteen": &"break_room", &"mess": &"break_room", &"laboratory": &"lab", &"med_bay": &"lab", &"surgery": &"lab", &"cells": &"meeting",
+	&"bunk_room": &"guest_room", &"armoury": &"stock", &"great_hall": &"open_office", &"shrine": &"meeting", &"engine_hall": &"warehouse",
+	&"hearth_hall": &"living_kitchen", &"cave": &"living_kitchen", &"solar": &"living", &"parlour": &"living", &"den": &"small_bedroom",
+}
+## A floor with bedrooms deeper than this is divided into flats.
+const LODGING := 8.0
 ## Rooms that people stay in, so they need an outside wall.
 const HABITABLE: Array[StringName] = [
 	&"great_room", &"living", &"living_kitchen", &"studio", &"kitchen", &"dining", &"bedroom", &"small_bedroom", &"guest_room", &"study",
@@ -91,6 +106,8 @@ const OPEN_PAIRS := [[&"hall", &"great_room"], [&"living", &"dining"], [&"dining
 class Cell:
 	extends RefCounted
 	var type: StringName
+	## What it is for, when city_plans.gd says so.
+	var use := &""
 	var rect: Rect2
 	var shape := PackedVector2Array()
 	## Cells this one should get its door from, best first.
@@ -113,6 +130,10 @@ class Level:
 	var hatches: Array[PackedVector2Array] = []
 	## How many room programmes have been handed out.
 	var programs := 0
+	## Rooms of city_plans.gd that still need a place, and those that fill the rest of the floor.
+	var todo: Array[StringName] = []
+	var again: Array[StringName] = []
+	var main := &""
 	var penalty := 0.0
 
 
@@ -132,6 +153,8 @@ class Layout:
 class Draft:
 	extends RefCounted
 	var kind: StringName
+	## One of city_plans.gd, or empty.
+	var plan: Dictionary = {}
 	var usable: PackedVector2Array
 	var bounds: Rect2
 	var turned := false
@@ -194,7 +217,7 @@ static func kind_for(building: FoundationBuildingRecord, use: StringName, allows
 ## middle of the gate of a workshop beside the shop.
 static func generate(
 	footprint: PackedVector2Array, door_start: Vector2, door_end: Vector2, floor_count: int, kind: StringName, seed: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false, lifts := true, gate := Vector2.INF
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false, lifts := true, gate := Vector2.INF, plan := {}
 ) -> Layout:
 	var along := (door_end - door_start).normalized()
 	var middle := (door_start + door_end) * 0.5
@@ -226,7 +249,7 @@ static func generate(
 		for attempt in range(ATTEMPTS):
 			var rng := RandomNumberGenerator.new()
 			rng.seed = FoundationSeed.derive(seed, StringName("city_layout:%d" % attempt))
-			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open, lifts, (to_local * gate).x if gate.is_finite() else 0.0)
+			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open, lifts, (to_local * gate).x if gate.is_finite() else 0.0, plan)
 			if layout != null and (best == null or layout.penalty < best.penalty - 0.001):
 				best = layout
 				if best.penalty < GOOD:
@@ -235,8 +258,30 @@ static func generate(
 			break
 	if best == null or best.penalty >= BROKEN:
 		best = _open_plan(usable, kind)
+		if not plan.get("ground", []).is_empty():
+			_furnish_as(best.ground.cells[0], plan["ground"][0])
+	var levels: Array[Level] = [best.ground]
+	if best.upper != null:
+		levels.append(best.upper)
+	for level in levels:
+		_make_beds(level, kind, best.upper == null, plan)
+	# The fire burns upstairs where there was only room for stores below.
+	if kind == HOUSE and plan.has("only") and best.upper != null and not levels.any(func(level: Level) -> bool: return level.cells.any(func(cell: Cell) -> bool: return cell.type in [&"living_kitchen", &"studio"])):
+		for cell in best.upper.cells:
+			if cell.type == &"living":
+				_furnish_as(cell, plan["ground"][0])
+				break
 	best.frame = frame
 	return best
+
+
+## A home too small for a bedroom is a studio: one room to cook, live and sleep in.
+static func _make_beds(level: Level, kind: StringName, alone: bool, plan: Dictionary) -> void:
+	if plan.has("only") or not (alone and kind == HOUSE or kind == APARTMENTS):
+		return
+	for cell in level.cells:
+		if cell.type == &"living_kitchen" and not level.cells.any(func(other: Cell) -> bool: return other.unit == cell.unit and other.type in [&"bedroom", &"small_bedroom"]):
+			cell.type = &"studio"
 
 
 ## Last resort for a footprint no layout fits: one room.
@@ -255,18 +300,20 @@ static func _open_plan(usable: PackedVector2Array, kind: StringName) -> Layout:
 
 static func _attempt(
 	usable: PackedVector2Array, floors: int, kind: StringName, rng: RandomNumberGenerator, attempt: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool, lifts: bool, gate: float
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool, lifts: bool, gate: float, plan: Dictionary
 ) -> Layout:
 	var draft := Draft.new()
 	draft.kind = kind
+	# Where nothing else fits, an old house may have a hallway after all.
+	draft.plan = plan.merged({"hall": true}, true) if plan.has("hall") and attempt * 3 > ATTEMPTS * 2 else plan
 	draft.usable = usable
 	draft.bounds = FoundationBlockRecord._bounds_for_boundary(usable)
 	draft.rng = rng
 	draft.floors = floors
-	draft.compact = kind == HOUSE and floors == 1 and rng.randf() < 0.35
+	draft.compact = kind == HOUSE and floors == 1 and plan.is_empty() and rng.randf() < 0.35
 	draft.lifts = lifts
 	draft.gate = gate
-	draft.open = open and kind == HOUSE and not draft.compact and attempt % 3 != 2 and _area(usable) > 90.0
+	draft.open = open and kind == HOUSE and plan.is_empty() and not draft.compact and attempt % 3 != 2 and _area(usable) > 90.0
 	var size := draft.bounds.size
 	var layout := Layout.new()
 	layout.kind = kind
@@ -275,7 +322,7 @@ static func _attempt(
 		draft.turned = size.y > size.x
 	else:
 		# A shop fills the front, so its hallway has to run across the building.
-		draft.turned = attempt % 2 == 1 and not kind in FRONT_ROOM
+		draft.turned = attempt % 2 == 1 and not kind in FRONT_ROOM and draft.plan.get("hall", true)
 	draft.s0 = draft.bounds.position.y if draft.turned else draft.bounds.position.x
 	draft.s1 = draft.bounds.end.y if draft.turned else draft.bounds.end.x
 	draft.t0 = draft.bounds.position.x if draft.turned else draft.bounds.position.y
@@ -334,7 +381,7 @@ static func _set_out_bands(draft: Draft) -> bool:
 			if draft.t1 - draft.foyer_span.y < 3.0:
 				draft.foyer_span.y = draft.t1
 	else:
-		if (draft.kind in FRONT_ROOM or draft.open) and draft.floors == 1:
+		if (draft.kind in FRONT_ROOM or draft.open) and draft.floors == 1 or not draft.plan.get("hall", true):
 			# Nobody needs a hallway behind a shop, a diner or an open living space: the back rooms open straight onto it.
 			hall = 0.0
 		if depth < BAND * 2.0 + hall:
@@ -349,6 +396,9 @@ static func _set_out_bands(draft: Draft) -> bool:
 		if not draft.kind in FRONT_ROOM and hall > 0.0:
 			# Nearly square, so that it is a room and not another hallway.
 			var width := clampf(front * rng.randf_range(0.8, 1.1), 5.0, FOYERS[draft.kind][1] + 1.4) if FOYERS.has(draft.kind) else 3.2
+			if draft.kind == HOUSE and maxf(-draft.s0, draft.s1) - width * 0.5 < LENGTHS[&"living_kitchen"][0]:
+				# In a narrow house the living room needs the space more.
+				width = 2.3
 			draft.lobby = Vector2(-width * 0.5, width * 0.5)
 			# No sliver rooms beside the entrance.
 			if draft.lobby.x - draft.s0 < 2.2:
@@ -383,9 +433,9 @@ static func _set_out_bands(draft: Draft) -> bool:
 
 
 static func _band_level(draft: Draft, ground: bool) -> Level:
-	var level := Level.new()
 	if draft.hall1 - draft.hall0 < 0.1:
-		return _shop_level(draft)
+		return _shop_level(draft, ground)
+	var level := _level(draft, ground)
 	var hall_type := &"corridor"
 	var foyer := draft.foyer if ground else 0.0
 	if ground and draft.turned and foyer == 0.0:
@@ -399,11 +449,14 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 		level.cells[hall].links.append(level.root)
 		# These rooms have the windows to the street, so no stores go here.
 		var beside: Array = {OFFICE: [&"meeting", &"waiting"], CLINIC: [&"waiting", &"office"], SHOP: [SHOP, SHOP], CAFE: [CAFE, CAFE], FLATS_OVER_SHOP: [SHOP, SHOP], APARTMENTS: [&"office", &"break_room"]}.get(draft.kind, [&"office", &"storage"])
+		if draft.plan.has("front"):
+			beside = draft.plan["front"].duplicate()
 		for side in 2:
 			var t := Vector2(draft.t0, draft.foyer_span.x) if side == 0 else Vector2(draft.foyer_span.y, draft.t1)
 			if t.y - t.x > 0.1:
 				var kind: StringName = beside.pop_front()
 				_cell(level, draft, kind if t.y - t.x > 2.6 else &"storage", draft.s0, s0, t.x, t.y, [level.root])
+				level.todo.erase(kind)
 	var has_lobby := ground and draft.lobby != Vector2.ZERO
 	if has_lobby:
 		var type: StringName = {HOUSE: &"hall", OFFICE: &"reception", CLINIC: &"reception"}.get(draft.kind, &"lobby")
@@ -448,8 +501,8 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 
 
 ## One storey with one large room in front, a shop or an open living space, and the other rooms straight behind it.
-static func _shop_level(draft: Draft) -> Level:
-	var level := Level.new()
+static func _shop_level(draft: Draft, ground: bool) -> Level:
+	var level := _level(draft, ground)
 	var side := signf(draft.gate)
 	var end := draft.s1 if side > 0.0 else draft.s0
 	var split := draft.gate - side * WORKSHOP
@@ -457,15 +510,37 @@ static func _shop_level(draft: Draft) -> Level:
 		draft.s1 = split
 	elif side < 0.0:
 		draft.s0 = split
-	var back := {"a": draft.s0, "b": draft.s1, "near": draft.hall0, "far": draft.t1, "side": 1}
-	level.root = _cell(level, draft, &"great_room" if draft.open else draft.kind, draft.s0, draft.s1, draft.t0, draft.hall0)
+	var main: StringName = level.todo.pop_front() if not level.todo.is_empty() else &"great_room" if draft.open else draft.kind
+	level.root = _cell(level, draft, main, draft.s0, draft.s1, draft.t0, draft.hall0)
 	level.programs = 1
 	if side != 0.0:
 		# A car needs the whole depth of the building.
 		_cell(level, draft, &"workshop", minf(split, end), maxf(split, end), draft.t0, draft.t1, [level.root])
-	_trim(level, draft, back)
-	if back["b"] - back["a"] > 0.3:
-		_fill_segment(level, draft, back, true, level.root)
+	var cuts: Array[float] = [draft.s0, draft.s1]
+	if draft.core != Vector2.ZERO:
+		cuts = [draft.s0, draft.core.x, draft.core.y, draft.s1]
+		_add_core(level, draft, level.root)
+	for index in range(0, cuts.size(), 2):
+		var back := {"a": cuts[index], "b": cuts[index + 1], "near": draft.hall0, "far": draft.t1, "side": 1}
+		_trim(level, draft, back)
+		if back["b"] - back["a"] > 0.3:
+			_fill_segment(level, draft, back, ground, level.root)
+	return level
+
+
+## An empty floor and what city_plans.gd wants on it.
+static func _level(draft: Draft, ground: bool) -> Level:
+	var level := Level.new()
+	var list := "ground" if ground else "upper"
+	if ground and draft.floors == 1 and draft.plan.has("only"):
+		list = "only"
+	# With shops on both sides of the entrance there is no need for another one behind it.
+	level.programs = int(ground and draft.kind == FLATS_OVER_SHOP and draft.foyer > 0.0)
+	level.todo.assign(draft.plan.get(list, []))
+	if not level.todo.is_empty():
+		level.main = level.todo[0]
+	if draft.plan.has("again"):
+		level.again.assign(draft.plan["again"][0 if ground else 1])
 	return level
 
 
@@ -534,49 +609,77 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 	if level.root != hall:
 		links.append(level.root)
 	var flats := draft.kind == APARTMENTS or (draft.kind == FLATS_OVER_SHOP and not ground)
+	# Lodgers get rooms of their own behind a long wall instead of a bed at the end of a tunnel.
+	var reach := Vector2(a, b)
+	if not draft.plan.is_empty() and draft.hall1 - draft.hall0 > 0.1:
+		# The hallway may end before the building does; then the outer room gets the rest.
+		while reach.x < b and not Geometry2D.is_point_in_polygon(_point(draft, reach.x + 0.1, near - signf(far - near) * 0.4), draft.usable):
+			reach.x += 0.2
+		while reach.y > reach.x and not Geometry2D.is_point_in_polygon(_point(draft, reach.y - 0.1, near - signf(far - near) * 0.4), draft.usable):
+			reach.y -= 0.2
+	flats = flats or depth > LODGING and reach == Vector2(a, b) and not level.again.is_empty() and level.again[0] in [&"guest_room", &"small_bedroom"]
 	if flats and b - a >= 3.6 and depth >= 2.6 and (b - a) * depth >= 24.0:
 		_add_flats(level, draft, a, b, near, far, links)
 		return
-	var wanted := _program(draft, level.programs, ground, segment["side"])
-	if wanted[0] == &"great_room" and (b - a < LENGTHS[&"great_room"][0] or depth < 4.4):
-		wanted[0] = &"living_kitchen"
-	# A stretch too short for its main room leaves that room to the next stretch.
-	if b - a < LENGTHS[wanted[0]][0]:
-		_cell(level, draft, &"storage" if b - a >= 1.4 else &"void", a, b, near, far, links)
-		return
-	level.programs += 1
 	var types: Array[StringName] = []
-	var smallest := 0.0
-	while true:
-		# More of the same only up to a point; after that the rooms grow instead.
-		var repeats: Array[StringName] = wanted.filter(func(each: StringName) -> bool: return each in REPEATS and types.count(each) + level.cells.filter(func(cell: Cell) -> bool: return cell.type == each).size() < (2 if draft.kind == HOUSE else 4))
-		if types.size() >= wanted.size() and (repeats.is_empty() or (ground and draft.kind in FRONT_ROOM)):
-			break
-		var type: StringName = wanted[types.size()] if types.size() < wanted.size() else repeats[types.size() % repeats.size()]
-		var need: float = LENGTHS[type][0]
-		if smallest + need > b - a:
-			break
-		types.append(type)
-		smallest += need
-		var preferred := 0.0
-		for each in types:
-			preferred += LENGTHS[each][1]
-		if preferred >= (b - a) * 0.92 and not (&"bathroom" in wanted and not &"bathroom" in types):
-			break
+	if draft.plan.has("ground" if ground else "upper"):
+		types = _hand_out(level, reach.y - reach.x)
+		if types.is_empty():
+			_cell(level, draft, &"storage" if b - a >= 1.4 else &"void", a, b, near, far, links)
+			return
+		if draft.lobby != Vector2.ZERO and absf(b - draft.lobby.x) < 0.1:
+			# The first one lies beside the entrance.
+			types.reverse()
+	else:
+		var wanted := _program(draft, level.programs, ground, segment["side"])
+		if wanted[0] == &"great_room" and (b - a < LENGTHS[&"great_room"][0] or depth < 4.4):
+			wanted[0] = &"living_kitchen"
+		# A stretch too short for its main room leaves that room to the next stretch.
+		if b - a < LENGTHS[wanted[0]][0]:
+			_cell(level, draft, &"storage" if b - a >= 1.4 else &"void", a, b, near, far, links)
+			return
+		level.programs += 1
+		var smallest := 0.0
+		while true:
+			# More of the same only up to a point; after that the rooms grow instead.
+			var repeats: Array[StringName] = wanted.filter(func(each: StringName) -> bool: return each in REPEATS and types.count(each) + level.cells.filter(func(cell: Cell) -> bool: return cell.type == each).size() < (2 if draft.kind == HOUSE else 4))
+			if types.size() >= wanted.size() and (repeats.is_empty() or (ground and draft.kind in FRONT_ROOM)):
+				break
+			var type: StringName = wanted[types.size()] if types.size() < wanted.size() else repeats[types.size() % repeats.size()]
+			var need: float = LENGTHS[type][0]
+			# A bathroom can do with less.
+			if smallest + need - (0.5 if type == &"bathroom" else 0.0) > b - a:
+				break
+			types.append(type)
+			smallest += need
+			var preferred := 0.0
+			for each in types:
+				preferred += LENGTHS[each][1]
+			if preferred >= (b - a) * 0.92 and not (&"bathroom" in wanted and not &"bathroom" in types):
+				break
 	var ideal := 0.0
 	for type in types:
 		ideal += LENGTHS[type][1] if LENGTHS.has(type) else 1.0
 	if draft.kind in FRONT_ROOM and draft.rng.randf() < 0.5:
 		types.reverse()
-	var cursor := a
-	for type in types:
-		var end: float = cursor + (b - a) * (LENGTHS[type][1] if LENGTHS.has(type) else 1.0) / ideal
+	var cursor := reach.x
+	for index in types.size():
+		var type := types[index]
+		var end: float = cursor + (reach.y - reach.x) * (LENGTHS[type][1] if LENGTHS.has(type) else 1.0) / ideal
+		if index == 0:
+			cursor = a
+		if index == types.size() - 1:
+			end = b
 		# Deep bathrooms become two: one on the hallway, one for the bedroom next door.
 		if type in [&"bathroom", &"wc", &"laundry", &"storage"] and depth > 4.6:
 			var split := near + (far - near) * clampf(2.7 / depth, 0.4, 0.6)
 			_cell(level, draft, type, cursor, end, near, split, links)
 			_cell(level, draft, &"ensuite" if type == &"bathroom" else &"storage", cursor, end, split, far)
-		elif depth >= SUITE and draft.kind in [OFFICE, CLINIC] and level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"anteroom").size() < 2 and (type == &"office" or (type == &"exam" and draft.rng.randf() < 0.5)):
+		elif type == &"bedroom" and not &"bathroom" in types and draft.kind == HOUSE and draft.plan.is_empty() and depth > 6.4:
+			# A bathroom beside it did not fit, so it lies behind.
+			_cell(level, draft, type, cursor, end, near, far - signf(far - near) * 2.3, links)
+			_cell(level, draft, &"ensuite", cursor, end, far - signf(far - near) * 2.3, far)
+		elif depth >= SUITE and draft.plan.is_empty() and draft.kind in [OFFICE, CLINIC] and level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"anteroom").size() < 2 and (type == &"office" or (type == &"exam" and draft.rng.randf() < 0.5)):
 			# A secretary or nurse sits in front, the office or surgery lies behind at the windows.
 			var split := near + (far - near) * clampf(3.0 / depth, 0.38, 0.47)
 			var front := _cell(level, draft, &"anteroom", cursor, end, near, split, links)
@@ -584,6 +687,28 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 		else:
 			_cell(level, draft, type, cursor, end, near, far, links)
 		cursor = end
+
+
+## The next rooms of the list that fit on `length` metres, and more of the same while there is space.
+static func _hand_out(level: Level, length: float) -> Array[StringName]:
+	var types: Array[StringName] = []
+	var least := 0.0
+	var good := 0.0
+	for room: StringName in level.todo.duplicate():
+		if good < length * 0.9 and least + LENGTHS[room][0] <= length:
+			types.append(room)
+			level.todo.erase(room)
+			least += LENGTHS[room][0]
+			good += LENGTHS[room][1]
+	while good < length * 0.9 and not level.again.is_empty():
+		var room: StringName = level.again[types.size() % level.again.size()]
+		var built: StringName = BUILT_AS.get(room, room)
+		if least + LENGTHS[room][0] > length or types.count(room) + level.cells.filter(func(cell: Cell) -> bool: return cell.type == built).size() >= MOST.get(room, 12):
+			break
+		types.append(room)
+		least += LENGTHS[room][0]
+		good += LENGTHS[room][1]
+	return types
 
 
 ## Room types along one stretch of hallway, best first; everything after the first repeats.
@@ -673,7 +798,7 @@ static func _add_flats(level: Level, draft: Draft, a: float, b: float, near: flo
 			_cell(level, draft, &"bathroom", w0, w1, near, split, [living])
 			_cell(level, draft, &"bedroom", w0, w1, bed, far, [living])
 			if absf(bed - split) > 0.1:
-				_cell(level, draft, &"laundry", w0, w1, split, bed, [living])
+				_cell(level, draft, &"laundry" if absf(bed - split) * wing < 12.0 else &"study", w0, w1, split, bed, [living])
 			if second:
 				var small := far - side * minf(depth, 6.0)
 				if absf(small - near) < 1.8:
@@ -699,7 +824,7 @@ static func _add_flats(level: Level, draft: Draft, a: float, b: float, near: flo
 # --- Narrow buildings: rooms in a row, with a passage beside the bathroom.
 
 static func _row_level(draft: Draft, ground: bool) -> Level:
-	var level := Level.new()
+	var level := _level(draft, ground)
 	var a := draft.s0
 	var b := draft.s1
 	var width := draft.t1 - draft.t0
@@ -734,8 +859,26 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 		back = &"bedroom"
 	elif not ground and draft.kind in [HOUSE, SHOP, CAFE, WAREHOUSE]:
 		main = &"bedroom" if draft.kind == HOUSE else &"office"
-	var wash := &"wc" if trade else &"bathroom"
 	var length := b - a
+	if not ground and stairs >= 0 and draft.plan.has("upper") and width >= PASSAGE + 2.8 and length >= 6.5:
+		# Upstairs a passage runs along one wall, with the rooms side by side.
+		var aisle := _cell(level, draft, &"passage", a, b, draft.t0, draft.t0 + PASSAGE, [stairs])
+		var rooms := _hand_out(level, length)
+		var total := 0.0
+		for room in rooms:
+			total += LENGTHS[room][1]
+		var cursor := b if stairs_last else a
+		for room in rooms:
+			var next: float = cursor + (-1.0 if stairs_last else 1.0) * length * LENGTHS[room][1] / total
+			_cell(level, draft, room, minf(cursor, next), maxf(cursor, next), draft.t0 + PASSAGE, draft.t1, [aisle])
+			cursor = next
+		level.root = stairs
+		return level
+	var wash: StringName = draft.plan.get("wash", &"wc" if trade else &"bathroom")
+	if level.todo.size() > 1 and not flat:
+		main = level.todo.pop_front()
+		back = level.todo.pop_front()
+		level.todo.erase(wash)
 	var strip := 2.3
 	var beside := width >= 1.7 + PASSAGE
 	# Everything is laid out from the living room outwards; `out` points at the stairs or the back.
@@ -746,7 +889,11 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 	if ground and not draft.turned:
 		# The first room has to take in the front door.
 		main_length = maxf(main_length, absf(out * 0.85 - start))
-	if length < strip + 3.0 or not beside or main_length > length - strip + 0.01:
+	if main == &"bedroom" and stairs >= 0 and wash == &"bathroom" and length >= 3.4 and length < strip + 3.0:
+		var bath := clampf(length - 2.6, 1.3, 1.9)
+		level.root = _cell(level, draft, main, start + out * bath, start + out * length, draft.t0, draft.t1)
+		_cell(level, draft, &"ensuite", start, start + out * bath, draft.t0, draft.t1)
+	elif length < strip + 3.0 or not beside or main_length > length - strip + 0.01:
 		level.root = _cell(level, draft, &"studio" if main == &"living_kitchen" and stairs < 0 else main, a, b, draft.t0, draft.t1)
 	else:
 		keeps_back = keeps_back and length - strip - main_length >= 2.6
@@ -755,7 +902,12 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 		var m1 := start + out * main_length
 		level.root = _cell(level, draft, main, start, m1, draft.t0, draft.t1)
 		var passage := _cell(level, draft, &"passage", m1, m1 + out * strip, draft.t0, draft.t0 + PASSAGE, [level.root])
-		_cell(level, draft, wash, m1, m1 + out * strip, draft.t0 + PASSAGE, draft.t1, [passage])
+		# Nobody needs a bathroom as large as a bedroom.
+		var wet := draft.t0 + PASSAGE + (2.2 if width - PASSAGE > 4.0 and wash != &"storage" else width - PASSAGE)
+		_cell(level, draft, wash, m1, m1 + out * strip, draft.t0 + PASSAGE, wet, [passage])
+		var front := level.root
+		if draft.t1 - wet > 0.1:
+			_cell(level, draft, &"storage", m1, m1 + out * strip, wet, draft.t1, [front])
 		if keeps_back:
 			_cell(level, draft, back, m1 + out * strip, start + out * length, draft.t0, draft.t1, [passage])
 		if stairs >= 0:
@@ -763,7 +915,7 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 			if not ground:
 				level.root = stairs
 				level.cells[passage].links = [stairs]
-				level.cells[level.cells.size() - 3].links = [passage]
+				level.cells[front].links = [passage]
 	if stairs >= 0 and level.cells[stairs].links.is_empty():
 		if ground:
 			level.cells[stairs].links.append(level.root)
@@ -779,11 +931,16 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 
 static func _cell(level: Level, draft: Draft, type: StringName, s0: float, s1: float, t0: float, t1: float, links: Array = []) -> int:
 	var cell := Cell.new()
-	cell.type = type
+	_furnish_as(cell, type)
 	cell.rect = Rect2(_point(draft, s0, t0), Vector2.ZERO).expand(_point(draft, s1, t1))
 	cell.links.assign(links)
 	level.cells.append(cell)
 	return level.cells.size() - 1
+
+
+static func _furnish_as(cell: Cell, room: StringName) -> void:
+	cell.type = BUILT_AS.get(room, room)
+	cell.use = room if cell.type != room else &""
 
 
 static func _point(draft: Draft, s: float, t: float) -> Vector2:
@@ -820,6 +977,10 @@ static func _finish_level(level: Level, draft: Draft, obstacles: Array[PackedVec
 	for cell in level.cells:
 		if cell.type == &"void" and cell.unit <= 0 and _area(cell.shape) > 7.0 and _area(cell.shape) / FoundationBlockRecord._bounds_for_boundary(cell.shape).size.length() > 1.5:
 			cell.type = {HOUSE: &"study", OFFICE: &"office", CLINIC: &"office", SHOP: &"stock", FLATS_OVER_SHOP: &"storage", APARTMENTS: &"storage"}.get(draft.kind, &"stock")
+			if not level.again.is_empty():
+				_furnish_as(cell, level.again[0])
+			elif not level.todo.is_empty() or draft.plan.has("ground"):
+				cell.type = &"storage"
 			cell.spare = true
 	_add_doors(level)
 	_add_hatches(level)
@@ -908,8 +1069,8 @@ static func _add_hatches(level: Level) -> void:
 			for index in range(0, cuts.size(), 2):
 				if cuts[index + 1] - cuts[index] > best.y - best.x:
 					best = Vector2(cuts[index], cuts[index + 1])
-			var width := minf(HATCH, best.y - best.x - 0.8)
-			if width >= 1.2:
+			var width := minf(HATCH, best.y - best.x - (0.8 if best.y - best.x > 2.0 else 0.6))
+			if width >= 1.1:
 				var center := wall[0] + along * (best.x + best.y) * 0.5
 				level.hatches.append(PackedVector2Array([center - along * width * 0.5, center + along * width * 0.5]))
 
@@ -965,7 +1126,7 @@ static func _join(level: Level, index: int, parent: int, optional: bool) -> bool
 	var direction := (best_end - best_start) / length
 	var slots: Array[float] = [length * 0.5]
 	if not public and length > (2.0 if narrow else 3.0):
-		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, length * 0.5]
+		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, 0.7 + width * 0.5, length - 0.7 - width * 0.5, length * 0.5]
 	for slot in slots:
 		var middle := best_start + direction * slot
 		var side := direction.orthogonal() * 0.8
@@ -988,7 +1149,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 	var walked := 0.0
 	var stored := 0.0
 	var found: Dictionary = {}
-	if draft.kind == HOUSE:
+	if draft.kind == HOUSE and draft.plan.is_empty():
 		# Without a place for a kitchen, people cook in the living room.
 		var living := level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"living" and not cell.shape.is_empty())
 		if not living.is_empty() and not level.cells.any(func(cell: Cell) -> bool: return cell.type == &"kitchen" and not cell.shape.is_empty()):
@@ -1014,7 +1175,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 		var short := minf(size.x, size.y)
 		var long := maxf(size.x, size.y)
 		if cell.type in HABITABLE:
-			level.penalty += maxf(0.0, 2.6 - area / long) * 12.0
+			level.penalty += maxf(0.0, 2.6 - area / long) * 30.0
 			if _outside_wall(cell.shape, draft.usable) < 1.2:
 				level.penalty += 10.0
 			if area < 6.5:
@@ -1026,9 +1187,17 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 			level.penalty += maxf(0.0, 4.6 - area / long) * 25.0
 		if not cell.type in [&"open_office", &"shop", &"cafe"]:
 			level.penalty += maxf(0.0, long / maxf(short, 0.1) - 2.3) * 5.0
+	# In the thin end of a wedge rooms can come out on top of each other.
+	if level.cells.reduce(func(sum: float, cell: Cell) -> float: return sum + (0.0 if cell.shape.is_empty() else _area(cell.shape)), 0.0) > total * 1.02:
+		level.penalty += BROKEN
 	level.penalty += 60.0 * maxf(0.0, unused / total - 0.03) + 50.0 * maxf(0.0, walked / total - 0.22) + 60.0 * maxf(0.0, stored / total - 0.12)
+	# The first room of a list is what the building is for.
+	for index in level.todo.size():
+		level.penalty += 200.0 if level.todo[index] == level.main else 60.0 if index < 2 else 15.0
 	var needs: Array = []
-	if draft.kind == HOUSE and draft.floors == 1:
+	if not level.again.is_empty() or draft.plan.has("ground"):
+		pass
+	elif draft.kind == HOUSE and draft.floors == 1:
 		needs = [[&"great_room", &"living", &"living_kitchen", &"studio"], [&"bathroom", &"studio"], [&"great_room", &"kitchen", &"living_kitchen", &"studio"], [&"bedroom", &"small_bedroom", &"studio"]]
 	elif draft.kind == HOUSE and level.root < level.cells.size() and level.cells[level.root].type in [&"hall", &"living_kitchen", &"great_room"]:
 		needs = [[&"great_room", &"living", &"living_kitchen"], [&"great_room", &"kitchen", &"living_kitchen"]]
@@ -1040,7 +1209,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 			needs.append([&"galley"])
 	for options: Array in needs:
 		if not options.any(func(type: StringName) -> bool: return found.has(type)):
-			level.penalty += 80.0
+			level.penalty += 250.0
 	for cell in level.cells:
 		for point in cell.shape:
 			if _corner_distance(point, draft.usable) > 0.05:

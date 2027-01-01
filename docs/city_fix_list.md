@@ -26,10 +26,10 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them
 - [x] Rooms are furnished for their size: no hall for one desk, no bedroom like a corridor, aisles in the supermarket, counters in the bank
 - [x] Cells one can walk into, a screen in every cinema, tellers and a vault in every bank, operating theatres in hospitals, cubicles in public toilets
-- [ ] Police, fire, hospital and school get floor plans of their own
+- [x] Police, fire, hospital and school get floor plans of their own, and so do college, town hall, court and castle
 - [x] Halls higher than 3.2 m: warehouse, fire station and theatre 6 m, other large halls 4.6 m
 - [x] No lifts before the age of cars
-- [ ] Older periods get their own floor plans, without plate glass in medieval and western towns
+- [x] Older periods get their own floor plans: a hall with a fire and no hallway in medieval, tribal and primitive homes, lodgings above taverns, living above the shop. Their shop fronts are open counters or small leaded panes
 - [x] One set of finishes per building
 
 ## 3. Every plot has a purpose

@@ -11,6 +11,8 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Trim = preload("res://addons/foundation/city/city_trim.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
@@ -97,7 +99,7 @@ class RoomPlan:
 	var furniture: Array[Dictionary] = []
 
 	func label() -> String:
-		var text := String(Furniture.THEMES[theme]["label"])
+		var text := Furniture.label(theme)
 		return "Flat %d, %s" % [flat, text.to_lower()] if flat > 0 else text
 
 
@@ -106,6 +108,8 @@ class LevelPlan:
 	var index := 0
 	var elevation := 0.0
 	var rooms: Array[RoomPlan] = []
+	## Panelling, cornices, casings and wall lamps from Trim: {"asset", "transform", "scale"}.
+	var trim: Array[Dictionary] = []
 	## Interior doors. The ids name the two rooms each door joins.
 	var portals: Array[FoundationInteriorPortal] = []
 	## Interior wall segments (start, end) with door gaps already removed.
@@ -329,6 +333,8 @@ static func outline(result: Gen.AreaResult, item: BuildingPlan) -> void:
 static func furnish(result: Gen.AreaResult, item: BuildingPlan) -> void:
 	for arguments in item.pending:
 		_furnish.callv([result, item] + arguments)
+	if not item.pending.is_empty():
+		Trim.finish(item, walls(item), holes, item.building.floor_height - CEILING, WALL, PARTITION * 0.5)
 	item.pending.clear()
 
 
@@ -649,7 +655,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 	if Style.workshop_gate(item) != 0.0 and not item.gates.is_empty():
 		var a := item.building.footprint[item.gates[0]["wall"]]
 		workshop = a.move_toward(item.building.footprint[(item.gates[0]["wall"] + 1) % item.building.footprint.size()], item.gates[0]["x"])
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop)
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop, Plans.of(item.kind, item.need))
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -687,12 +693,15 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		if ROOMY.has(type) and not item.look.rooms.has(type) and plan.room.area > ROOMY[type][0]:
 			type = ROOMY[type][1]
 		plan.theme = item.look.rooms.get(type, type)
+		if Layout.BUILT_AS.get(cell.use, &"") == cell.type:
+			plan.theme = cell.use
+		elif plan.theme == &"great_hall" and plan.room.area < 24.0:
+			# Too small for a feast.
+			plan.theme = type
 		if index > 0:
 			plan.theme = UPSTAIRS.get(plan.theme, plan.theme)
 		if plan.theme == &"wc" and cell.unit == 0 and item.kind != Layout.HOUSE:
 			plan.theme = &"washroom"
-		elif plan.theme == &"med_bay" and item.need == &"hospital" and index > 0 and hash(String(ids[number])) % 3 == 0:
-			plan.theme = &"surgery"
 		plan.flat = (index + 1) * 100 + cell.unit if cell.unit > 0 else 0
 		level.rooms.append(plan)
 	for door in source.doors:
@@ -1102,9 +1111,13 @@ static func _furnish(
 	var skipped: Array = []
 	for hatch in level.hatches:
 		var middle := (hatch[0] + hatch[1]) * 0.5
-		if _distance_to_outline(middle, room.boundary) > 0.05 or not theme.has("hatch"):
+		if _distance_to_outline(middle, room.boundary) > 0.05:
 			continue
 		var inward := _inward(room.boundary, hatch[0], hatch[1])
+		if not theme.has("hatch"):
+			# Guests fetch their food here.
+			doors.append(_door_zone(hatch[0], hatch[1], inward, 0.8, 0.0))
+			continue
 		windows = windows + ([_door_zone(hatch[0], hatch[1], inward, 0.6, 0.0)] as Array[PackedVector2Array])
 		var at := middle + inward * WALL_GAP
 		var group := _make_group(wall_group.call(theme["hatch"]), Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(at.x, elevation, at.y)))
@@ -1126,7 +1139,12 @@ static func _furnish(
 	# A small room often has just one arrangement that holds everything.
 	for attempt in (TRIES if room.area < SMALL_ROOM * 3.0 else 1):
 		var tried := before.duplicate()
-		for choice: Variant in must:
+		var order: Array = must.duplicate()
+		var score := 0
+		if attempt > TRIES / 2 and attempt % 2 == 1:
+			# The tub takes the only wall: first what a bathroom cannot do without.
+			order.reverse()
+		for choice: Variant in order:
 			var names: Array = choice.duplicate() if choice is Array else [choice]
 			if attempt >= TRIES / 2:
 				# A shower instead of a tub, a narrower bed.
@@ -1138,10 +1156,12 @@ static func _furnish(
 					# Rather in front of a window than nowhere. The way through a big room is checked once, at the end.
 					stands = stands or _place_on_wall(wall_group.call(name), room.boundary, elevation, doors, free, tried, rng, clear, entry, _pull(theme, name) if attempt < 2 else 0.0, grid if room.area < WIDE_ROOM else null, stops)
 				free = []
-		if tried.size() > most:
-			most = tried.size()
+			score += int(stands and &"toilet" in names)
+		score += tried.size() * 2
+		if score > most:
+			most = score
 			groups = tried
-		if most >= before.size() + must.size():
+		if tried.size() >= before.size() + must.size():
 			break
 	if theme.has("columns") and room.area > COLUMNS:
 		_place_columns(wall_group.call(&"column_tall" if room_height > 3.4 else &"column"), room.boundary, elevation, doors + windows, groups)

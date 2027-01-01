@@ -1344,11 +1344,22 @@ static func _dress_roof(item: RefCounted, look: Look, base: float, rng: RandomNu
 			if look.stages[index]["outline"] == outline:
 				continue
 			taken.append(look.stages[index]["outline"])
-			_furnish_roof(look, outline, height, taken, _terrace(item, look), yaw, rng, Vector2.INF)
+			_furnish_roof(look, outline, height, taken, _terrace(item, look), yaw, rng)
 		elif look.family.is_empty() or not _crown(look, outline, height):
 			if purpose(item) == "works" and look.stages.is_empty():
 				_light_roof(look, outline, height, taken)
-			_furnish_roof(look, outline, height, taken, _equipment(item, look, rng), yaw, rng, item.lift.get("center", Vector2.INF))
+			_furnish_roof(look, outline, height, taken, _equipment(item, look, rng), yaw, rng, _ways_up(item))
+
+
+## Where the lift and the stairs come out on the roof: [place, yaw] by type of piece.
+static func _ways_up(item: RefCounted) -> Dictionary:
+	var ways := {}
+	if not item.lift.is_empty():
+		ways["lift_house"] = [item.lift["center"], atan2(item.lift["out"].x, item.lift["out"].y)]
+	if not item.stairs.is_empty():
+		var run: Vector2 = item.stairs["run"]
+		ways["stair_head"] = [item.stairs["corner"] + run * 2.4 + item.stairs["side"] * item.stairs["width"] * 0.5, atan2(run.x, run.y)]
+	return ways
 
 
 ## What stands on the part of a roof that people can step out on.
@@ -1385,29 +1396,34 @@ static func _equipment(item: RefCounted, look: Look, rng: RandomNumberGenerator)
 	if use in ["apartments", "flats_over_shop"] and floors > 2 and rng.randf() < 0.5:
 		wanted.append_array([&"roof_deck", &"greenhouse"])
 	# The stairs and the lift come out on the roof.
-	if floors > 2 and Kit.GROUPS.has(&"lift_house"):
+	wanted.erase(&"stair_head_flat")
+	if floors > 2 and Kit.GROUPS.has(&"stair_head"):
+		wanted.push_front(&"stair_head")
+	if floors > 2 and Kit.GROUPS.has(&"lift_house") and (item.stairs.is_empty() or not item.lift.is_empty()):
 		wanted.push_front(&"lift_house")
 	return wanted
 
 
-## Puts pieces where they fit on a roof; the first of them at `first` if that is on it.
-static func _furnish_roof(look: Look, outline: PackedVector2Array, height: float, taken: Array[PackedVector2Array], wanted: Array[StringName], yaw: float, rng: RandomNumberGenerator, first: Vector2) -> void:
+## Puts pieces where they fit on a roof, those in `ways` as near to their place as they can be.
+static func _furnish_roof(look: Look, outline: PackedVector2Array, height: float, taken: Array[PackedVector2Array], wanted: Array[StringName], yaw: float, rng: RandomNumberGenerator, ways := {}) -> void:
 	var inner := Geometry2D.offset_polygon(outline, -0.7)
 	if inner.is_empty():
 		return
+	var close := Geometry2D.offset_polygon(outline, -0.4)
 	var bounds := FoundationBlockRecord._bounds_for_boundary(outline)
 	for name in wanted:
 		var asset := Kit.one_of(name, rng.randi(), look.era)
 		if asset.is_empty():
 			continue
+		var way: Array = ways.get(Kit.type_of(asset), [])
 		for attempt in 10:
 			var at := bounds.position + Vector2(rng.randf(), rng.randf()) * bounds.size
-			if attempt == 0 and first.is_finite():
-				at = first
-				first = Vector2.INF
-			var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, height, at.y))
-			var shape := Gen.box_corners_2d(frame, Kit.SIZES[asset], 0.2)
-			if not Geometry2D.clip_polygons(shape, inner[0]).is_empty() or taken.any(func(other: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(shape, other).is_empty()):
+			if not way.is_empty():
+				at = (way[0] as Vector2).move_toward(bounds.get_center(), attempt * 0.3)
+			var frame := Transform3D(Basis(Vector3.UP, yaw if way.is_empty() else way[1]), Vector3(at.x, height, at.y))
+			# A way up may stand close to the parapet and to the other one.
+			var shape := Gen.box_corners_2d(frame, Kit.SIZES[asset], 0.2 if way.is_empty() else 0.0)
+			if not Geometry2D.clip_polygons(shape, inner[0] if way.is_empty() else close[0]).is_empty() or taken.any(func(other: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(shape, other).is_empty()):
 				continue
 			taken.append(shape)
 			_add(look, asset, frame)

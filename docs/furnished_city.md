@@ -6,6 +6,8 @@
 | --- | --- |
 | `city_planner.gd` | Node-free plan: which buildings open, levels, interior walls, furniture placement. Works on a private copy of the world. |
 | `city_layout.gd` | Node-free floor plans: what a building is, and which rooms go where on each floor. |
+| `city_plans.gd` | Which rooms services have on each floor, and what homes, inns and shops of older periods look like inside. `city_layout.gd` follows these lists. |
+| `city_trim.gd` | What finishes the walls of a room: panelling, cornices, casings around openings without a door, and wall lamps, all of one make per building. |
 | `city_region.gd` | The whole city as a function of its seed: districts, density, ground height, streets and their names, and what closes the city in. |
 | `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
 | `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the floors added on top of a building. |
@@ -173,7 +175,7 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - **Streets of a period**: in `District.LEVELS`, `"crooked"` lets lanes run at an angle, `&"main"` under `"streets"` gives a town one main street along the river, and `"boards"` is the surface of its sidewalks downtown.
 - **Rows**: `city_rows.gd` picks stretches of street where houses share walls (`"rows"` in the district's facts sets the share) and, in periods with cars, reserves ground for strip malls behind a car park (`"malls"`). Each house keeps its plot and record. Meta `"party"` holds its shared walls, which get no windows, doors or trim; `"row"` makes houses of one terrace alike; `"shop"` marks the units of a mall.
 - **Ways in**: a house whose floor is 0.3 to 1.2 m above the pavement gets a stoop with a landing (`Planner._add_stoop`), others a porch. `Grounds._back_doors` offers places for a back door, and the floor plan takes one that leads into a public room. Warehouses get loading docks where the yard lies 0.55 to 1.12 m below the floor.
-- `Style._dress_roof` gives every roof level what belongs on it: stairs and lift houses, plant, terraces, gardens, greenhouses, sawtooth or lantern lights on halls.
+- `Style._dress_roof` gives every roof level what belongs on it: stairs and lift houses over their real shafts (`_ways_up`), plant, terraces, gardens, greenhouses, sawtooth or lantern lights on halls.
 - Courtyards are open at the back (U, E): a footprint cannot have a hole, so there is no O shape.
 - The seed decides the shapes, so a city differs from the one the same seed gave before they were added.
 - The pixel art look is one shader (`pixel/pixel.gdshader`). A texture array holds each pattern once, a small palette holds five tones per colour, and the outlines come from distances to the edges stored in each corner. Everything outdoors shares one material, furniture and room walls two more, terrain and roads two.
@@ -186,8 +188,11 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
 - Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.
 - A few narrow or sharply tapered buildings have no room for stairs; only their ground floor can be entered.
+- **Floor plans by purpose** (`city_plans.gd`): a list of rooms for the ground floor and one for the floors above, most important first, and what fills the rest. `"hall": false` lets the rooms open onto the first one, as in a medieval or tribal home. To add a service, give it an entry in `NEEDS`; rooms are names from `Furniture.THEMES`, and `Layout.BUILT_AS` says which plain room their walls and doors follow. `Furniture.NAMES` holds what a period calls a room.
+- **Trim** (`city_trim.gd`): rooms in `FINE` get panelling and a cornice, those in `PLAIN` a cornice, those in `LAMPLIT` wall lamps. New homes keep bare walls. Panels stop at doors, hatches, low windows and tall furniture.
+- What the city still lacks, and how to make it, is in [city_gaps_plan.md](city_gaps_plan.md).
 - All upper floors of a building share one floor plan, with different furniture.
-- House garages in the suburbs do not open yet.
+- House garages in the suburbs stand open. Their door is part of the model and does not move.
 - A worker thread that reads a mesh waits for the main thread. Code that waits for workers must call `RenderingServer.force_sync()` meanwhile, as `city_streamer.gd` does.
 - Buildings with a steep or blocked entrance stay closed.
 - Room walls and floors come from `finishes` in the kit (`LININGS` in `city_builder.gd` says which rooms count as wet, work or grand).
@@ -218,7 +223,7 @@ Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add
 
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, that every place has a free way in and that walls have a gate for each street and no gaps, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
 
-The same suite checks in three cities of every period that only medieval towns have a wall and a castle, and that no street runs into the wall. `tests/run_city_tests.gd -- --period=medieval --tile=-2,-2` walks up to the castle, into its wards and along its wall.
+The same suite checks in three cities of every period that only medieval towns have a wall and a castle, and that no street runs into the wall. `tests/run_city_tests.gd -- --period=medieval --tile=-2,-2` walks up to the castle, into its wards and along its wall. `tests/run_city_tests.gd -- --homes=1-40` checks only the rooms of many seeds, which finds what odd plots do to a floor plan.
 
 `tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
 
