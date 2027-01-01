@@ -11,7 +11,9 @@
 | `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the floors added on top of a building. |
 | `city_style.gd` | How a building looks: age, name, walls, roof, entrance, signs and rooftop. |
 | `city_grounds.gd` | Paving, gardens, yards, car parks, parking garages and parks. |
-| `city_streets.gd` | Street names, power lines, lamps, signals, signs, bus stops, parked cars and sidewalk furniture. |
+| `city_streets.gd` | Street names, road markings, power lines, lamps, signals, signs, bus stops, medians, overpasses, parked cars and sidewalk furniture. |
+| `city_roads.gd` | How wide and how high streets are, and the shapes that follow from it: carriageways, pavements, blocks with round corners. |
+| `city_paving.gd` | Lays the road, kerbs, pavements, dropped kerbs and overpasses of one tile as meshes. |
 | `city_site.gd` | Keeps track of free ground, so outdoor pieces never overlap. |
 | `city_streamer.gd` | Loads and drops tiles around a moving point on worker threads. |
 | `city_border.gd` | The coarse ground of the skyline and the mountains, cliffs or forest at the edge. |
@@ -93,13 +95,17 @@ Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the
 - **Boulevards** cut diagonally through the grid from corner to corner of a tile and carry on in the next: one line of tiles in four, each way. `region.streets(tile)` lists them with the avenues.
 - **Roundabouts** stand where boulevards meet other streets (`region.roundabouts(tile)`), on level ground, with a fountain, statue or garden in the middle. Plots around them are cut back, and there are no signals or crosswalks.
 - **Bent streets**: local streets swing out by 22 m in the middle of some tiles, and some neighbourhoods have a grid turned by 12 to 22 degrees.
+- **Kinds of street** (`Region.WIDTHS`, half the road and the pavement on each side): highway with two lanes each way and a planted median, avenue, street, one-way lane, and footpath. A period can have its own widths in `District.LEVELS[...]["streets"]`. A city with cars has two highways; no other city has any. `region.streets(tile)` gives each piece of a street its `kind`, `half`, `walk` and `one_way`.
+- **Dead ends**: in suburbs, gated, wealthy and trailer districts and housing projects some streets end in a turning circle, with a footpath on to the next street. No driveway opens onto a footpath.
+- **Overpasses** (`region.flyovers(tile)`) carry a highway over an avenue or the other highway, with a lane beside each ramp for those who turn off. A sign over the highway names the street ahead.
+- **Kerbs**: pavements lie 15 cm above the road in every period but the medieval, tribal and Stone Age. They drop to it at crossings and driveways (`plan.drops`), and driveways keep clear of junctions. Roads follow the ground without steps.
 - **River**: a city of radius 2 or more has a river that winds from the mountains to the sea, one tile from the centre, with a street on each bank. The channel is part of the ground, 4.5 m below the street. `region.river_side(point)` is the distance from its middle. Whatever street crosses it does so on a bridge.
 - **Sea**: one side of the city (`region.sea`) meets the ocean instead of the mountains. The ground falls away below the water (`region.bed_at(point)`, water at `Region.SEA`), with a harbour of quays, piers and a lighthouse at the river's mouth and a beach at the far end. Nobody digs ponds in such a city. The demo's player floats and climbs out over a quay wall with a jump.
 - **Services**: `Services.population(region)` estimates the people from the districts (about 17,000 in a city of radius 3), and `Services.NEEDS` says how many of them share a school, a clinic, a grocery and so on. Each one goes to the tile that brings it closest to the people who still lack it (`region.needs(tile)`). Those with a `site` claim ground inside a block before the houses are built: town hall, school, college, hospital, fire station, stadium, cemetery and gas station. The others move into the shop or office that suits them best. The map shows them in yellow.
 - **Farms**: a country tile is four farms and nothing else (`Shapes.claim_farms`). `Grounds._farm` gives each a farmhouse, a barn, silos and a track, and three fields of one crop each, with rows of trees and fences along the roads. Crops can be walked through; from afar a field is a patch in the colour of its crop.
 - **Suburbs**: `Shapes.PLANS` holds four house plans, repeated in six colour schemes. Where a plot is wide enough the house stands beside a garage or a cart shed (none in the Stone Age and tribal cities; a steep plot keeps just the driveway), and behind it a fence closes off a back yard with a deck, and often a pool and a shed.
 - **Room to stand**: furniture is left out of a room when less than a tenth of its floor could still be reached (`Planner.LEFT_SHARE`).
-- **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, one sign with both names at every junction.
+- **Junctions**: signals where avenues meet, stop signs where a street meets an avenue, yield signs between streets, one sign with both names at every junction. Crossings and stop lines are painted where people or cars need them.
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
 - **Age and purpose**: every building has a year. District and era give its style, with its own walls, windows, doors, cornices and roofs; its purpose adds shop signs and awnings, balconies and fire escapes, porticos or smokestacks.

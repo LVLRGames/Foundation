@@ -47,12 +47,12 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 4. Streets
 
-- [ ] One width everywhere: lanes, one-way streets, avenues, four lanes with a median, by period
-- [ ] Curves, dead ends, cul-de-sacs, overpasses
-- [ ] Raised sidewalks with real kerbs, lowered at crossings and driveways
-- [ ] Smooth roads: the ground is in steps of 25 cm
-- [ ] Crossings, stop lines and signals at every junction that needs them; signals show one light; stop signs say STOP
-- [ ] Lamps, meters and hydrants in a strip along the kerb; one lamp per corner
+- [x] One width everywhere: lanes, one-way streets, avenues, four lanes with a median, by period
+- [x] Curves, dead ends, cul-de-sacs, overpasses
+- [x] Raised sidewalks with real kerbs, lowered at crossings and driveways
+- [x] Smooth roads: the ground is in steps of 25 cm
+- [x] Crossings, stop lines and signals at every junction that needs them; signals show one light; stop signs say STOP
+- [x] Lamps, meters and hydrants in a strip along the kerb; one lamp per corner
 
 ## 5. Skyline
 

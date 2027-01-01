@@ -23,12 +23,12 @@ const FLAT_TYPES: PackedStringArray = ["flower_bed", "grass_tuft", "street_plate
 ## Types that meet the ground in one post or trunk, with its thickness. They are placed and collide by it.
 const POSTS := {
 	"tree": 0.4, "street_tree": 0.5, "utility_pole": 0.35, "traffic_light": 0.25, "road_sign": 0.12, "flagpole": 0.2, "house_mailbox": 0.25,
-	"street_lamp": 0.2, "banner_pole": 0.3,
+	"street_lamp": 0.2, "banner_pole": 0.3, "walk_signal": 0.2,
 }
-## Roofs on posts, to walk under.
 ## One model to walk into: solid walls, an open door and no floor.
 const HOLLOW: PackedStringArray = ["home", "garage"]
-const SHELTERS: PackedStringArray = ["pergola", "camo_net", "station_canopy", "hospital_canopy", "cemetery_gate", "plank_bridge"]
+## Roofs on posts, to walk under.
+const SHELTERS: PackedStringArray = ["gantry_sign", "pergola", "camo_net", "station_canopy", "hospital_canopy", "cemetery_gate", "plank_bridge"]
 ## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
 const SWAPS := {
 	"car": ["classic_vehicle", "hover_car", "wagon"], "container": ["barrels"], "dumpster": ["barrels"], "pallets": ["barrels"], "storage_tank": ["water_catcher"],
@@ -308,6 +308,9 @@ static func _solid() -> Dictionary:
 			out[id] = [Vector3(0.0, high - 0.1, 0.0), Vector3(SIZES[id].x * 0.8, 0.1, SIZES[id].z * 0.8)]
 		elif type == "bus_shelter":
 			out[id] = [Vector3(0.0, high * 0.5, -SIZES[id].z * 0.32), Vector3(SIZES[id].x, high, SIZES[id].z * 0.35)]
+		elif type == "overpass":
+			var low := Vector3(PIECES[id]["min"][0], PIECES[id]["min"][1], PIECES[id]["min"][2])
+			out[id] = [low + SIZES[id] * 0.5, SIZES[id]]
 		elif String(id).begins_with("play_equipment_swings"):
 			out[id] = [Vector3(0.0, 1.1, 0.0), Vector3(0.1, 0.1, 0.1)]
 	return out

@@ -18,6 +18,7 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
@@ -25,7 +26,7 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet. Take a type out once the city places it.
 const WAITING: Array[String] = [
 	# Streets.
-	"gantry_sign", "kerb", "loading_dock", "median", "overpass", "walk_signal", "water_tower",
+	"kerb", "loading_dock", "water_tower",
 	# Places.
 	"back_porch", "base_fence", "base_fence_corner", "base_gate", "base_gate_frame", "base_gate_leaf", "bleachers", "carport",
 	"estate_gate", "estate_gate_frame", "estate_gate_leaf", "estate_wall", "estate_wall_pier", "ferris_wheel", "pump_pair", "river_landing",
@@ -529,7 +530,7 @@ func _check_street(result: Gen.AreaResult, plan: Planner.CityPlan, seed: int) ->
 ## Outdoor pieces that stand in the way. Judged by what a person would bump into: the trunk of a
 ## tree or the post of a sign, not its crown or arm.
 static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> PackedStringArray:
-	var roads := Gen.road_polygons(result)
+	var roads := Roads.carriageways(plan.lines)
 	var blocked: Array[PackedVector2Array] = []
 	for spot: Vector2 in plan.lines[0].get("rounds", []) if not plan.lines.is_empty() else []:
 		blocked.append(Grounds.Region.circle(spot, Grounds.Region.ROUND))
@@ -544,8 +545,8 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 	var grid: Dictionary = {}
 	for piece in plan.street:
 		# Manhole covers and painted bays lie flat, on the road and under cars.
-		# The middle of a roundabout stands where its streets would cross.
-		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays", "roundabout"]:
+		# The middle of a roundabout stands where its streets would cross, and medians and flyovers in the road.
+		if Kit.PIECES.get(piece["asset"], {}).get("type", "") in ["street_plate", "parking_bays", "roundabout", "median", "overpass", "gantry_sign"]:
 			continue
 		var scale: Vector3 = piece.get("scale", Vector3.ONE)
 		var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, Kit.SIZES[piece["asset"]]])

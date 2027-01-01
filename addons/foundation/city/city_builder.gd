@@ -13,6 +13,9 @@ const Doors = preload("res://addons/foundation/city/city_doors.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
 const SurfaceDrape = preload("res://addons/foundation/runtime/surface_drape.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Paving = preload("res://addons/foundation/city/city_paving.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
+const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
@@ -35,9 +38,6 @@ const LININGS := {
 }
 const SIDEWALK := Color(0.56, 0.56, 0.54)
 const WALK := "ground_paving"
-const KERB_OVERLAP := 0.12
-## Width of the kerb stones. What is left of the sidewalk is two paving slabs wide.
-const KERB := 0.16
 ## Indoor things keep this much of their own colour where no lamp reaches them.
 const INDOOR_GLOW := 0.06
 ## and this much of the light of the sky.
@@ -438,8 +438,7 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 		_paint_cells(plan.ground, entry[0], entry[1])
 	var region: Region = result.get_meta(&"region") if result.has_meta(&"region") else null
 	build_terrain(plan.ground, root, assets, region)
-	build_roads(result, root, assets)
-	_build_street_details(result, plan, root, assets)
+	build_roads(result, root, assets, plan)
 	var buildings := Node3D.new()
 	buildings.name = "Buildings"
 	root.add_child(buildings)
@@ -487,46 +486,80 @@ static func build_waterside(context: Context, root: Node3D, region: Region) -> A
 	return solid
 
 
-## The roads of the area, in the surface of the period.
-static func build_roads(result: Gen.AreaResult, root: Node3D, assets: Assets) -> void:
-	AreaBuilder._build_roads(result, root, result.rect)
-	(root.get_child(-1) as MeshInstance3D).material_override = assets.road
-	var points := PackedVector3Array()
-	var area := PackedVector2Array([result.rect.position, Vector2(result.rect.end.x, result.rect.position.y), result.rect.end, Vector2(result.rect.position.x, result.rect.end.y)])
-	for spot: Vector2 in _rounds(result):
-		for part in Geometry2D.intersect_polygons(Region.circle(spot, Region.ROUND), area):
-			points.append_array(_drape(points, result, part, 0.075))
-	if points.is_empty():
+## The roads of the area in the surface of the period, with their pavements and what is painted on them, and
+## everything else that covers the ground.
+static func build_roads(result: Gen.AreaResult, root: Node3D, assets: Assets, plan: Planner.CityPlan = null) -> void:
+	var paving: String = District.level().get("walk", WALK)
+	var surfaces := {"ground": assets.surface("ground"), paving: assets.surface(paving)}
+	var streets := Streets.lines(result)
+	var laying := Paving.new(result, surfaces["ground"], surfaces[paving])
+	laying.kerb_color = SIDEWALK.lightened(0.25) if District.level()["motor"] else SIDEWALK
+	laying.build(result.rect, streets, plan.drops if plan != null else ([] as Array[Dictionary]))
+	if laying.road.is_empty():
 		return
+	if plan != null and not plan.flyovers.is_empty():
+		var concrete := assets.surface("ground_concrete")
+		var body := StaticBody3D.new()
+		body.name = "Flyovers"
+		root.add_child(body)
+		for fly in plan.flyovers:
+			laying.flyover(fly, concrete, body)
+		var mesh := ArrayMesh.new()
+		Surface.add_all(mesh, [concrete], assets.outdoors)
+		var instance := MeshInstance3D.new()
+		instance.mesh = mesh
+		body.add_child(instance)
+	for mark: Array in plan.marks if plan != null else []:
+		var name: String = mark[2] if mark.size() > 2 else "ground"
+		for part in Geometry2D.intersect_polygons(mark[0], Roads.box(result.rect)):
+			(surfaces.get_or_add(name, assets.surface(name)) as Surface).ground(laying.sheet(part, laying.low + 0.03), mark[1])
+	for patch in plan.paint if plan != null else []:
+		var points := PackedVector3Array()
+		var surface: Surface = surfaces.get_or_add(patch["surface"], assets.surface(patch["surface"]))
+		surface.ground(_drape(points, plan.ground, patch["polygon"], patch["lift"]), patch["color"])
+		for index in range(0, points.size(), 3):
+			surface.triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, patch["color"])
 	var normals := PackedVector3Array()
-	normals.resize(points.size())
+	normals.resize(laying.road.size())
 	normals.fill(Vector3.UP)
 	var colors := PackedColorArray()
-	colors.resize(points.size())
+	colors.resize(laying.road.size())
 	colors.fill(Color(0.18, 0.18, 0.2))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_VERTEX] = laying.road
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
-	var instance := MeshInstance3D.new()
-	instance.name = "Roundabouts"
-	instance.mesh = ArrayMesh.new()
-	(instance.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	instance.material_override = assets.road
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(instance)
-
-
-static func _rounds(result: Gen.AreaResult) -> Array:
-	var streets: Array = result.get_meta(&"streets", [])
-	return streets[0].get("rounds", []) if not streets.is_empty() else []
+	var road := MeshInstance3D.new()
+	road.name = "Roads"
+	road.mesh = ArrayMesh.new()
+	(road.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	road.material_override = assets.road
+	var details := MeshInstance3D.new()
+	details.name = "StreetDetails"
+	details.mesh = ArrayMesh.new()
+	Surface.add_all(details.mesh, surfaces.values(), assets.outdoors)
+	for instance: MeshInstance3D in [road, details]:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(instance)
 
 
 ## The ground with exact collision. Never reads a mesh back from the graphics card, which would make
 ## the main thread wait when this runs on a worker.
 static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets, region: Region = null) -> void:
 	var ground := Water.carved(area, region)
+	# Streets lie on what they stand on: the ground is taken away below them, and people walk on the streets.
+	var cover := Roads.cover(area, Streets.lines(area))
+	var walked := ground.vertex_heights.duplicate()
+	var raised := {1: Roads.TOP, 2: Roads.level(area)}
+	if ground == area.terrain:
+		ground = FoundationTerrainData.new(ground.seed, ground.grid_cells, ground.cell_size, ground.height_step, ground.chunk_cells, ground.generator_version, ground.content_pack_version)
+		ground.cell_surfaces = area.terrain.cell_surfaces
+		ground.cell_diagonals = area.terrain.cell_diagonals
+		ground.vertex_heights = walked.duplicate()
+	for index in cover.size():
+		if cover[index] > 0:
+			ground.vertex_heights[index] -= Roads.CUT
 	var terrain := Node3D.new()
 	terrain.name = "Terrain"
 	root.add_child(terrain)
@@ -548,7 +581,8 @@ static func build_terrain(area: Gen.AreaResult, root: Node3D, assets: Assets, re
 			var heights := PackedFloat32Array()
 			for y in range(cells.position.y, cells.end.y + 1):
 				for x in range(cells.position.x, cells.end.x + 1):
-					heights.append(ground.get_vertex_height(Vector2i(x, y)))
+					var index := y * (area.terrain.grid_cells.x + 1) + x
+					heights.append(walked[index] + raised.get(cover[index], 0.0))
 			var field := HeightMapShape3D.new()
 			field.map_width = cells.size.x + 1
 			field.map_depth = cells.size.y + 1
@@ -575,95 +609,6 @@ static func _paint_cells(area: Gen.AreaResult, polygon: PackedVector2Array, type
 		for x in range(first.x, last.x + 1):
 			if Geometry2D.is_point_in_polygon(area.terrain_origin + (Vector2(x, y) + Vector2(0.5, 0.5)) * terrain.cell_size, polygon):
 				terrain.cell_surfaces[y * terrain.grid_cells.x + x] = type
-
-
-# --- Streets: sidewalks on the reserved verge and a dashed centre line, both draped on terrain.
-
-static func _build_street_details(result: Gen.AreaResult, plan: Planner.CityPlan, root: Node3D, assets: Assets) -> void:
-	var walk := assets.surface(District.level().get("walk", WALK))
-	var kerbs := PackedVector3Array()
-	# Where two streets meet, the corner of the sidewalk belongs to the first of them.
-	var taken: Array[PackedVector2Array] = []
-	var dashes := PackedVector3Array()
-	var pavement := Gen.road_polygons(result)
-	# Tuck the sidewalk slightly over the asphalt so no grass shows through at the kerb.
-	var asphalt := Gen.road_polygons(result, Gen.ROAD_HALF_WIDTH - KERB_OVERLAP)
-	var area := PackedVector2Array([result.rect.position, Vector2(result.rect.end.x, result.rect.position.y), result.rect.end, Vector2(result.rect.position.x, result.rect.end.y)])
-	var discs: Array[PackedVector2Array] = []
-	for spot: Vector2 in _rounds(result):
-		discs.append(Region.circle(spot, Region.ROUND - KERB_OVERLAP))
-	for spot: Vector2 in _rounds(result):
-		for index in 32:
-			var u := Vector2.from_angle(TAU * index / 32.0)
-			var v := Vector2.from_angle(TAU * (index + 1) / 32.0)
-			for ring: Array in [[Region.ROUND - KERB_OVERLAP, Region.ROUND - KERB_OVERLAP + KERB, kerbs], [Region.ROUND - KERB_OVERLAP + KERB, Region.ROUND + Gen.ROAD_VERGE, null]]:
-				var points: PackedVector3Array = PackedVector3Array()
-				for piece in _outside(PackedVector2Array([spot + u * ring[0], spot + v * ring[0], spot + v * ring[1], spot + u * ring[1]]), asphalt):
-					for part in Geometry2D.intersect_polygons(piece, area):
-						SurfaceDrape.append(points, result.sampler, result.terrain_origin, part, 0.09)
-				if ring[2] != null:
-					kerbs.append_array(points)
-					continue
-				for corner in range(0, points.size(), 3):
-					walk.triangle(points[corner], points[corner + 1], points[corner + 2], Vector3.UP, Color.WHITE)
-				for vertex in range(walk.vertices.size() - points.size(), walk.vertices.size()):
-					var at := Vector2(walk.vertices[vertex].x, walk.vertices[vertex].z) - spot
-					walk.uvs[vertex] = Vector2(fposmod(at.angle() - u.angle(), TAU) * Region.ROUND if fposmod(at.angle() - u.angle(), TAU) < PI else 0.0, (at.length() - ring[0]) / (ring[1] - ring[0])) * walk.scale
-		taken.append(Region.circle(spot, Region.ROUND + Gen.ROAD_VERGE))
-	asphalt.append_array(discs)
-	for edge in result.world.get_road_edges():
-		for index in range(edge.route_points.size() - 1):
-			var a := Vector2(edge.route_points[index].x, edge.route_points[index].z)
-			var b := Vector2(edge.route_points[index + 1].x, edge.route_points[index + 1].z)
-			var length := a.distance_to(b)
-			var along := (b - a).normalized()
-			var side := along.orthogonal()
-			var own := PackedVector2Array([a - side, a + side, b + side, b - side])
-			var distance := 0.0
-			while distance < length:
-				var step := minf(4.0, length - distance)
-				var p := a + along * distance
-				var q := p + along * step
-				for sign: float in [-1.0, 1.0]:
-					var near := side * sign * (Gen.ROAD_HALF_WIDTH - KERB_OVERLAP)
-					var slabs := near + side * sign * KERB
-					var far := side * sign * (Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE)
-					for piece in _outside(PackedVector2Array([p + near, q + near, q + slabs, p + slabs]), asphalt + taken):
-						SurfaceDrape.append(kerbs, result.sampler, result.terrain_origin, piece, 0.09)
-					var first := walk.vertices.size()
-					var points := PackedVector3Array()
-					for piece in _outside(PackedVector2Array([p + slabs, q + slabs, q + far, p + far]), asphalt + taken):
-						SurfaceDrape.append(points, result.sampler, result.terrain_origin, piece, 0.09)
-					for index_ in range(0, points.size(), 3):
-						walk.triangle(points[index_], points[index_ + 1], points[index_ + 2], Vector3.UP, Color.WHITE)
-					# The slabs run along the street and end whole at the kerb and at the plots.
-					for vertex in range(first, walk.vertices.size()):
-						var at := Vector2(walk.vertices[vertex].x, walk.vertices[vertex].z) - a
-						walk.uvs[vertex] = Vector2(at.dot(along), (absf(at.dot(side)) - slabs.length()) / (far.length() - slabs.length())) * walk.scale
-				var dash := PackedVector2Array([p - side * 0.07, p + along * step * 0.5 - side * 0.07, p + along * step * 0.5 + side * 0.07, p + side * 0.07])
-				if not _crosses_other_road(dash, own, pavement) and not discs.any(func(disc: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(p, disc)):
-					SurfaceDrape.append(dashes, result.sampler, result.terrain_origin, dash, 0.1)
-				distance += step
-			var reach := side * (Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE)
-			taken.append(PackedVector2Array([a - reach, a + reach, b + reach, b - reach]))
-	var surfaces := {"ground": assets.surface("ground"), District.level().get("walk", WALK): walk}
-	for entry: Array in [[kerbs, SIDEWALK.lightened(0.25) if District.level()["motor"] else SIDEWALK, "ground"], [dashes if District.level()["motor"] else PackedVector3Array(), PAINT, "ground"]]:
-		var points: PackedVector3Array = entry[0]
-		for index in range(0, points.size(), 3):
-			surfaces[entry[2]].triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, entry[1])
-	for patch in plan.paint:
-		var points := PackedVector3Array()
-		var surface: Surface = surfaces.get_or_add(patch["surface"], assets.surface(patch["surface"]))
-		surface.ground(_drape(points, plan.ground, patch["polygon"], patch["lift"]), patch["color"])
-		for index in range(0, points.size(), 3):
-			surface.triangle(points[index], points[index + 1], points[index + 2], Vector3.UP, patch["color"])
-	var mesh := ArrayMesh.new()
-	Surface.add_all(mesh, surfaces.values(), assets.outdoors)
-	var instance := MeshInstance3D.new()
-	instance.name = "StreetDetails"
-	instance.mesh = mesh
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(instance)
 
 
 ## Like SurfaceDrape.append(), but takes squares that lie wholly inside straight from the grid, which
@@ -703,24 +648,6 @@ static func _drape(points: PackedVector3Array, area: Gen.AreaResult, polygon: Pa
 			for piece in Geometry2D.intersect_polygons(polygon, PackedVector2Array([a, a + Vector2(cell, 0.0), a + Vector2(cell, cell), a + Vector2(0.0, cell)])):
 				SurfaceDrape.append(points, area.sampler, origin, piece, lift)
 	return whole
-
-
-static func _outside(polygon: PackedVector2Array, blockers: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
-	var pieces: Array[PackedVector2Array] = [polygon]
-	for blocker in blockers:
-		var remaining: Array[PackedVector2Array] = []
-		for piece in pieces:
-			remaining.append_array(Geometry2D.clip_polygons(piece, blocker))
-		pieces = remaining
-	return pieces
-
-
-static func _crosses_other_road(dash: PackedVector2Array, own: PackedVector2Array, pavement: Array[PackedVector2Array]) -> bool:
-	for road in pavement:
-		var direction := (road[1] - road[0]).normalized()
-		if absf(direction.cross((own[2] - own[1]).normalized())) > 0.01 and not Geometry2D.intersect_polygons(dash, road).is_empty():
-			return true
-	return false
 
 
 # --- Buildings
@@ -1751,6 +1678,8 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 			_add_box(body, at, size)
 	var low: float = plot["low"] - frame.origin.y
 	block.call(0.0, wide, low, 0.0, 0.0, deck.y, gray.darkened(0.2))
+	paint.box(AreaBuilder.ramp_transform(plot["ramp"]), AreaBuilder.ramp_size(plot["ramp"]), gray.darkened(0.1))
+	_add_box(body, AreaBuilder.ramp_transform(plot["ramp"]), AreaBuilder.ramp_size(plot["ramp"]))
 	var pick := posmod(hash(Vector2i(frame.origin.x, frame.origin.z)), 100)
 	var front := Kit.one_of(&"garage_bay", pick)
 	var bay: Vector3 = Kit.SIZES[front]

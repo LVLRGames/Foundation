@@ -8,6 +8,7 @@ const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Roads = preload("res://addons/foundation/city/city_roads.gd")
 
 ## Narrowest wing and shallowest notch that are worth having.
 const WING := 5.0
@@ -401,9 +402,11 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 	var sites: Dictionary = result.get_meta(&"sites", {})
 	var blocks: Dictionary = {}
 	for block in result.world.get_blocks():
-		for part in Geometry2D.offset_polygon(block.outer_boundary, -(Gen.ROAD_HALF_WIDTH + Gen.ROAD_VERGE), Geometry2D.JOIN_MITER):
-			blocks[block.stable_id] = part
+		for part in Roads.without([block.outer_boundary], Roads.corridors(streets)):
+			if not blocks.has(block.stable_id) or FoundationBlockRecord._signed_area(part) > FoundationBlockRecord._signed_area(blocks[block.stable_id]):
+				blocks[block.stable_id] = part
 	var parcels: Array = Gen._sorted(result.world.get_parcels())
+	var corridors := Roads.corridors(streets)
 	var best := {}
 	for parcel: FoundationParcelRecord in parcels:
 		if parcel.frontage_references.is_empty() or sites.has(parcel.stable_id):
@@ -425,11 +428,11 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 		if sites.keys().any(func(id: StringName) -> bool: return not Geometry2D.intersect_polygons(plot, result.world.get_record(id).boundary).is_empty()):
 			continue
 		var whole: bool = blocks.values().any(func(block: PackedVector2Array) -> bool: return Geometry2D.clip_polygons(plot, Geometry2D.offset_polygon(block, 0.05)[0]).is_empty())
-		if covered < close.x * close.y * 0.998 and not whole:
+		if (covered < close.x * close.y * 0.998 and not whole) or Gen.overlaps_road(Geometry2D.offset_polygon(plot, -0.05)[0], corridors):
 			continue
 		var score := middle.distance_to(result.rect.get_center())
 		for street in streets:
-			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < 7.0:
+			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < Roads.corridor(street) + 2.5:
 				score -= 1000.0
 		if best.is_empty() or score < best["score"]:
 			best = {"score": score, "parcel": parcel, "plot": plot, "frame": frame}
@@ -528,8 +531,11 @@ const FORMS := [[[1.0, "same"]], [[0.72, "same"], [0.28, "in"]], [[0.6, "same"],
 static func closed_floors(building: FoundationBuildingRecord, district: StringName, density: float, limit: int, rng: RandomNumberGenerator) -> int:
 	if building.floor_count < mini(3, limit) or rng.randf() > RISING.get(district, 0.0) * (0.33 + 0.67 * density):
 		return 0
+	# One in ten near the centre is as high as the city allows.
+	if density > 0.6 and rng.randf() < 0.1:
+		return maxi(0, limit - building.floor_count)
 	var least := minf(7.0, limit - 2.0)
-	return maxi(0, roundi(lerpf(least, maxf(least + 2.0, limit * density * density), pow(rng.randf(), 1.6))) - building.floor_count)
+	return maxi(0, roundi(lerpf(least, maxf(least + 2.0, limit * pow(density, 1.4)), pow(rng.randf(), 1.6))) - building.floor_count)
 
 
 ## The parts of a building above its walkable floors, each standing on the one before: {"outline", "from", "to",

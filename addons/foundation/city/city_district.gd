@@ -96,14 +96,14 @@ const SCENES := {
 
 ## "age" is the age of modern buildings that those of the period resemble most, which decides on chimneys,
 ## solar panels and so on. "rise" is the most floors a building has with the closed ones on top. "motor" periods have cars, parking and road markings, "wires" have
-## utility poles. "rooms" turns rooms of the floor plans into others.
+## utility poles. "streets" are widths other than Region.WIDTHS, and "kerbs" whether roads lie a step below the pavements. "rooms" turns rooms of the floor plans into others.
 const LEVELS := {
 	Kit.MODERN: {"label": "Modern", "floors": 9, "rise": 36, "motor": true, "wires": true, "yard": []},
-	&"western": {"label": "Old West", "age": &"old", "floors": 3, "rise": 7, "motor": false, "wires": true, "road": "ground_soil", "walk": "ground_gravel", "scene": &"main_street", "plaster": "ecd3a8",
+	&"western": {"streets": {&"avenue": Vector2(6.6, 2.4), &"street": Vector2(4.2, 2.2), &"lane": Vector2(2.6, 2.0)}, "label": "Old West", "age": &"old", "floors": 3, "rise": 7, "motor": false, "wires": true, "road": "ground_soil", "walk": "ground_gravel", "scene": &"main_street", "plaster": "ecd3a8",
 		"yard": ["hitching_rail", "trough", "wagon", "barrels"], "rooms": {&"living": &"parlour", &"studio": &"homestead", &"living_kitchen": &"homestead", &"laundry": &"tack_room", &"arcade": &"saloon", &"control_room": &"tack_room"}},
-	&"primitive": {"label": "Stone Age", "age": &"old", "floors": 2, "motor": false, "wires": false, "road": "ground_soil", "walk": "ground_gravel", "scene": &"village", "scenes": 5, "camps": 0.6, "plaster": "c2a585", "floor": "ground_soil",
+	&"primitive": {"kerbs": false, "streets": {&"avenue": Vector2(2.4, 1.0), &"street": Vector2(1.8, 0.8), &"lane": Vector2(1.4, 0.6)}, "label": "Stone Age", "age": &"old", "floors": 2, "motor": false, "wires": false, "road": "ground_soil", "walk": "ground_gravel", "scene": &"village", "scenes": 5, "camps": 0.6, "plaster": "c2a585", "floor": "ground_soil",
 		"yard": ["fire_pit", "bone_pile", "hut", "totem"], "rooms": {&"living": &"cave", &"studio": &"cave", &"living_kitchen": &"homestead", &"bedroom": &"den", &"small_bedroom": &"den", &"meeting": &"great_hall", &"lobby": &"great_hall", &"dining": &"great_hall", &"casino": &"great_hall", &"arcade": &"great_hall", &"control_room": &"great_hall", &"gym": &"great_hall", &"bank": &"great_hall", &"laboratory": &"den", &"med_bay": &"den", &"bunk_room": &"den"}},
-	&"tribal": {"label": "Tribal", "age": &"old", "floors": 2, "motor": false, "wires": false, "road": "ground_soil", "walk": "ground_gravel", "scene": &"village", "scenes": 5, "camps": 0.75, "plaster": "e6b98c", "floor": "ground_soil",
+	&"tribal": {"kerbs": false, "streets": {&"avenue": Vector2(2.4, 1.0), &"street": Vector2(1.8, 0.8), &"lane": Vector2(1.4, 0.6)}, "label": "Tribal", "age": &"old", "floors": 2, "motor": false, "wires": false, "road": "ground_soil", "walk": "ground_gravel", "scene": &"village", "scenes": 5, "camps": 0.75, "plaster": "e6b98c", "floor": "ground_soil",
 		"yard": ["fire_pit", "totem", "hut", "fishing_gear"], "rooms": {&"living": &"great_hall", &"studio": &"homestead", &"living_kitchen": &"cave", &"small_bedroom": &"den", &"meeting": &"great_hall", &"casino": &"great_hall", &"arcade": &"great_hall", &"control_room": &"great_hall", &"gym": &"great_hall", &"bank": &"great_hall", &"laboratory": &"den", &"med_bay": &"den", &"bunk_room": &"den"}},
 	&"wasteland": {"label": "Wasteland", "age": &"mid", "floors": 5, "rise": 26, "motor": true, "wires": true, "scene": &"wastes", "scenes": 3, "plaster": "b5a48f", "floor": "ground_concrete",
 		"yard": ["overgrowth", "overgrowth", "scrap_barricade", "tyre_stack", "wreck", "rubble", "street_junk"], "rooms": {&"studio": &"shelter", &"laundry": &"still", &"storage": &"still", &"guest_room": &"den"}},
@@ -111,7 +111,7 @@ const LEVELS := {
 		"yard": ["drone", "holo_ad", "energy_tower", "garden_tower", "transit_pod"], "rooms": {&"studio": &"habitat", &"small_bedroom": &"pod_room", &"study": &"holo_room", &"laundry": &"core_room"}},
 	&"noir": {"label": "Noir", "age": &"old", "floors": 9, "rise": 30, "motor": true, "wires": true, "scene": &"back_street", "scenes": 2, "plaster": "ffffff",
 		"yard": ["street_steam", "noir_stand", "street_junk", "barrels"], "rooms": {&"living": &"parlour", &"arcade": &"saloon", &"control_room": &"tack_room"}},
-	&"medieval": {"label": "Medieval", "age": &"old", "floors": 3, "rise": 5, "motor": false, "wires": false, "road": "ground_cobble", "walk": "ground_paving", "scene": &"castle", "scenes": 2, "camps": 0.25, "plaster": "ffffff",
+	&"medieval": {"kerbs": false, "streets": {&"avenue": Vector2(3.4, 1.4), &"street": Vector2(2.4, 1.0), &"lane": Vector2(1.7, 0.8)}, "label": "Medieval", "age": &"old", "floors": 3, "rise": 5, "motor": false, "wires": false, "road": "ground_cobble", "walk": "ground_paving", "scene": &"castle", "scenes": 2, "camps": 0.25, "plaster": "ffffff",
 		"yard": ["barrels", "hay", "wagon", "banner_pole", "log_pile"], "rooms": {&"living": &"great_hall", &"studio": &"homestead", &"living_kitchen": &"homestead", &"small_bedroom": &"den", &"meeting": &"great_hall", &"lobby": &"great_hall", &"dining": &"great_hall", &"casino": &"saloon", &"arcade": &"saloon", &"control_room": &"great_hall", &"gym": &"great_hall", &"bank": &"great_hall", &"laboratory": &"den", &"med_bay": &"den", &"bunk_room": &"den"}},
 }
 
