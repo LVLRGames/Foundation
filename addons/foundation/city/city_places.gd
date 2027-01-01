@@ -50,6 +50,8 @@ const USES := {
 	&"camp": {"size": Vector2(13, 13), "most": 4, "name": "Camp"},
 	&"grove": {"size": Vector2(4, 4), "most": 99, "name": ""},
 }
+## Places that so many people come to that the ground near them is for their cars.
+const CROWDS: Array[StringName] = [&"stadium", &"arena"]
 ## In periods without cars.
 const INSTEAD := {&"lot": &"wagons", &"court": &"garden", &"playground": &"garden", &"storage": &"wagons", &"service": &"garden", &"pool": &"garden", &"trailers": &"camp", &"motor_pool": &"wagons"}
 ## Rectangles smaller than this stay bare ground.
@@ -190,6 +192,8 @@ static func find(result: Gen.AreaResult, streets: Array[Dictionary], inner: Arra
 	for plot in plots:
 		var kind: StringName = plot.get("scene", plot["kind"])
 		counts[kind] = counts.get(kind, 0) + 1
+	# Car parks there may be beside a stadium on top of the others.
+	var beside := 3 if District.level()["motor"] else 0
 	if zone in [Region.COMMERCIAL, Region.ADMINISTRATIVE] or district in [&"condo", &"projects"]:
 		_share_backs(result, parcels, homes)
 	for block in Gen._sorted(result.world.get_blocks()):
@@ -210,7 +214,7 @@ static func find(result: Gen.AreaResult, streets: Array[Dictionary], inner: Arra
 			if attempt < 2 and not shut.is_empty() and parcels.size() > 8:
 				for parcel: FoundationParcelRecord in here:
 					var building: FoundationBuildingRecord = homes[parcel.stable_id]
-					if building.has_meta(&"need") or building.has_meta(&"farm") or building.has_meta(&"church") or parcel.frontage_references.is_empty() or (gate != null and building.gross_floor_area >= homes[gate.stable_id].gross_floor_area):
+					if building.has_meta(&"need") or building.has_meta(&"farm") or building.has_meta(&"church") or building.has_meta(&"party") or parcel.frontage_references.is_empty() or (gate != null and building.gross_floor_area >= homes[gate.stable_id].gross_floor_area):
 						continue
 					if not Geometry2D.intersect_polygons(_outline(shut[0], 1.6), parcel.boundary).is_empty():
 						gate = parcel
@@ -220,7 +224,13 @@ static func find(result: Gen.AreaResult, streets: Array[Dictionary], inner: Arra
 			here.erase(gate)
 			parcels.erase(gate)
 		for room in rooms:
-			_choose(room, plots, uses, counts)
+			var size := Vector2(room["front"]["width"], room["front"]["depth"])
+			if beside > 0 and room["road"] and not room.has("lane") and size.x >= USES[&"lot"]["size"].x and size.y >= USES[&"lot"]["size"].y \
+					and plots.any(func(plot: Dictionary) -> bool: return plot.get("scene", &"") in CROWDS and plot["front"]["a"].distance_to(room["front"]["a"]) < 110.0):
+				beside -= 1
+				_choose(room, plots, [&"lot"], {})
+			else:
+				_choose(room, plots, uses, counts)
 
 
 ## Banks and water nobody builds on.
@@ -851,6 +861,9 @@ static func _storage(y: Yard, plot: Dictionary) -> void:
 	_drive(y, plot, y.entry, 5.0, y.d - 8.5, ASPHALT)
 	y.put(&"guard_booth", y.entry + 4.2, 2.0, LEFT)
 	y.put(&"crane", y.entry, y.d - 4.4, OUT, 0.1)
+	# One in sight of the whole district is enough.
+	if y.d > 30.0 and not y.site.city.street.any(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == "water_tower"):
+		y.put(&"water_tower", y.w - 4.4, y.d - 4.4, OUT, 0.0)
 	var left := y.entry - 3.0
 	for column in int((left - 0.6) / 3.0):
 		y.row(&"container_double" if column % 2 == 1 else &"container_one", Vector2(y.entry - 4.4 - column * 3.0, 4.6), Vector2(y.entry - 4.4 - column * 3.0, y.d - 4.6), 6.6, RIGHT, 0.0)

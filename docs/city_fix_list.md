@@ -35,10 +35,10 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 - [x] Empty plots filled with stalls, carts and benches at random angles: sort them by size and access into park, playground, garden, parking or service yard, each with an entrance, paths, a middle and tidy edges
 - [x] Up to 100 m of bare ground inside blocks: lanes, parking courts and parks
-- [ ] Terraced houses and shop rows that share walls
+- [x] Terraced houses and shop rows that share walls
 - [x] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy
 - [x] Stadium: name, gates, forecourt, visible from far away and on the map; an arena
-- [ ] Parking beside the stadium
+- [x] Parking beside the stadium
 - [x] Farms by the sea move inland; docks stay at the water
 - [x] Military base: two-storey fence with gates, no public avenue through it; gated community: wall and gate
 - [x] Landmarks once per city or district, not on every plot (10 lighthouses, 30 floodlights, 10 pools)
@@ -61,7 +61,7 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] 65% of buildings have one or two floors and only towers more than six: heights fall from the centre outwards, with 7 to 12 floors between
 - [x] More styles of tower, and low buildings continued upwards
 - [x] Split levels, set-back top floors, roof houses for stairs and lifts, terraces, lean-to roofs, dormers, glass roofs on factories
-- [ ] Porches, stoops, decks, carports, pergolas
+- [x] Porches, stoops, decks, carports, pergolas
 - [x] Ruined towers in the wasteland; up to seven floors, churches and cathedrals in the Old West
 - [ ] Buildings far away look like those nearby
 

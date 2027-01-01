@@ -26,9 +26,9 @@ const STATE_PATH := "user://city_tests/area_state.json"
 ## In the kit, but not placed yet. Take a type out once the city places it.
 const WAITING: Array[String] = [
 	# Streets.
-	"kerb", "loading_dock", "water_tower",
+	"kerb",
 	# Places.
-	"back_porch", "pier", "plank_bridge", "quay_steps",
+	"pier", "plank_bridge", "quay_steps",
 	# Periods.
 	"castle_gate", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "castle_wall", "castle_wall_inner", "castle_wall_stair",
 	"drawbridge", "drawbridge_frame", "drawbridge_leaf", "giant_totem", "great_arch", "keep_tower", "stone_circle", "tall_idol",

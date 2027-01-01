@@ -13,6 +13,8 @@ const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
+const Rows = preload("res://addons/foundation/city/city_rows.gd")
+const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Streamer = preload("res://addons/foundation/city/city_streamer.gd")
 const CityTests = preload("res://tests/run_city_tests.gd")
@@ -20,6 +22,8 @@ const CityTests = preload("res://tests/run_city_tests.gd")
 var _failures := PackedStringArray()
 var _part := 1
 var _parts := 1
+## Houses that share a wall, in the whole city.
+var _rows := 0
 
 
 func _initialize() -> void:
@@ -127,6 +131,7 @@ func _test_tiles() -> void:
 					problems.append("a garage cuts through %s" % building.stable_id)
 		_check(problems.is_empty(), "%s: %d outdoor pieces stand clear of roads, buildings, entrances and each other %s" % [zone, plan.street.size(), problems.slice(0, 5)])
 		_check_places(result, plan, zone)
+		_check_rows(result, plan, zone)
 		if region.is_walled(tile):
 			_check_wall(plan, zone)
 		_check_wires(result, plan, zone, region.zone(tile))
@@ -134,8 +139,8 @@ func _test_tiles() -> void:
 		_check_names(result, plan, zone)
 		_check_streets(result, plan, zone)
 		_check_seams(region, tile, result, zone)
-		# A school or a fire station looks like one in every district.
-		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.need.is_empty()):
+		# A school, a fire station or a shopping mall looks like one in every district.
+		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.need.is_empty() and not item.building.has_meta(&"shop")):
 			looks.get_or_add(zone, {})[[item.look.wall, item.look.era, item.look.style]] = true
 		for plot in plan.plots:
 			kinds[plot["kind"]] = true
@@ -156,10 +161,37 @@ func _test_tiles() -> void:
 		aged = aged and (eras.size() >= 2 or Kit.period != Kit.MODERN)
 	_check(own, "%d districts build in their own styles" % looks.size())
 	_check(aged, "a modern district has buildings of different ages")
+	_check(_parts > 1 or (_rows > 200 if District.level().get("rows", 1.0) > 0.0 else _rows == 0), "%d houses stand in rows" % _rows)
 	_check(_parts > 1 or Kit.period != Kit.MODERN or kinds.size() == 4, "the city has car parks, parking garages, parks and places of their own %s" % [kinds.keys()])
 
 
 ## Wires stay over the street's own strip and every stretch with wires has a pole at both corners.
+## Houses of a row meet without lying in each other, open to the street, and have nothing but a parapet on a shared wall.
+func _check_rows(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var wrong := PackedStringArray()
+	var sharing: Array = plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"party"))
+	for item: Planner.BuildingPlan in sharing:
+		_rows += 1
+		if not item.enterable:
+			wrong.append("%s is shut: %s" % [item.building.stable_id, item.closed_reason])
+		for wall: PackedVector2Array in item.building.get_meta(&"party"):
+			# The neighbour may be L-shaped and touch only a part of it.
+			if not [0.05, 0.5, 0.95].any(func(share: float) -> bool: return plan.buildings.any(func(other: Planner.BuildingPlan) -> bool: return other != item and Style._apart(wall[0].lerp(wall[1], share), other.building.footprint) < 0.1)):
+				wrong.append("%s shares a wall with nobody" % item.building.stable_id)
+		for other: Planner.BuildingPlan in sharing:
+			if other != item and not Geometry2D.intersect_polygons(item.building.footprint, other.building.footprint).is_empty():
+				wrong.append("%s lies in %s" % [item.building.stable_id, other.building.stable_id])
+		Planner.outline(result, item)
+		for wall in Planner.walls(item):
+			if Rows.shared(item.building, (wall["a"] + wall["b"]) * 0.5) and not (wall["openings"].is_empty() and wall["panes"].is_empty() and wall["gates"].is_empty() and not wall["door"].has_area()):
+				wrong.append("%s has an opening to its neighbour" % item.building.stable_id)
+		for part in item.look.parts:
+			var at := Vector2(part["transform"].origin.x, part["transform"].origin.z)
+			if Rows.shared(item.building, at) and not Kit.type_of(part["asset"]) in ["parapet", "mansard"]:
+				wrong.append("%s on a shared wall" % part["asset"])
+	_check(wrong.is_empty(), "%s: %d houses share walls %s" % [zone, sharing.size(), wrong.slice(0, 5)])
+
+
 ## Open places keep to the ground that streets, buildings and other places leave, and people can walk into each.
 func _check_places(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
 	var wrong := PackedStringArray()

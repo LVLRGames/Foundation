@@ -46,7 +46,7 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") == &"fuel":
 			continue
 		var rng := RandomNumberGenerator.new()
-		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.stable_id))
+		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.get_meta(&"row", building.stable_id)))
 		var frame := front_frame(building.footprint, building.frontage_direction)
 		var local: PackedVector2Array = frame.affine_inverse() * building.footprint
 		var size := FoundationBlockRecord._bounds_for_boundary(local).size
@@ -57,6 +57,9 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 			if roll < 0.0:
 				shape = name
 				break
+		if building.has_meta(&"party") and shape in [&"+", &"octagon"]:
+			# Its sides belong to the neighbours too.
+			shape = &""
 		var cut := outline(local, size, shape, rng)
 		if zone == Region.COMMERCIAL and cut["wings"].is_empty() and shape != &"octagon" and parcel.frontage_references.size() > 1:
 			cut = _cut_corner(local, size, frame, parcel)
@@ -320,7 +323,7 @@ static func _add_church(result: Gen.AreaResult, zone: StringName) -> void:
 	for index in buildings.size():
 		var building: FoundationBuildingRecord = buildings[(first + index) % buildings.size()]
 		var parcel := result.world.get_record(building.parent_id) as FoundationParcelRecord
-		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"need") or building.has_meta(&"farm"):
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"need") or building.has_meta(&"farm") or building.has_meta(&"party"):
 			continue
 		var frame := front_frame(building.footprint, building.frontage_direction)
 		var plot := Geometry2D.offset_polygon(frame.affine_inverse() * parcel.boundary, -1.2, Geometry2D.JOIN_MITER)

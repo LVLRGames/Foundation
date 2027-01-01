@@ -26,7 +26,11 @@ const LEFT_SHARE := 0.15
 const DOOR_DEPTH := 1.2
 ## The clear opening of a garage door, and how far behind it a vehicle needs the floor.
 const GATE := Vector2(2.94, 3.0)
+## Height and depth of the kit's stoops. The landing is the first metre.
+const STOOP := Vector2(0.75, 2.4)
 const GATE_DEPTH := 5.0
+## Size of a door to the garden, which fits under a back porch.
+const BACK_DOOR := Vector2(1.1, 1.95)
 ## Glass narrower or lower than this is wall.
 const PANE := 0.4
 ## The bays of a tower are the wall itself, with their glass well inside it.
@@ -129,6 +133,8 @@ class BuildingPlan:
 	var fronts: Array[Dictionary] = []
 	## Garage doors: {"wall", "x", "asset", "ramp": like the one above}.
 	var gates: Array[Dictionary] = []
+	## Places for a door to the garden, like gates with "back" set. The rooms decide which of them gets it.
+	var backs: Array[Dictionary] = []
 	## Every door that opens: {"level", "kind": &"street", &"room" or &"gate", "asset", "frame": where it hangs,
 	## "scale", "into": 1 or -1 for the side of the frame its leaves turn to, "open"}. Only "open" changes in play.
 	var doors: Array[Dictionary] = []
@@ -338,7 +344,7 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed_for(result, building)
 	if result.inputs.has("district"):
-		item.kind = Style.kind_for(StringName(result.inputs["district"]), building, rng.randf())
+		item.kind = Style.kind_for(&"shopping" if building.has_meta(&"shop") else StringName(result.inputs["district"]), building, rng.randf())
 	else:
 		item.kind = Layout.kind_for(building, interior.primary_use, allows_shops, rng.randf())
 	if building.has_meta(&"church"):
@@ -358,6 +364,8 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 		item.closed_reason = _entry_problem(result, item)
 	if not item.closed_reason.is_empty():
 		return item
+	if result.inputs.has("tile"):
+		_add_stoop(result, item)
 	item.enterable = true
 	return item
 
@@ -393,6 +401,25 @@ static func _climb(result: Gen.AreaResult, item: BuildingPlan, slope: float) -> 
 		bottom.y = Gen.terrain_height(result, Vector2(bottom.x, bottom.z))
 		length = maxf(1.0, (top.y - bottom.y) / tan(deg_to_rad(slope)))
 	item.ramp = item.ramp.merged({"bottom": bottom, "slope_degrees": slope, "steps": maxi(2, roundi((top.y - bottom.y) / 0.17))}, true)
+
+
+## A house a few steps above the pavement has a stoop: a landing at its door with the steps down from it.
+static func _add_stoop(result: Gen.AreaResult, item: BuildingPlan) -> void:
+	var top: Vector3 = item.ramp["top"]
+	var rise: float = top.y - item.ramp["bottom"].y
+	if rise < 0.3 or rise > 1.2 or not item.kind in [Layout.HOUSE, Layout.APARTMENTS] or not Kit.GROUPS.has(&"stoop") or result.inputs["district"] == "trailer":
+		return
+	if not item.building.has_meta(&"party") and posmod(hash(String(item.building.stable_id)), 5) < 2:
+		return
+	var plain := [item.ramp, item.street]
+	var length := STOOP.y * clampf(rise / STOOP.x, 0.8, 1.3)
+	var out: Vector3 = ((item.ramp["bottom"] - top) * Vector3(1, 0, 1)).normalized()
+	var bottom := top + out * length
+	bottom.y = Gen.terrain_height(result, Vector2(bottom.x, bottom.z))
+	item.ramp = item.ramp.merged({"bottom": bottom, "width": 2.3, "landing": length * 0.42, "steps": 4, "kit": true}, true)
+	if not _entry_problem(result, item).is_empty():
+		item.ramp = plain[0]
+		item.street = plain[1]
 
 
 static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String:
@@ -488,7 +515,7 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 		var gates: Array[Rect2] = []
 		for gate in item.gates:
 			if gate["wall"] == index:
-				gates.append(Rect2(gate["x"] - GATE.x * 0.5, 0.0, GATE.x, GATE.y * gate_scale(item, gate["asset"])))
+				gates.append(gate_rect(item, gate))
 		openings = openings.filter(func(rect: Rect2) -> bool: return not _behind_front(item, index, rect))
 		list.append({"index": index, "a": a, "b": b, "along": along, "out": -_inward(footprint, a, b), "length": length, "openings": openings, "panes": panes, "blank": blank, "gates": gates, "door": door, "glass": 0.1 if item.look.family.is_empty() else TOWER_GLASS})
 	return list
@@ -497,6 +524,11 @@ static func walls(item: BuildingPlan) -> Array[Dictionary]:
 ## Garage doors are lowered until the box of their curtain fits under the floor above.
 static func gate_scale(item: BuildingPlan, asset: StringName) -> float:
 	return minf(1.0, (item.building.floor_height - 0.03) / Kit.SIZES[asset].y)
+
+
+static func gate_rect(item: BuildingPlan, gate: Dictionary) -> Rect2:
+	var size := BACK_DOOR if gate.has("back") else Vector2(GATE.x, GATE.y * gate_scale(item, gate["asset"]))
+	return Rect2(gate["x"] - size.x * 0.5, 0.0, size.x, size.y)
 
 
 ## Every hole in one of the walls().
@@ -560,8 +592,9 @@ static func _front_spans(item: BuildingPlan, wall: int, height: float) -> Array[
 		if front["wall"] == wall and height >= front.get("y", 0.0) and height < front.get("y", 0.0) + Kit.SIZES[front["asset"]].y:
 			spans.append(Vector2(front["x"] - half, front["x"] + half))
 	for gate in item.gates:
-		if gate["wall"] == wall and height < Kit.SIZES[gate["asset"]].y:
-			spans.append(Vector2(gate["x"] - GATE.x * 0.5 - 0.2, gate["x"] + GATE.x * 0.5 + 0.2))
+		var hole := gate_rect(item, gate).grow(0.2)
+		if gate["wall"] == wall and height < hole.end.y:
+			spans.append(Vector2(hole.position.x, hole.end.x))
 	return spans
 
 
@@ -684,6 +717,14 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 		if level.index == 0:
 			item.gates = item.gates.filter(func(gate: Dictionary) -> bool:
 				return gate["wall"] != wall["index"] or not taken.any(func(span: Vector2) -> bool: return span.x < gate["x"] + GATE.x * 0.5 and span.y > gate["x"] - GATE.x * 0.5))
+			var solid := taken + _blind_wall(level, wall)
+			# From a room for everyone, or else from a bedroom with a deck in front of it.
+			for private: bool in [false, true]:
+				for gate in item.backs:
+					var spot: Vector2 = a + wall["along"] * gate["x"] - wall["out"] * 1.2
+					if gate["wall"] == wall["index"] and item.gates.is_empty() and not solid.any(func(span: Vector2) -> bool: return span.x < gate["x"] + BACK_DOOR.x and span.y > gate["x"] - BACK_DOOR.x) \
+							and level.rooms.any(func(plan: RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(spot, plan.room.boundary) and (not plan.type in Layout.PRIVATE or private and gate["porch"].is_empty())):
+						item.gates.append(gate)
 
 
 ## The ends of a tower wall, and what lies in front of bathrooms and stores: solid, seen from both sides.
@@ -713,8 +754,12 @@ static func _plan_doors(item: BuildingPlan) -> void:
 		for gate in item.gates:
 			if gate["wall"] == wall["index"]:
 				var at: Vector2 = wall["a"] + wall["along"] * gate["x"]
+				var hung := Transform3D(Basis(Vector3.UP, atan2(wall["out"].x, wall["out"].y)), Vector3(at.x, item.floor.elevation, at.y))
+				if gate.has("back"):
+					item.doors.append({"level": 0, "kind": &"street", "asset": StringName(item.look.pieces["door"]), "scale": Vector3(BACK_DOOR.x / Style.KIT_DOOR.x, BACK_DOOR.y / Style.KIT_DOOR.y, 1.0), "into": -1.0, "open": false, "frame": hung})
+					continue
 				# Work goes on behind the first one.
-				item.doors.append({"level": 0, "kind": &"gate", "asset": gate["asset"], "scale": Vector3(1.0, gate_scale(item, gate["asset"]), 1.0), "into": 1.0, "open": gate == item.gates[0], "frame": Transform3D(Basis(Vector3.UP, atan2(wall["out"].x, wall["out"].y)), Vector3(at.x, item.floor.elevation, at.y))})
+				item.doors.append({"level": 0, "kind": &"gate", "asset": gate["asset"], "scale": Vector3(1.0, gate_scale(item, gate["asset"]), 1.0), "into": 1.0, "open": gate == item.gates[0], "frame": hung})
 	for level in item.levels:
 		var rooms: Dictionary = {}
 		for plan in level.rooms:
@@ -983,7 +1028,8 @@ static func _furnish(
 		var middle: Vector2 = a + along * gate["x"] + inward * 0.95
 		if Geometry2D.is_point_in_polygon(middle, room.boundary):
 			# Room for a vehicle to come in.
-			doors.append(_door_zone(middle - along * GATE.x * 0.5, middle + along * GATE.x * 0.5, inward, minf(GATE_DEPTH, sqrt(room.area) * 0.5), 0.0))
+			var half := gate_rect(item, gate).size.x * 0.5
+			doors.append(_door_zone(middle - along * half, middle + along * half, inward, 0.6 if gate.has("back") else minf(GATE_DEPTH, sqrt(room.area) * 0.5), 0.0))
 			stops.append(middle)
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
 	var groups: Array[Dictionary] = []

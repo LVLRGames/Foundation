@@ -48,7 +48,7 @@ const INDOOR_LAYER := 2
 const GLAZED: Array[String] = ["storefront", "tower_wall", "mall_front", "station_front", "tower_top", "tower_crown", "window"]
 ## Colour, energy and reach of the light of each kind of lamp, and how far below its top it hangs.
 const LAMPS := {
-	"street_lamp": [Color("ffc987"), 3.0, 11.0, 0.45], "ceiling_lamp": [Color("ffe2b0"), 2.1, 8.0, 0.3],
+	"street_lamp": [Color("ffc987"), 14.0, 13.0, 0.45], "ceiling_lamp": [Color("ffe2b0"), 2.1, 8.0, 0.3],
 	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2], "floodlight": [Color("e6ecff"), 15.0, 28.0, 0.6],
 	"station_canopy": [Color("e6ecff"), 3.0, 10.0, 0.95],
 	"hearth": [Color("ff9a4d"), 1.2, 5.5, 1.6], "wall_fitting": [Color("ffc987"), 1.0, 5.0, 0.0],
@@ -702,10 +702,12 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 				context.place(StringName(look.windows[0]), Transform3D(facing.rotated(Vector3.UP, PI), point.call(rect.get_center().x, rect.position.y, Planner.WALL)))
 		var openings := Planner.holes(wall)
 		if closed or not item.enterable:
-			for gate: Rect2 in wall["gates"]:
-				# Shut for good, with the wall whole behind it.
-				openings.erase(gate)
-				context.place(item.gates[0]["asset"], Transform3D(facing, point.call(gate.get_center().x, 0.0, 0.0)), Vector3(1.0, Planner.gate_scale(item, item.gates[0]["asset"]), 1.0))
+			for gate in item.gates:
+				if gate["wall"] == wall["index"]:
+					# Shut for good, with the wall whole behind it.
+					openings.erase(Planner.gate_rect(item, gate))
+					var back: bool = gate.has("back")
+					context.place(StringName(look.pieces["door"]) if back else gate["asset"], Transform3D(facing, point.call(gate["x"], 0.0, 0.0)), Vector3(Planner.BACK_DOOR.x / Style.KIT_DOOR.x, Planner.BACK_DOOR.y / Style.KIT_DOOR.y, 1.0) if back else Vector3(1.0, Planner.gate_scale(item, gate["asset"]), 1.0))
 			_glaze(context.glass, wall, point, 0.1)
 			if door.has_area():
 				context.place(StringName(look.pieces["door"]), Transform3D(facing, point.call(door.get_center().x, 0.0, 0.0)), Vector3(door.size.x / Style.KIT_DOOR.x, 1.0, 1.0))
@@ -757,27 +759,35 @@ static func _build_shell(context: Context, parent: Node3D, item: Planner.Buildin
 				_stage_walls(context.surface("far"), stage, base, WALL + 0.02, Style.tower_color(look))
 			_flat_polygon(covering, stage["outline"], base + stage["to"], Vector3.UP, Color.WHITE)
 	for gate in item.gates:
-		var way := StaticBody3D.new()
-		way.name = "Drive"
-		node.add_child(way)
-		paint.box(AreaBuilder.ramp_transform(gate["ramp"]), AreaBuilder.ramp_size(gate["ramp"]), SIDEWALK)
-		_add_box(way, AreaBuilder.ramp_transform(gate["ramp"]), AreaBuilder.ramp_size(gate["ramp"]))
+		_add_way(paint, node, "Drive", gate["ramp"], ground)
 	if item.enterable:
-		var step := StaticBody3D.new()
-		step.name = "Ramp"
-		node.add_child(step)
-		var ramp_size := AreaBuilder.ramp_size(item.ramp)
-		var ramp_frame := AreaBuilder.ramp_transform(item.ramp)
-		if item.ramp.has("steps"):
-			_front_steps(paint, item.ramp, ground)
-		else:
-			paint.box(ramp_frame, ramp_size, SIDEWALK)
-		# Feet walk on a smooth slope either way.
-		_add_box(step, ramp_frame, ramp_size)
+		_add_way(paint, node, "Ramp", item.ramp, ground)
 	for part in look.parts:
 		context.place(part["asset"], part["transform"], part["scale"])
 	for box in look.boxes:
 		paint.box(box["frame"], box["size"], box["color"])
+
+
+## The ramp, steps or landing in front of a door. Feet walk on a smooth slope either way.
+static func _add_way(paint: Surface, node: Node3D, title: String, ramp: Dictionary, ground: float) -> void:
+	var way := StaticBody3D.new()
+	way.name = title
+	node.add_child(way)
+	if ramp.has("landing"):
+		var edge: Vector3 = ramp["top"] + ((ramp["bottom"] - ramp["top"]) * Vector3(1, 0, 1)).normalized() * ramp["landing"]
+		var level := ramp.merged({"bottom": edge}, true)
+		_add_box(way, AreaBuilder.ramp_transform(level), AreaBuilder.ramp_size(level))
+		ramp = ramp.merged({"top": edge}, true)
+	var frame := AreaBuilder.ramp_transform(ramp)
+	var size := AreaBuilder.ramp_size(ramp)
+	_add_box(way, frame, size)
+	# A stoop of the kit shows its own steps.
+	if ramp.has("kit"):
+		return
+	if ramp.has("steps"):
+		_front_steps(paint, ramp, ground)
+	else:
+		paint.box(frame, size, SIDEWALK)
 
 
 ## What stands inside or behind this need not be drawn. Lies within the walls, so it never hides them.
