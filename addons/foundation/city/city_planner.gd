@@ -550,11 +550,12 @@ static func holes(wall: Dictionary) -> Array[Rect2]:
 	return list
 
 
-## The holes behind a shop front: its panes, without the slabs, inner walls and door that cross them.
+## The holes behind a shop front: its panes, without the slabs, inner walls and door that cross them. Who looks at a
+## wall from outside sees it run from right to left, so what is at +x in a model lies nearer to the wall's start.
 static func _front_glass(item: BuildingPlan, front: Dictionary, door: Rect2) -> Array[Rect2]:
 	var list: Array[Rect2] = []
 	for pane in Kit.panes(front["asset"]):
-		var whole := Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y + front.get("y", 0.0), pane.size.x * front["scale"], pane.size.y)
+		var whole := Rect2(front["x"] - pane.end.x * front["scale"], pane.position.y + front.get("y", 0.0), pane.size.x * front["scale"], pane.size.y)
 		for level: int in ([front["level"]] if front.has("level") else range(item.building.floor_count)):
 			var pieces: Array[Rect2] = [whole.intersection(Rect2(-1000.0, item.building.floor_height * level, 2000.0, item.building.floor_height - CEILING))]
 			for span: Vector2 in front["shut"].get(level, []):
@@ -569,7 +570,7 @@ static func _front_glass(item: BuildingPlan, front: Dictionary, door: Rect2) -> 
 static func _blank_glass(front: Dictionary, clear: Array[Rect2], door: Rect2) -> Array[Rect2]:
 	var list: Array[Rect2] = []
 	for pane in Kit.panes(front["asset"]):
-		list.append(Rect2(front["x"] + pane.position.x * front["scale"], pane.position.y + front["y"], pane.size.x * front["scale"], pane.size.y))
+		list.append(Rect2(front["x"] - pane.end.x * front["scale"], pane.position.y + front["y"], pane.size.x * front["scale"], pane.size.y))
 	for hole in clear:
 		list = _without(list, hole)
 	return _without(list, door) if door.has_area() else list
@@ -644,7 +645,11 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 			var frame := Gen.furniture_world_transform(result, chair)
 			pinned.append({"asset": &"chair", "transform": frame, "size": Kit.SIZES[&"chair"], "id": chair.stable_id})
 			obstacles.append(Gen.box_corners_2d(frame, Kit.SIZES[&"chair"], 0.1))
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"])
+	var workshop := Vector2.INF
+	if Style.workshop_gate(item) != 0.0 and not item.gates.is_empty():
+		var a := item.building.footprint[item.gates[0]["wall"]]
+		workshop = a.move_toward(item.building.footprint[(item.gates[0]["wall"] + 1) % item.building.footprint.size()], item.gates[0]["x"])
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop)
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -1021,6 +1026,15 @@ static func _door_zone(start: Vector2, end: Vector2, inward: Vector2, depth: flo
 
 # --- Rooms: wall, centre and repeated groups that keep doors and paths clear.
 
+## The car that is being mended in a workshop: one that fits into it.
+static func _car_for(item: BuildingPlan) -> StringName:
+	for turn in 8:
+		var car := Kit.one_of(&"car", hash(String(item.building.stable_id)) + turn, item.look.era)
+		if Kit.SIZES.has(car) and Kit.SIZES[car].x < 2.3 and Kit.SIZES[car].z < 4.9:
+			return car
+	return &""
+
+
 static func _furnish(
 	result: Gen.AreaResult, item: BuildingPlan, level: LevelPlan, plan: RoomPlan, windows: Array[PackedVector2Array], entry_point: Vector2,
 	angle: float, pinned: Array[Dictionary]
@@ -1047,6 +1061,7 @@ static func _furnish(
 		if ahead == Vector2.ZERO:
 			entry = stops[-1]
 			ahead = inward
+	var in_bay: Array[Dictionary] = pinned.duplicate()
 	for gate in item.gates if level.index == 0 else []:
 		var a := item.building.footprint[gate["wall"]]
 		var b := item.building.footprint[(gate["wall"] + 1) % item.building.footprint.size()]
@@ -1056,11 +1071,18 @@ static func _furnish(
 		if Geometry2D.is_point_in_polygon(middle, room.boundary):
 			# Room for a vehicle to come in.
 			var half := gate_rect(item, gate).size.x * 0.5
+			if plan.theme == &"workshop":
+				var car := _car_for(item)
+				if not car.is_empty():
+					var at: Vector2 = a + along * gate["x"] + inward * (0.75 + Kit.SIZES[car].z * 0.5)
+					var frame := Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(at.x, elevation, at.y))
+					in_bay.append({"asset": car, "transform": frame, "size": Kit.SIZES[car], "id": StringName("%s_car" % room.room_id)})
+					continue
 			doors.append(_door_zone(middle - along * half, middle + along * half, inward, 0.6 if gate.has("back") else minf(GATE_DEPTH, sqrt(room.area) * 0.5), 0.0))
 			stops.append(middle)
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
 	var groups: Array[Dictionary] = []
-	for piece in pinned:
+	for piece in in_bay:
 		var at: Vector3 = piece["transform"].origin
 		if Geometry2D.is_point_in_polygon(Vector2(at.x, at.z), room.boundary):
 			groups.append({"pieces": [piece], "shapes": [Gen.box_corners_2d(piece["transform"], piece["size"])], "flat": [], "keep": true})
@@ -1073,7 +1095,7 @@ static func _furnish(
 	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height)
 	var grid: AStarGrid2D
 	if not stops.is_empty() and (theme.has("center") or theme.has("wall")):
-		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 else WALK_RADIUS_SMALL)
+		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 and plan.theme != &"workshop" else WALK_RADIUS_SMALL)
 		for index in range(stops.size()):
 			stops[index] = _standing_room(grid, stops[index])
 	var small := room.area < SMALL_ROOM

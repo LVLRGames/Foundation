@@ -21,20 +21,17 @@ const LAYERS := ["wood", "wood_2", "wood_3", "wood_4", "wood_5", "oak", "oak_2",
 const VERSIONS := 5
 const VARIED := 30
 ## The natural colour of each kind of wood.
-const WOODS := {oak = "cd683d", pine = "e6904e", birch = "fdcbb0", walnut = "6e2727"}
-## Which wood a piece in a style's colour is made of, dark to pale. Red-brown stays plain "wood", and so do painted colours.
-const GROWN := {"2e222f": "walnut", "45293f": "walnut", "6e2727": "walnut", "4c3e24": "walnut", "966c6c": "oak", "cd683d": "oak",
-	"ab947a": "pine", "e6904e": "pine", "fbb954": "pine", "fca790": "birch", "fdcbb0": "birch", "c7dcd0": "birch", "ffffff": "birch"}
+const WOODS := {oak = "9a624c", pine = "cca96e", birch = "cfaf8e", walnut = "49251c"}
 const SHINE := "pane_lit"      # the first that shines
 const SIZE := 128
 const PER_METRE := 64.0
 ## Second colour of the patterns that have one.
 const ACCENTS := {leather = "f9c22b", plaid = "fdcbb0", stone = "547e64", block = "547e64", cobble = "547e64", stripe = "ffffff", leaf = "e83b3b", grass = "f9c22b", rust = "cd683d",
-	circuit = "30e1b9", zigzag = "fbb954", peeling = "ab947a", tarp = "fdcbb0", marble = "fbb954", hull = "f79617", facade = "f9c22b", pane = "4d65b4", pane_lit = "fbb954", turf = "d5e04b", hide = "fdcbb0",
+	circuit = "30e1b9", zigzag = "fbb954", peeling = "ab947a", tarp = "fdcbb0", marble = "fbb954", hull = "f79617", facade = "f9c22b", pane = "4d65b4", pane_lit = "ffbc4e", turf = "d5e04b", hide = "fdcbb0",
 	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "9e4539", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
-	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "4d65b4", oldboards = "2e222f", cracked = "547e64",
+	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "3a4568", oldboards = "2e222f", cracked = "547e64",
 	wallpaper = "fdcbb0", damask = "fbb954", carpet = "fbb954", checker = "ffffff", furrow = "676633", stalks = "f79617",
-	lamp = "fbff86", neon = "f04f78", screen = "30e1b9", neonpanel = "f04f78", lamp_red = "ae2334", lamp_amber = "f79617", lamp_green = "239063"}
+	lamp = "fdf786", neon = "f85d80", screen = "00bfa3", neonpanel = "ff7daf", lamp_red = "e45c5f", lamp_amber = "e98627", lamp_green = "55b67d"}
 ## Rows run level and leaves hang down however long the face is. The grain of the rest follows the piece.
 const UPRIGHT := ["brick", "block", "siding", "shingle", "leaf", "stone", "cobble", "thatch", "concrete", "adobe", "hull", "peeling",
 	"mudbrick", "rockslab", "ashlar", "fieldstone", "daub", "timbered", "stitched", "stretched", "mossbrick", "bared", "ivy", "rustplate", "graffiti", "cyber", "deco", "tiles", "pantile", "slate", "cracked", "screen", "neonpanel", "wallpaper", "damask", "panelling", "stalks"]
@@ -42,17 +39,47 @@ const UPRIGHT := ["brick", "block", "siding", "shingle", "leaf", "stone", "cobbl
 const EDGELESS := ["furrow", "stalks"]
 ## Palette rows that are always there, right after the second colours: white, floorboards, and the first chair.
 const FIXED := ["ffffff", "a87848", "94502f", "415c5e"]
-## The look uses only the 64 colours of Resurrect 64 by Kerrie Lake. Every colour has a ramp of five: line, shade, itself, light and shine.
-## The look is soft: lines are no darker than shade and shine no brighter than light, each one small step from the colour.
-const RAMPS := """2e222f 2e222f 2e222f 3e3546 3e3546,2e222f 2e222f 3e3546 625565 625565,3e3546 3e3546 625565 7f708a 7f708a,625565 625565 7f708a 9babb2 9babb2,7f708a 7f708a 9babb2 c7dcd0 c7dcd0,9babb2 9babb2 c7dcd0 c7dcd0 c7dcd0,c7dcd0 c7dcd0 ffffff ffffff ffffff
-45293f 45293f 694f62 966c6c 966c6c,694f62 694f62 966c6c ab947a ab947a,966c6c 966c6c ab947a ab947a ab947a,fca790 fca790 fdcbb0 ffffff ffffff,45293f 45293f 6e2727 9e4539 9e4539,6e2727 6e2727 9e4539 cd683d cd683d,9e4539 9e4539 cd683d e6904e e6904e,cd683d cd683d e6904e fbb954 fbb954,f79617 f79617 fbb954 fdcbb0 fdcbb0
-2e222f 2e222f 4c3e24 676633 676633,6e2727 6e2727 7a3045 9e4539 9e4539,7a3045 7a3045 ae2334 b33831 b33831,ae2334 ae2334 b33831 ea4f36 ea4f36,b33831 b33831 ea4f36 f57d4a f57d4a,b33831 b33831 e83b3b fb6b1d fb6b1d,ea4f36 ea4f36 f57d4a fbb954 fbb954,ea4f36 ea4f36 fb6b1d f79617 f79617,e6904e e6904e f79617 fbb954 fbb954,f79617 f79617 f9c22b fbff86 fbff86,cddf6c cddf6c fbff86 ffffff ffffff
-4c3e24 4c3e24 676633 547e64 547e64,676633 676633 a2a947 b2ba90 b2ba90,91db69 91db69 d5e04b fbff86 fbff86,313638 313638 165a4c 239063 239063,165a4c 165a4c 239063 1ebc73 1ebc73,239063 239063 1ebc73 91db69 91db69,1ebc73 1ebc73 91db69 cddf6c cddf6c,91db69 91db69 cddf6c fbff86 fbff86
-2e222f 2e222f 313638 374e4a 374e4a,313638 313638 374e4a 547e64 547e64,374e4a 374e4a 547e64 92a984 92a984,547e64 547e64 92a984 b2ba90 b2ba90,92a984 92a984 b2ba90 c7dcd0 c7dcd0
-165a4c 165a4c 0b5e65 0b8a8f 0b8a8f,0b5e65 0b5e65 0b8a8f 0eaf9b 0eaf9b,0b8a8f 0b8a8f 0eaf9b 30e1b9 30e1b9,0eaf9b 0eaf9b 30e1b9 8ff8e2 8ff8e2,30e1b9 30e1b9 8ff8e2 ffffff ffffff
-2e222f 2e222f 323353 484a77 484a77,323353 323353 484a77 4d65b4 4d65b4,484a77 484a77 4d65b4 4d9be6 4d9be6,4d65b4 4d65b4 4d9be6 8fd3ff 8fd3ff,4d9be6 4d9be6 8fd3ff 8fd3ff 8fd3ff
-2e222f 2e222f 45293f 694f62 694f62,45293f 45293f 6b3e75 905ea9 905ea9,6b3e75 6b3e75 905ea9 a884f3 a884f3,905ea9 905ea9 a884f3 eaaded eaaded,a884f3 a884f3 eaaded fdcbb0 fdcbb0
-6e2727 6e2727 753c54 a24b6f a24b6f,753c54 753c54 a24b6f cf657f cf657f,a24b6f a24b6f cf657f ed8099 ed8099,cf657f cf657f ed8099 fca790 fca790,45293f 45293f 831c5d c32454 c32454,ae2334 ae2334 c32454 f04f78 f04f78,c32454 c32454 f04f78 f68181 f68181,f04f78 f04f78 f68181 fca790 fca790,f68181 f68181 fca790 fdcbb0 fdcbb0"""
+## The look uses only the 256 colours of the palette "Duel": 32 rows of eight, dark to light.
+const COLORS := """000000 222323 434549 626871 828b98 a6aeba cdd2da f5f7fa
+625d54 857565 9e8c79 aea189 bbafa4 ccc3b1 eadbc9 fff3d6
+583126 733d3b 885041 9a624c ad6e51 d58d6b fbaa84 ffce7f
+002735 003850 004d5e 0b667f 006f89 328ca7 24aed6 88d6ff
+662b29 94363a b64d46 cd5e46 e37840 f99b4e ffbc4e ffe949
+282b4a 3a4568 615f84 7a7799 8690b2 96b2d9 c7d6ff c6ecff
+002219 003221 174a1b 225918 2f690c 518822 7da42d a6cc34
+181f2f 23324d 25466b 366b8a 318eb8 41b2e3 52d2ff 74f5fd
+1a332c 2f3f38 385140 325c40 417455 498960 55b67d 91daa1
+5e0711 82211d b63c35 e45c5f ff7676 ff9ba8 ffbbc7 ffdbff
+2d3136 48474d 5b5c69 73737f 848795 abaebe bac7db ebf0f6
+3b303c 5a3c45 8a5258 ae6b60 c7826c d89f75 ecc581 fffaab
+31222a 4a353c 5e4646 725a51 7e6c54 9e8a6e c0a588 ddbf9a
+2e1026 49283d 663659 975475 b96d91 c178aa db99bf f8c6da
+002e49 004051 005162 006b6d 008279 00a087 00bfa3 00deda
+453125 614a3c 7e6144 997951 b29062 cca96e e8cb82 fbeaa3
+5f0926 6e2434 904647 a76057 bd7d64 ce9770 edb67c edd493
+323558 4a5280 64659d 7877c1 8e8ce2 9c9bef b8aeff dcd4ff
+431729 712b3b 9f3b52 d94a69 f85d80 ff7daf ffa6c5 ffcdff
+49251c 633432 7c4b47 98595a ac6f6e c17e7a d28d7a e59a7c
+202900 2f4f08 495d00 617308 7c831e 969a26 b4aa33 d0cc32
+622a00 753b09 854f12 9e6520 ba882e d1aa39 e8d24b fff64f
+26233d 3b3855 56506f 75686e 917a7b b39783 cfaf8e fedfb1
+1d2c43 2e3d47 394d3c 4c5f33 58712c 6b842d 789e24 7fbd39
+372423 53393a 784c49 945d4f a96d58 bf7e63 d79374 f4a380
+2d4b47 47655a 5b7b69 71957d 87ae8e 8ac196 a9d1c1 e0faeb
+001b40 03315f 07487c 105da2 1476c0 4097ea 55b1f1 6dccff
+554769 765d73 977488 b98c93 d5a39a ebbd9d ffd59b fdf786
+1d1d21 3c3151 584a7f 7964ba 9585f1 a996ec baabf7 d1bdfe
+262450 28335d 2d3d72 3d5083 5165ae 5274c5 6c82c4 8393c3
+492129 5e414a 77535b 91606a ad7984 b58b94 d4aeaa ffe2cf
+721c03 9c3327 bf5a3e e98627 ffb108 ffcf05 fff02b f7f4bf"""
+## Vivid colours that the code names lose some of their strength, so that everything is as soft and earthy as an old storybook.
+## Quiet colours and those of the palette itself stay as they are.
+const QUIET := 0.05
+const CALM := 0.65
+## The code names many colours from an older palette that had no real browns and olives. These are what they stand for.
+const EARTH := {"45293f": "372423", "694f62": "5e4646", "966c6c": "7e6144", "ab947a": "9e8a6e", "6e2727": "583126", "9e4539": "885041", "cd683d": "ad6e51",
+	"4c3e24": "453125", "676633": "4c5f33", "a2a947": "969a26", "d5e04b": "b4aa33", "cddf6c": "b4aa33", "fbff86": "fdf786", "165a4c": "394d3c", "239063": "58712c",
+	"1ebc73": "6b842d", "91db69": "7da42d", "484a77": "4a5280", "b2ba90": "a9d1c1", "fdcbb0": "eadbc9", "fca790": "d5a39a", "30e1b9": "91daa1", "ffffff": "ebf0f6", "f9c22b": "d1aa39", "f79617": "e98627"}
 const NONE := 1000.0            # "no edge near"
 
 static func h(a: int, b := 0, c := 0) -> int:
@@ -607,22 +634,57 @@ static func patterns() -> Texture2DArray:
 	out.create_from_images(images)
 	return out
 
-## Five tones of one colour, all from the fixed palette: the ramp of the palette colour that is nearest to it.
-static var _ramps := Array(RAMPS.replace("\r", "").replace("\n", ",").split(",")).map(func(text): return Array(text.split(" ")).map(func(c): return Color(c)))
+## Five tones for each colour of the palette: shade, shade, itself, light and light. Each is one small step away.
+static var _labs := Array(COLORS.replace("\r", "").replace("\n", " ").split(" ")).map(func(c): return _lab(Color(c)))
+static var _ramps := _make_ramps()
 static var _near := {}
 
-static func _nearest(color: Color) -> int:
-	var key := color.to_html(false)
+static func _make_ramps() -> Array:
+	var all := Array(COLORS.replace("\r", "").replace("\n", " ").split(" ")).map(func(c): return Color(c))
+	return range(all.size()).map(func(i):
+		var dark: Color = all[_step(i, -1)]
+		var light: Color = all[_step(i, 1)]
+		return [dark, dark, all[i], light, light])
+
+## The next darker (-1) or lighter (1) colour: from the same row if that is a small step, else the nearest in the whole palette.
+static func _step(i: int, way: int) -> int:
+	var j := i + way
+	while j >= 0 and j / 8 == i / 8 and j < _labs.size():
+		var far: float = (_labs[j].x - _labs[i].x) * way
+		if far > 0.13:
+			break
+		if far > 0.045:
+			return j
+		j += way
+	var want: Vector3 = _labs[i] + Vector3(0.08 * way, 0, 0)
+	var best := i
+	var least := 0.006      # nothing like it: the colour itself
+	for k in _labs.size():
+		var far: float = (_labs[k].x - _labs[i].x) * way
+		if far > 0.045 and far < 0.13:
+			var d := _far(_labs[k], want)
+			if d < least:
+				least = d
+				best = k
+	return best
+
+static func _far(a: Vector3, b: Vector3) -> float:
+	var d := a - b
+	return d.x * d.x + (d.y * d.y + d.z * d.z) * 2.2
+
+static func _nearest(color: Color, calm := false) -> int:
+	var key := [color.to_html(false), calm]
 	if _near.has(key):
 		return _near[key]
 	var want := _lab(color)
-	if color.h > 0.02 and color.h < 0.125 and color.s > 0.2 and color.v < 0.62:      # brown stays brown: the palette has more olive than timber
-		want.y += 0.035 * minf(1.0, color.s * 2.0)
+	var strong := Vector2(want.y, want.z).length()
+	if calm and strong > QUIET:
+		var less := (QUIET + (strong - QUIET) * CALM) / strong
+		want = Vector3(want.x, want.y * less, want.z * less)
 	var best := 0
 	var least := INF
-	for i in _ramps.size():
-		var far := _lab(_ramps[i][2]) - want
-		var d := far.x * far.x + (far.y * far.y + far.z * far.z) * 2.2
+	for i in _labs.size():
+		var d := _far(_labs[i], want)
 		if d < least:
 			least = d
 			best = i
@@ -640,13 +702,19 @@ static func _lab(c: Color) -> Vector3:      # Oklab
 static func snap(color: Color) -> Color:
 	return _ramps[_nearest(color)][2]
 
+## Which wood a piece in a style's colour is made of, dark to pale. Red-brown stays plain "wood", and so do painted colours.
 static func wood_for(color: Color) -> String:
-	return GROWN.get(ramp(color)[2].to_html(false), "wood")
+	var c := _lab(ramp(color)[2])
+	var strong := Vector2(c.y, c.z).length()
+	if strong < 0.03:
+		return "birch" if c.x > 0.8 else ("walnut" if c.x < 0.4 and c.z > 0.005 else "wood")
+	if strong > 0.12 or c.y < -0.012 or c.y > c.z * 1.6:
+		return "wood"
+	return "walnut" if c.x < 0.4 else ("wood" if c.x < 0.5 else ("oak" if c.x < 0.62 else ("pine" if c.x < 0.78 else "birch")))
 
-## Dull colours lean to the livelier ones of the palette.
 static func ramp(color: Color) -> Array:
-	var bright := Color.from_hsv(color.h, clampf(color.s * 1.22 + (0.02 if color.s > 0.05 else 0.0), 0, 1), minf(color.v * 1.02, 1.0))
-	return _ramps[_nearest(bright if not color.to_html(false) in RAMPS else color)]
+	var id: String = EARTH.get(color.to_html(false), color.to_html(false))
+	return _ramps[_nearest(Color(id), not id in COLORS)]
 
 ## One row per colour; the first LAYERS.size() rows hold the second colours of the patterns.
 static func palette(colors: Array) -> Image:

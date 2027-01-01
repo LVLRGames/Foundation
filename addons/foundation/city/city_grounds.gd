@@ -278,6 +278,8 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		site.style = _street_style(district, site.age)
 		if yard[0].building.get_meta(&"need", &"") == &"fuel":
 			var from: int = city.street.size()
+			if not is_zero_approx(Style.workshop_gate(yard[0])):
+				_gates(site, yard[0], yard[2])
 			Places.forecourt(site, yard[2], Style.station(yard[0]), rng)
 			named = _name(city, from, yard[0].look.brand, named)
 			continue
@@ -551,7 +553,8 @@ static func _back_doors(site: Site, item: RefCounted, boundary: PackedVector2Arr
 
 
 ## Garage doors go where lorries can drive straight in from the street: in a row on the longest wall that faces
-## it, as far from the front door as they can. Each has a ramp up to the floor and a drive to the road.
+## it, as far from the front door as they can. Each has a ramp up to the floor and a drive to the road. A gas
+## station has one, where its front leaves it open.
 static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 	var asset := Style.gate_for(item)
 	if asset.is_empty():
@@ -561,6 +564,7 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 	var door: Vector2 = (item.door_start + item.door_end) * 0.5
 	var best: Array[Dictionary] = []
 	var at_door := false
+	var bay := Style.workshop_gate(item)
 	for index in footprint.size():
 		var a := footprint[index]
 		var b := footprint[(index + 1) % footprint.size()]
@@ -572,9 +576,19 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 		var row: Array[Dictionary] = []
 		var from_start := not door.is_finite() or a.distance_to(door) > b.distance_to(door)
 		var x := GATE_STEP * 0.5 + 0.3
-		while x < length - GATE_STEP * 0.5 and row.size() < clampi(floori(length / 8.0), 1, 3):
+		var last := length - GATE_STEP * 0.5
+		if bay != 0.0:
+			if Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) > 0.1:
+				continue
+			from_start = true
+			x = a.distance_to(door) + bay
+			last = x + 0.1
+		while x < last and row.size() < clampi(floori(length / 8.0), 1, 3):
 			var at := a + along * (x if from_start else length - x)
 			var deep: float = (at - front["a"]).dot(front["in"]) + front["gap"]
+			if bay != 0.0:
+				# From there on it is the forecourt.
+				deep = minf(deep, 6.0)
 			var top := Vector3(at.x, floor_height, at.y)
 			var reach := deep - 0.3
 			for step in range(1, 12):
@@ -611,7 +625,7 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 		var bottom: Vector2 = gate["drive"][0]
 		var side: Vector2 = gate["drive"][1] * 1.7
 		var end: Vector2 = bottom - front["in"] * (gate["drive"][2] - 0.05)
-		if gate["drive"][2] > 0.3:
+		if gate["drive"][2] > 0.3 and bay == 0.0:
 			var x: float = (bottom - front["a"]).dot(front["along"])
 			var mouth := _at(front, x, Places._mouth(site, front, x, 3.4))
 			if (bottom - mouth).dot(front["in"]) > 0.1:

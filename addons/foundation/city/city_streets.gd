@@ -31,7 +31,7 @@ const CARS: Array[StringName] = [&"car_saloon", &"car_hatch", &"car_estate", &"c
 const CLASSICS: Array[StringName] = [&"classic_vehicle_tourer", &"classic_vehicle_roadster", &"classic_vehicle_delivery_van", &"classic_vehicle_fifties", &"classic_vehicle_camper"]
 const BUS := &"classic_vehicle_city_bus"
 const PAINT := Color(0.93, 0.9, 0.76)
-const YELLOW := Color("f9c22b")
+const YELLOW := Color("d8a63c")
 const SIGN_TEXT := Color("f4f4ee")
 
 
@@ -254,7 +254,7 @@ static func _mark(city: RefCounted, site: Site, ways: Array[Route], index: int, 
 				var middle: float = junction["t"] - sign * (edge + (ZEBRA.x + ZEBRA.y) * 0.5)
 				var run := way.along(middle)
 				for side: float in [-1.0, 1.0]:
-					city.drops.append({"at": way.at(middle, side * way.half), "out": -run.orthogonal() * side, "half": (ZEBRA.y - ZEBRA.x) * 0.5, "color": Color("fbb954") if zone in [Region.COMMERCIAL, Region.ADMINISTRATIVE] else Color(0.72, 0.72, 0.7)})
+					city.drops.append({"at": way.at(middle, side * way.half), "out": -run.orthogonal() * side, "half": (ZEBRA.y - ZEBRA.x) * 0.5, "color": Color("cca96e") if zone in [Region.COMMERCIAL, Region.ADMINISTRATIVE] else Color(0.72, 0.72, 0.7)})
 				# Nothing parks on a crossing or stands in front of it.
 				site.block(PackedVector2Array([way.at(middle - 1.6, -way.half - 1.6), way.at(middle + 1.6, -way.half - 1.6), way.at(middle + 1.6, way.half + 1.6), way.at(middle - 1.6, way.half + 1.6)]))
 			# Traffic keeps to the right, and stops where the other street goes first.
@@ -669,8 +669,8 @@ static func _road_works(result: Gen.AreaResult, site: Site, way: Route, start: f
 ## Benches, planters and bicycle racks stand where people stop: beside doors open to the public.
 static func _shop_fronts(city: RefCounted, site: Site, rng: RandomNumberGenerator) -> void:
 	for item in city.enterable():
-		# Ambulances stop at the door of a hospital.
-		if item.kind in [Layout.HOUSE, Layout.APARTMENTS, Layout.WAREHOUSE] or item.building.get_meta(&"need", &"") == &"hospital":
+		# Ambulances stop at the door of a hospital, and cars drive into a gas station.
+		if item.kind in [Layout.HOUSE, Layout.APARTMENTS, Layout.WAREHOUSE] or item.building.get_meta(&"need", &"") in [&"hospital", &"fuel"]:
 			continue
 		var door: Vector2 = (item.door_start + item.door_end) * 0.5
 		var out: Vector2 = (item.street - door).normalized()

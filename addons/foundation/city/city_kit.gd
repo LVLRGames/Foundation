@@ -40,7 +40,7 @@ const SHELTERS: PackedStringArray = ["gantry_sign", "pergola", "camo_net", "stat
 ## Pieces of a period's kit that do not belong there.
 const FOREIGN := {
 	&"western": ["smokestack_steel", "utility_pole_transformer", "utility_pole_lamp"], &"medieval": ["smokestack"],
-	&"tribal": ["flagpole_striped"], &"future": ["banner_pole_tall_banner"],
+	&"modern": ["street_lamp_nightclub"], &"tribal": ["flagpole_striped"], &"future": ["banner_pole_tall_banner"],
 }
 ## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
 const SWAPS := {
@@ -81,6 +81,8 @@ static var SOLID: Dictionary
 ## Looks of buildings by "<district>_<age>", and what each purpose of a building needs.
 static var STYLES: Dictionary
 static var PURPOSES: Dictionary
+## Walls that are nothing but ivy.
+static var LEAFY: Array
 ## Names of pieces by furniture style and type.
 static var FURNITURE: Dictionary
 ## Walls and floors of rooms: finishes[age][kind]["walls" or "floors"] are names for surface().
@@ -112,11 +114,12 @@ static func use(name: StringName) -> Dictionary:
 		TYPES[piece["type"]] = true
 		if piece.has("family") and not id.contains("@"):
 			(FAMILIES.get_or_add(piece["family"], {}).get_or_add(piece["type"], []) as Array).append(StringName(id))
-	# What colour the boards of signs have, see kit/boards.gd.
-	var faces: Dictionary = (load(FOLDER + "boards.json") as JSON).data[String(period)] if ResourceLoader.exists(FOLDER + "boards.json") else {}
-	for id: String in faces:
+	# What colour the boards of signs have and which walls are all leaves, see kit/boards.gd.
+	var baked: Dictionary = (load(FOLDER + "boards.json") as JSON).data[String(period)] if ResourceLoader.exists(FOLDER + "boards.json") else {}
+	for id: String in baked.get("faces", {}):
 		if PIECES.has(StringName(id)):
-			PIECES[StringName(id)]["faces"] = faces[id]
+			PIECES[StringName(id)]["faces"] = baked["faces"][id]
+	LEAFY = baked.get("leafy", [])
 	# Tower pieces have no twin without glass in the kit: mesh() makes it.
 	for id: StringName in PIECES.keys():
 		if PIECES[id]["type"] in GLAZED and PIECES[id].has("glass"):
@@ -124,6 +127,10 @@ static func use(name: StringName) -> Dictionary:
 			PIECES[StringName(PIECES[id]["open"])] = (PIECES[id] as Dictionary).merged({"glazed": id})
 	_indoor = {}
 	for style: String in FURNITURE:
+		for type: String in FURNITURE[style].keys():
+			FURNITURE[style][type] = (FURNITURE[style][type] as Array).filter(func(id: String) -> bool: return PIECES.has(StringName(id)))
+			if FURNITURE[style][type].is_empty():
+				FURNITURE[style].erase(type)
 		_indoor.merge(FURNITURE[style])
 	SIZES = _sizes()
 	GROUPS = _groups()

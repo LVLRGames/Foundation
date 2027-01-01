@@ -1,5 +1,5 @@
 // Glass of buildings: a room behind every pane, and the sky and the houses across the street mirrored in it.
-// Colours are chosen as they look on screen and end as one of the 64 of the palette, like everything else.
+// Colours are chosen as they look on screen and end as one of the palette, like everything else.
 uniform sampler2D nearest : filter_nearest, repeat_disable;
 uniform sampler2D tones : source_color, filter_nearest, repeat_disable;
 uniform float first_row = 0.0;

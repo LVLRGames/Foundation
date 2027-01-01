@@ -34,7 +34,7 @@ const PLASTER := Color(0.93, 0.9, 0.82)
 ## Which of the kit's room linings a room takes. Rooms in neither list are "home" in homes and "public" elsewhere.
 const LININGS := {
 	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy", &"washroom", &"surgery"],
-	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall"],
+	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall", &"workshop"],
 	"grand": [&"lobby", &"great_room", &"theatre", &"cinema", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
 }
 ## Shapes of ceiling lamps for such rooms, where the period has one.
@@ -110,7 +110,7 @@ class Surface:
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 
-	## Which of the 64 colours is nearest to a colour, and the middle tone of every palette row.
+	## Which colour of the palette is nearest to a colour, and the middle tone of every palette row.
 	static var _nearest := PackedByteArray()
 	static var _middle := PackedColorArray()
 
