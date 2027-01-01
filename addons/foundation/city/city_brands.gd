@@ -95,6 +95,7 @@ const TRADES := {
 		[VENUE, "dice", "deco", &"casino", ["Lucky Star Casino", "The Golden Dice", "Silver Spade", "%s's Casino", "%p Casino"]],
 		[VENUE, "gamepad", "fun", &"arcade", ["Pixel Palace", "Joystick Hall", "Pier Amusements", "%p Arcade", "%s's Amusements"]],
 		[VENUE, "mask", "deco", &"theatre", ["The Orpheum", "Grand Theatre", "The Little Theatre", "Opera House", "The %s Theatre", "%p Playhouse"]],
+		[VENUE, "film", "deco", &"cinema", ["The Roxy", "Cinema %p", "%s Picture House", "The Majestic", "%p Multiplex"]],
 		[VENUE, "mug", "deco", &"saloon", ["The Velvet Room", "Blue Note", "Last Call", "The Anchor", "The Old Mooring", "%s's Bar", "%p Tap", "The %s Arms"]],
 		[VENUE, "coin", "classic", &"bank", ["First City Bank", "Merchants Bank", "Trust & Savings", "%s Bank", "Bank of %p"]],
 		[VENUE, "barbell", "bold", &"gym", ["Iron Gym", "Pulse Fitness", "The Boxing Club", "%s's Gym", "%p Fitness"]],
@@ -175,6 +176,7 @@ const TRADES := {
 		[VENUE, "wine", "deco", &"saloon", ["Club Onyx", "The Back Room", "Club %s", "%p Lounge"]],
 		[VENUE, "dice", "deco", &"casino", ["Lucky Seven", "%s's Card Room", "%p Casino"]],
 		[VENUE, "mask", "deco", &"theatre", ["The Rialto", "The %s", "%p Theatre"]],
+		[VENUE, "film", "deco", &"cinema", ["The Bijou", "%p Picture House", "The %s Cinema"]],
 		[VENUE, "coin", "classic", &"bank", ["%s Savings & Loan", "%p Trust"]],
 		[VENUE, "barbell", "bold", &"gym", ["%s's Boxing Gym"]],
 		[VENUE, "moon", "classic", &"shrine", ["%p Mission"]],
@@ -197,6 +199,7 @@ const TRADES := {
 		[VENUE, "mug", "", &"saloon", ["Dead Man's Drink", "%s's Bar", "%p Dive"]],
 		[VENUE, "dice", "", &"casino", ["Snake Eyes", "%s's Den"]],
 		[VENUE, "mask", "", &"theatre", ["The Freak Show", "%p Stage"]],
+		[VENUE, "film", "deco", &"cinema", ["Last Picture Show", "%p Pictures"]],
 		[VENUE, "coin", "", &"bank", ["%p Cap Vault"]],
 		[VENUE, "cross", "", &"shrine", ["Church of %p"]],
 		[VENUE, "gamepad", "", &"arcade", ["The Last Arcade", "%s's Machines"]],
@@ -218,7 +221,7 @@ const TRADES := {
 		[VENUE, "bottle", "", &"saloon", ["Nebula Bar", "%p Neon", "%s's Bar"]],
 		[VENUE, "dice", "", &"casino", ["Quantum Dice", "%p Casino"]],
 		[VENUE, "gamepad", "", &"arcade", ["Sim City Arcade", "%p Sims"]],
-		[VENUE, "film", "", &"theatre", ["Holodrome", "%p Holo Theatre"]],
+		[VENUE, "film", "", &"cinema", ["Holodrome", "%p Holo Theatre"]],
 		[VENUE, "coin", "", &"bank", ["%p Credit", "%s Exchange"]],
 		[VENUE, "barbell", "", &"gym", ["%p Grav Gym"]],
 		[VENUE, "bulb", "", &"laboratory", ["%s Labs"]],
@@ -415,6 +418,10 @@ static func write(labels: Array[Dictionary], brand: Dictionary, frame: Transform
 	var ink: Color = inks[0 if plain else posmod(pick / 7, inks.size())]
 	var mark: Color = inks[0 if plain else posmod(pick / 7 + pick / 31 % 2, inks.size())]
 	var logo := {"logo": brand["logo"], "color": mark, "glow": glow}
+	if String(brand["name"]).is_valid_int():
+		# The number of a counter.
+		labels.append({"text": brand["name"], "transform": frame, "height": size.y * 0.7, "color": mark, "glow": 1.0})
+		return
 	if StringName(brand["face"]).is_empty() or size.x < size.y * 1.5:
 		labels.append(logo.merged({"transform": frame, "height": minf(size.x, size.y) * 0.9}))
 		return

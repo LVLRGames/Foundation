@@ -213,6 +213,7 @@ func _test_rooms(region: Region) -> void:
 	var lacking: Dictionary = {}
 	var seats := 0
 	var turned := PackedStringArray()
+	var hidden := PackedStringArray()
 	var lifts := 0
 	for tile: Vector2i in [Vector2i(0, 0), Vector2i(-1, -1), Vector2i(0, -1)]:
 		var result := Tile.generate(region, tile)
@@ -232,7 +233,7 @@ func _test_rooms(region: Region) -> void:
 						types[Kit.type_of(piece["asset"])] = true
 					for choice: Variant in theme.get("wall", []).slice(0, theme.get("must", 0)):
 						var names: Array = (choice if choice is Array else [choice]).filter(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return Kit.TYPES.has(part[0])))
-						if names.is_empty() or room.theme == &"wc" and names[0] == &"basin" and not Kit.TYPES.has("toilet"):
+						if names.is_empty() or room.theme in [&"wc", &"washroom"] and names[0] == &"basin" and not Kit.TYPES.has("toilet"):
 							# Nobody looked for a basin beside a privy.
 							continue
 						wanted += 1
@@ -251,10 +252,15 @@ func _test_rooms(region: Region) -> void:
 									# Where teachers have no desk of their own, theirs looks like those of the pupils.
 									continue
 								seats += 1
+								var sight := PackedVector2Array([Vector2(piece["transform"].origin.x, piece["transform"].origin.z), Vector2(stage[0]["transform"].origin.x, stage[0]["transform"].origin.z)])
+								for other in room.furniture:
+									if Kit.type_of(other["asset"]) not in stages and other["size"].y > 1.5 and other["transform"].origin.y < level.elevation + 0.3 and not Geometry2D.intersect_polyline_with_polygon(sight, Planner.outline_of(other)).is_empty():
+										hidden.append("%s behind %s in %s" % [piece["id"], other["asset"], room.theme])
 								if piece["transform"].basis.z.normalized().dot((stage[0]["transform"].origin - piece["transform"].origin).normalized()) < 0.5:
 									turned.append("%s in %s" % [piece["id"], room.theme])
 	var lacks: int = lacking.values().reduce(func(sum: int, count: int) -> int: return sum + count, 0)
 	_check(lacks * 25 <= wanted, "at most one essential piece of furniture in 25 has no room: %d of %d %s" % [lacks, wanted, lacking])
+	_check(hidden.is_empty(), "nothing stands between %d rows of seats and their stage %s" % [seats, hidden.slice(0, 3)])
 	_check(turned.is_empty(), "all %d rows of seats face the stage %s" % [seats, turned.slice(0, 3)])
 	_check(District.level()["motor"] or lifts == 0, "%d lifts" % lifts)
 

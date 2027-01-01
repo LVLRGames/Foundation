@@ -29,6 +29,10 @@ const POSTS := {
 const HOLLOW: PackedStringArray = ["home", "garage"]
 ## Parts of castles that one walks through or on, see Builder._add_rampart().
 const CLIMBED: PackedStringArray = ["castle_wall", "castle_wall_stair", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "drawbridge_frame", "drawbridge_leaf"]
+## Pieces for rooms whose origin lies at their back, and not in the middle.
+const BACKED: PackedStringArray = ["cinema_screen", "vault_door", "toilet_cubicle", "cubicle_end", "urinal", "stage_unit_steps"]
+## Pieces for rooms with a door of their own.
+const GATED: PackedStringArray = ["cell_gate", "toilet_cubicle"]
 ## Large pieces to walk through that collide as they are drawn.
 const TRACED: PackedStringArray = ["great_arch", "stone_circle"]
 ## Roofs on posts, to walk under.
@@ -52,7 +56,7 @@ const SWAPS := {
 }
 
 ## Parts of a piece and versions of it, which are asked for by their full name and never chosen from a group.
-const PARTS: PackedStringArray = ["door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain", "storefront_open", "mall_front_open", "station_front_open"]
+const PARTS: PackedStringArray = ["door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain", "cell_gate_frame", "cell_gate_leaf", "cubicle_frame", "cubicle_leaf", "storefront_open", "mall_front_open", "station_front_open"]
 ## Fronts as wide as a shop, with the door in them.
 const WIDE_FRONTS: PackedStringArray = ["mall_front", "station_front"]
 const GLAZED: PackedStringArray = ["tower_wall", "tower_base", "tower_entrance"]
@@ -275,6 +279,15 @@ static func furniture(type: String, style: String, pick: int) -> StringName:
 	return &""
 
 
+## Where the middle of a piece lies on the floor, as seen from its origin.
+static func middle(asset: StringName) -> Vector3:
+	if not type_of(asset) in BACKED and type_of(asset) != "cubicle_frame":
+		return Vector3.ZERO
+	var low: Array = PIECES[asset]["min"]
+	var high: Array = PIECES[asset]["max"]
+	return Vector3((low[0] + high[0]) * 0.5, 0.0, (low[2] + high[2]) * 0.5)
+
+
 static func type_of(asset: StringName) -> String:
 	return PIECES[asset]["type"] if PIECES.has(asset) else ""
 
@@ -332,6 +345,13 @@ static func _solid() -> Dictionary:
 		elif type == "overpass":
 			var low := Vector3(PIECES[id]["min"][0], PIECES[id]["min"][1], PIECES[id]["min"][2])
 			out[id] = [low + SIZES[id] * 0.5, SIZES[id]]
+		elif type in BACKED:
+			out[id] = [middle(id) + Vector3.UP * high * 0.5, SIZES[id]]
+		elif type == "cubicle_frame":
+			# The wall on its left.
+			out[id] = [Vector3(-0.57, high * 0.5, SIZES[id].z * 0.5), Vector3(0.06, high, SIZES[id].z)]
+		elif type.begins_with("stage_unit"):
+			out[id] = [Vector3(0.0, 0.45, 0.0), Vector3(2.0, 0.9, 2.0)]
 		elif String(id).begins_with("play_equipment_swings"):
 			out[id] = [Vector3(0.0, 1.1, 0.0), Vector3(0.1, 0.1, 0.1)]
 	return out

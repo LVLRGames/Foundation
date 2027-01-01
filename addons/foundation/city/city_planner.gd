@@ -57,6 +57,8 @@ const WALK_CELL := 0.15
 const AISLE := 1.1
 ## From this many square metres on, a room for one person becomes a room for many.
 const ROOMY := {&"office": [44.0, &"open_office"], &"exam": [40.0, &"med_bay"], &"meeting": [90.0, &"open_office"]}
+## What lies over halls that a house has only once.
+const UPSTAIRS := {&"cells": &"meeting", &"bank": &"open_office"}
 const SLIDES := 3
 ## Free floor in front of whatever stands against a wall, in ordinary rooms and in small ones.
 const CLEAR := 0.9
@@ -64,6 +66,11 @@ const CLEAR_SMALL := 0.55
 const SMALL_ROOM := 9.0
 const TRIES := 8
 const WIDE_ROOM := 150.0
+## Rows of seats, or halves of them, that make a room worth a stage.
+const AUDIENCE := 6
+## Halls larger than this have columns. Deep groups that people use from the front.
+const COLUMNS := 90.0
+const SERVED: PackedStringArray = ["cell_gate", "toilet_cubicle", "teller_line", "snack_counter"]
 const BIG_ROOM := 150.0
 ## Kitchens and their guests see each other through an opening between these heights.
 const HATCH_SILL := 1.0
@@ -675,6 +682,12 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		if ROOMY.has(type) and not item.look.rooms.has(type) and plan.room.area > ROOMY[type][0]:
 			type = ROOMY[type][1]
 		plan.theme = item.look.rooms.get(type, type)
+		if index > 0:
+			plan.theme = UPSTAIRS.get(plan.theme, plan.theme)
+		if plan.theme == &"wc" and cell.unit == 0 and item.kind != Layout.HOUSE:
+			plan.theme = &"washroom"
+		elif plan.theme == &"med_bay" and item.need == &"hospital" and index > 0 and hash(String(ids[number])) % 3 == 0:
+			plan.theme = &"surgery"
 		plan.flat = (index + 1) * 100 + cell.unit if cell.unit > 0 else 0
 		level.rooms.append(plan)
 	for door in source.doors:
@@ -696,6 +709,10 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 # --- Shop fronts, garage doors and all doors that open.
 
 const BLIND_ROOMS: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"storage", &"laundry", &"stairs", &"elevator", &"void"]
+## Makes of trusses and beams that suit a warehouse as well as a church.
+const SOBER: Array[String] = ["steel_glass", "tiled_white", "oak_brass", "iron_bound", "frontier_plank", "hull_panel", "rust_sheet"]
+## Nobody looks out of these, and no daylight falls on the screen.
+const DARK_ROOMS: Array[StringName] = [&"cinema", &"theatre"]
 
 ## Shop fronts come with the ground floor, or without one for a closed building. Each floor then says where its
 ## inner walls meet them, and a garage door that an inner wall would cut in two is bricked up.
@@ -716,7 +733,7 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 			continue
 		for front in item.fronts:
 			if front["wall"] == wall["index"]:
-				front["shut"][level.index] = taken
+				front["shut"][level.index] = taken + _spans_of(level, wall, func(plan: RoomPlan) -> bool: return plan.theme in DARK_ROOMS)
 		if level.index == 0:
 			item.gates = item.gates.filter(func(gate: Dictionary) -> bool:
 				return gate["wall"] != wall["index"] or not taken.any(func(span: Vector2) -> bool: return span.x < gate["x"] + GATE.x * 0.5 and span.y > gate["x"] - GATE.x * 0.5))
@@ -733,9 +750,15 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 ## The ends of a tower wall, and what lies in front of bathrooms and stores: solid, seen from both sides.
 static func _blind_wall(level: LevelPlan, wall: Dictionary) -> Array[Vector2]:
 	var spans: Array[Vector2] = [Vector2(-1.0, 0.7), Vector2(wall["length"] - 0.7, wall["length"] + 1.0)]
+	return spans + _spans_of(level, wall, func(plan: RoomPlan) -> bool: return plan.type in BLIND_ROOMS or plan.theme in DARK_ROOMS)
+
+
+## Which stretches of an outer wall belong to some of the rooms behind it.
+static func _spans_of(level: LevelPlan, wall: Dictionary, wanted: Callable) -> Array[Vector2]:
+	var spans: Array[Vector2] = []
 	var strip := _door_zone(wall["a"], wall["b"], -wall["out"], 0.6, 0.0)
 	for plan in level.rooms:
-		if not plan.type in BLIND_ROOMS:
+		if not wanted.call(plan):
 			continue
 		for piece in Geometry2D.intersect_polygons(plan.room.boundary, strip):
 			var span := Vector2(INF, -INF)
@@ -834,6 +857,7 @@ static func _fit_windows(item: BuildingPlan, level: LevelPlan, facades: Array[Fo
 		var length := facade.start.distance_to(facade.end)
 		var along := (facade.end - facade.start) / length
 		var taken := _taken_wall(item, level, facade.start, facade.end)
+		taken.append_array(_spans_of(level, {"a": facade.start, "b": facade.end, "along": along, "out": facade.outward_normal}, func(plan: RoomPlan) -> bool: return plan.theme in DARK_ROOMS))
 		var edge := wall_index(item.building.footprint, facade.start, facade.end)
 		var reversed := edge >= 0 and facade.start.distance_squared_to(item.building.footprint[edge]) > 1.0
 		var shown_through: Array[Vector2] = []
@@ -1065,8 +1089,11 @@ static func _furnish(
 		if not group["pieces"].is_empty() and _fits(group, room.boundary, doors, groups, 0.0):
 			groups.append(group)
 			skipped = theme.get("instead", [])
-	if theme.has("desk"):
-		_place_desk(center_group.call(theme["desk"]), room.boundary, elevation, entry, ahead, doors, groups, grid, stops)
+	for name: StringName in (theme["desk"] if theme.get("desk") is Array else [theme["desk"]]) if theme.has("desk") else []:
+		if name == &"nurses" and item.kind != Layout.CLINIC:
+			continue
+		if _place_desk(center_group.call(name), room.boundary, elevation, entry, ahead, doors, groups, grid, stops):
+			break
 	if theme.has("focus"):
 		_place_focus(theme["focus"], wall_group, center_group, room.boundary, elevation, ahead, doors, groups)
 	var along_walls: Array = theme.get("wall", []).duplicate()
@@ -1094,6 +1121,8 @@ static func _furnish(
 			groups = tried
 		if most >= before.size() + must.size():
 			break
+	if theme.has("columns") and room.area > COLUMNS:
+		_place_columns(wall_group.call(&"column_tall" if room_height > 3.4 else &"column"), room.boundary, elevation, doors + windows, groups)
 	for name: StringName in theme.get("center", []):
 		var placed := false
 		var pieces: Array[Array] = center_group.call(name)
@@ -1140,11 +1169,76 @@ static func _furnish(
 				if not group.has("keep") and not _connected(grid, stops, kept):
 					kept.pop_back()
 		groups = kept
+	if theme.has("trusses") and not item.building.has_meta(&"cathedral"):
+		_hang_trusses(room, elevation, elevation + room_height, pick, item.look.era, groups)
 	for group in groups:
 		for piece: Dictionary in group["pieces"]:
+			if Kit.type_of(piece["asset"]) in Kit.GATED:
+				item.doors.append({
+					"level": level.index, "kind": &"cell", "asset": piece["asset"], "scale": piece["scale"], "into": -1.0, "slide": -signf(piece["x"]),
+					"open": hash("%s%.1f" % [room.room_id, piece["x"]]) % 3 == 0, "frame": piece["transform"],
+				})
+				piece["asset"] = Kit.door_part(piece["asset"], "_frame")
 			if String(piece["id"]).is_empty():
 				piece["id"] = StringName("%s_%s_%d" % [room.room_id, piece["asset"], plan.furniture.size()])
 			plan.furniture.append(piece)
+
+
+## Columns every four metres along the walls, where neither a door nor a window is.
+static func _place_columns(pieces: Array[Array], boundary: PackedVector2Array, elevation: float, blocked: Array[PackedVector2Array], groups: Array[Dictionary]) -> void:
+	for index in boundary.size() if not pieces.is_empty() else 0:
+		var a := boundary[index]
+		var b := boundary[(index + 1) % boundary.size()]
+		var inward := _inward(boundary, a, b)
+		var count := floori(a.distance_to(b) / 4.0)
+		for number in count:
+			var foot := a.lerp(b, (number + 0.5) / count) + inward * WALL_GAP
+			var group := _make_group(pieces, Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(foot.x, elevation, foot.y)))
+			if _fits(group, boundary, blocked, groups, 0.0):
+				groups.append(group)
+
+
+## Trusses across a hall every five metres, where its walls are parallel and near enough to each other.
+static func _hang_trusses(room: FoundationInteriorRoom, ground: float, ceiling: float, pick: int, era: StringName, groups: Array[Dictionary]) -> void:
+	var corners := room.boundary
+	if corners.size() != 4:
+		return
+	var long := 0 if corners[0].distance_to(corners[1]) > corners[1].distance_to(corners[2]) else 1
+	var a := corners[long]
+	var along := (corners[long + 1] - a).normalized()
+	var across := corners[long + 1].direction_to(corners[(long + 2) % 4])
+	var wide := corners[long + 1].distance_to(corners[(long + 2) % 4])
+	if absf(along.dot(across)) > 0.01 or not is_equal_approx(wide, a.distance_to(corners[(long + 3) % 4])):
+		return
+	# The one that fits the width, high enough that nobody knocks their head; else beams.
+	var joined := 1
+	var truss := _sober(&"roof_truss", pick, era, func(id: StringName) -> bool: return absf(wide / Kit.SIZES[id].x - 1.0) < 0.25 and ceiling - Kit.SIZES[id].y > ground + 2.5)
+	if truss.is_empty() or not SOBER.any(func(make: String) -> bool: return String(truss).contains(make)):
+		truss = _sober(&"ceiling_beam", pick, era, func(_id: StringName) -> bool: return wide < 16.0)
+		if truss.is_empty():
+			return
+		joined = maxi(1, roundi(wide / 4.0))
+	var deep := a.distance_to(corners[long + 1])
+	var scale := Vector3((wide - 0.1) / joined / Kit.SIZES[truss].x, 1.0, 1.0)
+	var pieces: Array[Dictionary] = []
+	for number in floori(deep / 5.0) * joined:
+		var at := a + along * deep * (number / joined + 0.5) / floorf(deep / 5.0) + across * (0.05 + (wide - 0.1) * (number % joined + 0.5) / joined)
+		pieces.append({"asset": truss, "transform": Transform3D(Basis(Vector3.UP, -across.angle()), Vector3(at.x, ceiling - Kit.SIZES[truss].y, at.y)), "scale": scale, "size": Kit.SIZES[truss] * scale, "id": &""})
+	groups.append({"pieces": pieces, "shapes": [], "flat": []})
+
+
+## A piece that suits a place of work: one of a sober make where there is one, and of the age of the house if it can be.
+static func _sober(type: StringName, pick: int, era: StringName, fits: Callable) -> StringName:
+	var found: Array = Kit.GROUPS.get(type, []).filter(fits)
+	for wanted: Callable in [func(id: StringName) -> bool: return SOBER.any(func(make: String) -> bool: return String(id).contains(make)), func(id: StringName) -> bool: return String(era) in Kit.PIECES[id].get("ages", [String(era)])]:
+		var better := found.filter(wanted)
+		found = found if better.is_empty() else better
+	return &"" if found.is_empty() else found[posmod(pick, found.size())]
+
+
+## The floor beneath a piece of furniture.
+static func outline_of(piece: Dictionary) -> PackedVector2Array:
+	return Gen.box_corners_2d((piece["transform"] as Transform3D).translated_local(Kit.middle(piece["asset"]) * piece.get("scale", 1.0)), piece["size"])
 
 
 ## `pieces` come from Furniture.arrange(). What hangs, lies flat or stands on something else is no obstacle.
@@ -1153,8 +1247,8 @@ static func _make_group(pieces: Array[Array], frame: Transform3D) -> Dictionary:
 	for piece in pieces:
 		var size: Vector3 = Kit.SIZES[piece[0]] * piece[5]
 		var transform := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(piece[3])), Vector3(piece[1], piece[4], piece[2]))
-		group["pieces"].append({"asset": piece[0], "transform": transform, "scale": Vector3.ONE * piece[5], "size": size, "id": &""})
-		group["shapes" if piece[6] else "flat"].append(Gen.box_corners_2d(transform, size))
+		group["pieces"].append({"asset": piece[0], "transform": transform, "scale": Vector3.ONE * piece[5], "size": size, "id": &"", "x": piece[1]})
+		group["shapes" if piece[6] else "flat"].append(outline_of(group["pieces"][-1]))
 	if not group["shapes"].is_empty():
 		var box := Rect2(group["shapes"][0][0], Vector2.ZERO)
 		for shape: PackedVector2Array in group["shapes"]:
@@ -1203,7 +1297,7 @@ static func _place_on_wall(
 			var group := _make_group(pieces, Transform3D(basis, Vector3(point.x, elevation, point.y)))
 			var hangs: bool = pieces[0][4] > 1.0
 			if not hangs:
-				group["clear"] = _front_of(group, point, inward, clear)
+				group["clear"] = _front_of(group, point, inward, clear, pieces.any(func(piece: Array) -> bool: return Kit.type_of(piece[0]) in SERVED))
 			var distance := point.distance_to(entry) * pull
 			if distance >= nearest or not _fits(group, boundary, blocked, groups, 0.0):
 				continue
@@ -1228,8 +1322,8 @@ static func _place_on_wall(
 
 
 ## The floor someone needs to use a group that stands with its back to a wall. Empty for beds and
-## other deep pieces, which are reached from the side.
-static func _front_of(group: Dictionary, foot: Vector2, inward: Vector2, clear: float) -> PackedVector2Array:
+## other deep pieces that are reached from the side.
+static func _front_of(group: Dictionary, foot: Vector2, inward: Vector2, clear: float, served: bool) -> PackedVector2Array:
 	var along := inward.orthogonal()
 	var span := Vector2(INF, -INF)
 	var depth := 0.0
@@ -1237,7 +1331,7 @@ static func _front_of(group: Dictionary, foot: Vector2, inward: Vector2, clear: 
 		for point in shape:
 			span = Vector2(minf(span.x, (point - foot).dot(along)), maxf(span.y, (point - foot).dot(along)))
 			depth = maxf(depth, (point - foot).dot(inward))
-	if depth <= 0.0 or depth > 1.5:
+	if depth <= 0.0 or (depth > 1.5 and not served):
 		return PackedVector2Array()
 	var a := foot + along * span.x + inward * depth
 	var b := foot + along * span.y + inward * depth
@@ -1249,9 +1343,9 @@ static func _front_of(group: Dictionary, foot: Vector2, inward: Vector2, clear: 
 static func _place_desk(
 	pieces: Array[Array], boundary: PackedVector2Array, elevation: float, entry: Vector2, ahead: Vector2, doors: Array[PackedVector2Array],
 	groups: Array[Dictionary], grid: AStarGrid2D, stops: Array[Vector2]
-) -> void:
+) -> bool:
 	if pieces.is_empty() or ahead == Vector2.ZERO:
-		return
+		return false
 	var basis := Basis(Vector3.UP, atan2(-ahead.x, -ahead.y))
 	for margin: float in [CLEAR, 0.6]:
 		for distance: float in [3.4, 3.0, 3.8, 2.6, 4.4, 5.0, 2.2, 5.8]:
@@ -1262,8 +1356,9 @@ static func _place_desk(
 					continue
 				groups.append(group)
 				if grid == null or _connected(grid, stops, groups):
-					return
+					return true
 				groups.pop_back()
+	return false
 
 
 ## Tills stand by the door, bars at the far end.
@@ -1284,8 +1379,8 @@ static func _place_focus(
 		edges.append(Vector3(_inward(boundary, a, b).dot(ahead) - a.distance_to(b) * 0.01, index, 0.0))
 	edges.sort()
 	var before := groups.duplicate()
-	# The first wall that leaves room for an audience, else the first where the stage fits at all.
-	var bare: Array[Dictionary] = []
+	# The first wall that leaves room for a good audience, else the one with the largest.
+	var best: Array[Dictionary] = []
 	for name: StringName in focus["stage"]:
 		var pieces: Array[Array] = wall_group.call(name)
 		for edge in edges if not pieces.is_empty() else []:
@@ -1299,20 +1394,23 @@ static func _place_focus(
 				if not _fits(stage, boundary, doors, groups, 0.0):
 					continue
 				groups.append(stage)
-				if _place_rows(focus, center_group, boundary, elevation, foot, along, inward, doors, groups):
-					return
-				if bare.is_empty():
-					bare = groups.duplicate()
+				_place_rows(focus, center_group, boundary, elevation, foot, along, inward, doors, groups)
+				if groups.size() > best.size():
+					best = groups.duplicate()
 				groups.assign(before)
 				break
-	if not bare.is_empty():
-		groups.assign(bare)
+			if best.size() > before.size() + AUDIENCE:
+				break
+		if best.size() > before.size() + AUDIENCE:
+			break
+	if not best.is_empty():
+		groups.assign(best)
 
 
 static func _place_rows(
 	focus: Dictionary, center_group: Callable, boundary: PackedVector2Array, elevation: float, foot: Vector2, along: Vector2, inward: Vector2,
 	doors: Array[PackedVector2Array], groups: Array[Dictionary]
-) -> bool:
+) -> void:
 	var depth := 0.0
 	for shape: PackedVector2Array in groups[-1]["shapes"]:
 		for point in shape:
@@ -1346,7 +1444,18 @@ static func _place_rows(
 		if stood:
 			z += size.y + AISLE
 			break
-	var before := groups.size()
+	var rail: Array[Array] = []
+	if focus.has("rail"):
+		rail = center_group.call(focus["rail"])
+	if not rail.is_empty() and z + 0.7 + row.y < end - AISLE:
+		# The public sits behind it, with a way through in the middle.
+		var size := _extent(rail)
+		for number in floori(((high - low) * 0.5 - 0.65) / size.x):
+			for side: float in [-1.0, 1.0]:
+				var group := _make_group(rail, at.call((low + high) * 0.5 + side * (0.65 + size.x * (number + 0.5)), z, inward))
+				if _fits(group, boundary, doors, groups, 0.0):
+					groups.append(group)
+		z += 0.7
 	for name: StringName in focus["rows"]:
 		var pieces: Array[Array] = center_group.call(name)
 		if pieces.is_empty():
@@ -1363,9 +1472,12 @@ static func _place_rows(
 		else:
 			for number in floori(room / step):
 				places.append(middle + step * (number - (floori(room / step) - 1) * 0.5))
+		# Nothing else stands between them and what they came for.
+		var wide := _extent_of(groups[-1], along) * 0.5
+		groups.append({"pieces": [], "shapes": [], "flat": [], "clear": PackedVector2Array([foot - along * wide + inward * (depth + 0.02), foot + along * wide + inward * (depth + 0.02), foot + along * wide + inward * (z - 0.02), foot - along * wide + inward * (z - 0.02)])})
 		z += size.y * 0.5
 		var near := depth * 0.5
-		while z + size.y * 0.5 < end - AISLE:
+		while z + size.y * 0.5 < end - maxf(AISLE, focus.get("back", 0.0)):
 			for x in places:
 				# Nobody watches from the side.
 				if absf(x) > (z - near) * 1.4:
@@ -1374,8 +1486,15 @@ static func _place_rows(
 				if _fits(group, boundary, doors, groups, 0.0):
 					groups.append(group)
 			z += size.y + focus["legroom"]
-		return groups.size() > before
-	return false
+		return
+
+
+static func _extent_of(group: Dictionary, along: Vector2) -> float:
+	var span := Vector2(INF, -INF)
+	for shape: PackedVector2Array in group["shapes"]:
+		for point in shape:
+			span = Vector2(minf(span.x, point.dot(along)), maxf(span.y, point.dot(along)))
+	return span.y - span.x
 
 
 ## Width and depth of a group from Furniture.arrange() on the floor.

@@ -13,6 +13,8 @@ const FACING := 180.0
 ## "front", gap, yaw, [x...]: in front of everything so far, once per x.
 ## "behind", gap: at the back, looking the same way. "sides", [x as a share of the width...], yaw: on both long sides, yaw 180 looks inward.
 ## "on", x as a share of the width, index: on top of that piece. "rug": beneath the group.
+## "line", gap, count: in front of everything so far, joined side by side. "at", [x...], z, yaw, height: there, by its
+## origin; "back", [x...], z: with its back there. A number after "row" makes the piece smaller.
 ## "hang", height: on the wall.
 const WALL_GROUPS := {
 	&"sofa": [["sofa", "row"], ["coffee_table", "front", 0.4, 0.0, [0.0]], ["rug", "rug"]],
@@ -139,6 +141,27 @@ const WALL_GROUPS := {
 	&"jury": [["jury_box", "row"]],
 	&"throne": [["throne", "row"]],
 	&"cell": [["bedroll", "row"], ["cell_bars", "front", 1.0, 0.0, [0.0]]],
+	&"cells_2": [["cell_wall", "at", [-2.0, 0.0, 2.0], 1.06, 90.0], ["cell_wall_corner", "at", [-2.0, 0.0, 2.0], 2.32, 0.0], ["cell_gate", "at", [-1.0, 1.0], 2.32, 0.0],
+		["bedroll", "back", [-1.35, 0.65], 0.05], ["toilet", "back", [-0.35, 1.65], 0.05]],
+	&"cells_3": [["cell_wall", "at", [-3.0, -1.0, 1.0, 3.0], 1.06, 90.0], ["cell_wall_corner", "at", [-3.0, -1.0, 1.0, 3.0], 2.32, 0.0], ["cell_gate", "at", [-2.0, 0.0, 2.0], 2.32, 0.0],
+		["bedroll", "back", [-2.35, -0.35, 1.65], 0.05], ["toilet", "back", [-1.35, 0.65, 2.65], 0.05]],
+	&"tellers_2": [["vault_door", "row"], ["teller_line", "line", 1.3, 2], ["office_chair", "at", [-1.0, 1.0], 1.6, 0.0]],
+	&"tellers_3": [["vault_door", "row"], ["teller_line", "line", 1.3, 3], ["office_chair", "at", [-2.0, 0.0, 2.0], 1.6, 0.0]],
+	&"tellers_4": [["vault_door", "row"], ["teller_line", "line", 1.3, 4], ["office_chair", "at", [-3.0, -1.0, 1.0, 3.0], 1.6, 0.0]],
+	&"cubicle": [["toilet_cubicle", "at", [0.0], 0.03, 0.0], ["cubicle_end", "at", [0.6], 0.03, 0.0]],
+	&"cubicles_2": [["toilet_cubicle", "at", [-0.6, 0.6], 0.03, 0.0], ["cubicle_end", "at", [1.2], 0.03, 0.0]],
+	&"cubicles_3": [["toilet_cubicle", "at", [-1.2, 0.0, 1.2], 0.03, 0.0], ["cubicle_end", "at", [1.8], 0.03, 0.0]],
+	&"urinals": [["urinal", "row"], ["urinal", "row"]],
+	&"snacks": [["fridge", "row"], ["snack_counter", "front", 1.0, 0.0, [0.0]]],
+	&"tickets": [["ticket_counter", "at", [0.0], 1.75, 0.0], ["office_chair", "at", [0.0], 0.65, 0.0]],
+	&"film": [["cinema_screen", "row"]],
+	&"film_small": [["cinema_screen", "row", 0.55]],
+	# Six metres by four, with steps on one side.
+	&"platform": [["stage_unit", "at", [-2.0], 1.05, -90.0], ["stage_unit_middle", "at", [0.0], 1.05, 0.0], ["stage_unit_steps", "at", [2.0], 1.05, 90.0],
+		["stage_unit_corner", "at", [-2.0], 3.05, -90.0], ["stage_unit", "at", [0.0], 3.05, 0.0], ["stage_unit_corner", "at", [2.0], 3.05, 0.0],
+		["piano", "at", [-1.6], 1.0, 0.0, 0.9], ["stool", "at", [-1.6], 1.95, 180.0, 0.9], ["speaker_stack", "at", [1.9], 0.6, 0.0, 0.9]],
+	&"column": [["column", "row"]],
+	&"column_tall": [["column_tall", "row"]],
 	&"booking": [["filing_cabinet", "row"], ["filing_cabinet", "row"], ["booking_counter", "front", 1.0, 0.0, [0.0]]],
 	&"booking_wall": [["booking_counter", "row"]],
 	&"evidence": [["evidence_board", "row"]],
@@ -208,6 +231,9 @@ const CENTER_GROUPS := {
 	&"pupil_row": [["pupil_desk", "row"], ["pupil_desk", "row"], ["pupil_desk", "row"]],
 	&"engine": [["service_vehicle_fire_engine", "mid"]],
 	&"audience": [["public_benches", "mid"]],
+	&"rail": [["court_rail", "mid"]],
+	&"nurses": [["nurse_station", "mid"]],
+	&"operation": [["operating_table", "mid"], ["iv_stand", "at", [-1.35], -0.5, 0.0], ["utility_cart", "at", [1.5], 0.1, 90.0]],
 	&"canteen": [["canteen_table", "mid"]],
 	&"stacks": [["library_shelf", "mid"]],
 	&"tills": [["till_belt", "mid"]],
@@ -224,11 +250,12 @@ const RUNS := {
 ## `focus` is what everybody looks at: `stage` stands across from the entrance, `lead` in front of it and
 ## `rows` face it, `legroom` apart and `front` metres from it, on both sides of an aisle. `some` adds a few of its entries, others in every room. `fill` repeats groups over the rest of
 ## a large room, one list for each zone from the entrance to the far end, `most` times at most.
+## `columns` and `trusses` are what carries the roof of a large one.
 ## `desk` faces whoever comes in. `near` and `far` name wall groups that keep to the door or away from it.
 ## `hatch` stands at a serving window; the wall groups in `instead` are left out then.
 const THEMES := {
 	&"hall": {"label": "Hall", "wall": [&"bench", &"coats", &"mirror"], "some": [&"console", &"plant", &"clock", &"decor"]},
-	&"lobby": {"label": "Lobby", "desk": &"doorman", "wall": [&"bench", &"plant", &"small_sofa"], "some": [&"guest_chairs", &"coats", &"clock", &"decor", &"console"], "fill": [[&"lounge"]], "most": 1},
+	&"lobby": {"label": "Lobby", "columns": true, "desk": &"doorman", "wall": [&"bench", &"plant", &"small_sofa"], "some": [&"guest_chairs", &"coats", &"clock", &"decor", &"console"], "fill": [[&"lounge"]], "most": 1},
 	&"reception": {"label": "Reception", "desk": &"reception", "wall": [&"waiting_row", &"plant", &"small_sofa", &"decor"], "some": [&"coats", &"clock", &"lamp", &"cooler", &"guest_chairs"], "fill": [[&"lounge"]], "most": 1},
 	&"anteroom": {"label": "Anteroom", "must": 1, "wall": [[&"secretary", &"desk"], &"guest_chairs"], "some": [&"plant", &"files", &"clock", &"decor", &"coats"]},
 	&"great_room": {"label": "Living room and kitchen", "must": 3, "wall": [[&"open_kitchen", &"kitchen_long", &"kitchen_short", &"cook_hearth"], [&"sofa", &"small_sofa"], &"tv", &"bookcase"], "some": [&"plant", &"lamp", &"armchair", &"decor", &"console", &"music"],
@@ -250,19 +277,21 @@ const THEMES := {
 	&"bathroom": {"label": "Bathroom", "must": 3, "wall": [[&"tub", &"shower", &"wash_tub"], [&"basin", &"wash_tub"], [&"toilet", &"privy"]], "far": [&"tub", &"shower", &"wash_tub"], "some": [&"bin", &"mirror"]},
 	&"ensuite": {"label": "Bathroom", "must": 3, "wall": [[&"shower", &"wash_tub"], [&"basin", &"wash_tub"], [&"toilet", &"privy"]], "far": [&"shower"], "some": [&"bin"]},
 	&"wc": {"label": "Toilet", "must": 2, "wall": [[&"toilet", &"privy"], &"basin"]},
+	&"washroom": {"label": "Toilets", "must": 2, "wall": [[&"cubicles_3", &"cubicles_2", &"cubicle", &"toilet", &"privy"], &"basin", &"urinals", &"basin"], "some": [&"bin"]},
 	&"laundry": {"label": "Laundry", "must": 1, "wall": [&"laundry", &"rack", &"cupboard"], "some": [&"bin", &"drying"]},
 	&"storage": {"label": "Storage", "must": 1, "wall": [&"rack", &"lockers"], "some": [&"cargo", &"chest", &"cart", &"bedroll", &"servers"]},
 	&"open_office": {"label": "Open office", "wall": [&"copier", &"whiteboard", &"files", &"plant", &"cooler"], "some": [&"standing", &"corner", &"credenza", &"bin", &"vending", &"decor", &"servers"], "fill": [[&"desk_pair"], [&"desk_pair"], [&"desk_pair"], [&"lounge", &"bistro"]]},
 	&"office": {"label": "Office", "must": 1, "wall": [[&"boss", &"corner", &"computer", &"desk"], &"files", &"bookcase"], "some": [&"credenza", &"plant", &"decor", &"lamp", &"bin"]},
 	&"meeting": {"label": "Meeting room", "center": [&"conference", &"dining", &"bistro"], "wall": [&"whiteboard", &"credenza"], "some": [&"plant", &"tv", &"decor"], "fill": [[&"lounge"]], "most": 1},
 	&"break_room": {"label": "Break room", "center": [&"dining", &"bistro"], "wall": [&"kitchen_short", &"fridge", &"cooler"], "some": [&"small_sofa", &"vending", &"bin", &"decor"], "fill": [[&"bistro"]], "most": 2},
-	&"waiting": {"label": "Waiting room", "must": 2, "wall": [[&"waiting_row", &"sitting"], [&"waiting_row", &"bench"], &"cooler", &"waiting_row"], "some": [&"plant", &"menu", &"clock", &"decor"], "fill": [[&"audience", &"lounge"]], "most": 2},
+	&"waiting": {"label": "Waiting room", "desk": [&"nurses", &"reception"], "must": 2, "wall": [[&"waiting_row", &"sitting"], [&"waiting_row", &"bench"], &"cooler", &"waiting_row"], "some": [&"plant", &"menu", &"clock", &"decor"], "fill": [[&"audience", &"lounge"]], "most": 2},
 	&"exam": {"label": "Examination room", "must": 3, "wall": [&"exam", &"basin", [&"computer", &"desk"], &"cart", &"screen"], "some": [&"cupboard", &"bin", &"stool"]},
+	&"surgery": {"label": "Operating theatre", "center": [&"operation"], "must": 2, "wall": [&"basin", &"cart", &"screen", &"cupboard", &"cart"], "some": [&"stool", &"bin"]},
 	&"lab": {"label": "Laboratory", "center": [&"lab_island"], "must": 1, "wall": [&"lab_bench", &"fume_hood", &"cupboard", &"cart"], "some": [&"drinks", &"lockers", &"bin", &"basin"]},
 	&"shop": {"label": "Shop floor", "must": 1, "wall": [[&"checkout", &"trade", &"trade_wall", &"order"], &"drinks", &"case", &"rack", &"menu"], "some": [&"vending", &"case", &"mirror", &"rail", &"decor", &"gumball"], "near": [&"checkout", &"trade", &"trade_wall", &"order"], "fill": [[&"clothes"], [&"shelving"], [&"shelving"]]},
 	&"cafe": {"label": "Café", "must": 1, "wall": [&"cafe_bar", &"drinks", &"menu", &"plant"], "some": [&"music", &"vending", &"decor", &"coats", &"iron_stove"], "far": [&"cafe_bar"], "hatch": &"serving_bar", "instead": [&"cafe_bar"], "fill": [[&"booths"], [&"bistro"], [&"dining", &"bistro"]]},
 	&"stock": {"label": "Stock room", "must": 1, "wall": [&"rack", &"rack", &"cargo", &"lockers"], "fill": [[&"crates", &"pallets"]], "most": 2},
-	&"warehouse": {"label": "Warehouse floor", "must": 1, "wall": [&"rack", &"workbench", &"rack", &"lockers", &"rack"], "some": [&"generator", &"cart", &"saddle", &"craft"], "fill": [[&"pallets"], [&"drum_stack", &"crates"], [&"cargo_stack"]]},
+	&"warehouse": {"label": "Warehouse floor", "trusses": true, "must": 1, "wall": [&"rack", &"workbench", &"rack", &"lockers", &"rack"], "some": [&"generator", &"cart", &"saddle", &"craft"], "fill": [[&"pallets"], [&"drum_stack", &"crates"], [&"cargo_stack"]]},
 	# Shops by what they sell, see Brands.TRADES.
 	&"boutique": {"label": "Clothes shop", "must": 1, "wall": [[&"checkout", &"trade", &"trade_wall", &"order"], &"mirror", &"rail", &"rail", &"case"], "some": [&"small_sofa", &"plant", &"decor", &"mirror"], "near": [&"checkout", &"trade", &"trade_wall", &"order"], "fill": [[&"clothes"], [&"clothes"], [&"clothes", &"lounge"]]},
 	&"bookshop": {"label": "Bookshop", "must": 1, "wall": [[&"checkout", &"trade", &"trade_wall", &"order"], &"books", &"books", &"books"], "some": [&"book_pile", &"plant", &"decor", &"clock"], "near": [&"checkout", &"trade", &"trade_wall", &"order"], "fill": [[&"stacks", &"shelving"], [&"stacks", &"shelving"], [&"lounge"]]},
@@ -279,12 +308,13 @@ const THEMES := {
 	# Venues, see District.VENUES.
 	&"casino": {"label": "Casino", "must": 2, "wall": [&"bar", &"slots", &"slots", &"safe"], "some": [&"decor", &"plant", &"music"], "far": [&"bar"], "fill": [[&"gaming"], [&"gaming"], [&"pool"]]},
 	&"arcade": {"label": "Games room", "must": 2, "wall": [&"arcade", &"arcade", &"vending", &"arcade", &"music"], "some": [&"small_sofa", &"decor", &"slots", &"claw_machine", &"neon_wall", &"gumball"], "fill": [[&"pool"], [&"gaming"]]},
-	&"theatre": {"label": "Theatre", "focus": {"stage": [&"stage_big", &"stage"], "rows": [&"seats"], "legroom": 0.6}, "wall": [&"piano", &"speakers"], "some": [&"decor", &"drums", &"coats"]},
+	&"theatre": {"label": "Theatre", "focus": {"stage": [&"platform", &"stage_big", &"stage"], "rows": [&"seats"], "legroom": 0.6}, "wall": [&"piano", &"speakers"], "some": [&"decor", &"drums", &"coats"]},
+	&"cinema": {"label": "Cinema", "focus": {"stage": [&"film", &"film_small"], "rows": [&"seats"], "legroom": 0.6, "front": 2.6, "back": 4.5}, "must": 2, "wall": [&"tickets", &"snacks", &"menu"], "near": [&"tickets", &"snacks"], "some": [&"vending", &"decor", &"plant"]},
 	&"saloon": {"label": "Bar", "must": 1, "wall": [&"bar", &"piano", &"slots"], "some": [&"decor", &"iron_stove", &"music", &"coats", &"hearth", &"wine_rack", &"neon_wall"], "far": [&"bar"], "fill": [[&"bistro"], [&"gaming", &"bistro"], [&"pool"]]},
-	&"bank": {"label": "Bank hall", "must": 2, "wall": [&"teller", &"teller", &"teller", &"bench", &"clock", &"safe"], "some": [&"decor", &"plant", &"files", &"guest_chairs"], "far": [&"teller", &"safe"], "fill": [[&"lounge"], [&"desk_pair"]], "most": 6},
+	&"bank": {"label": "Bank hall", "columns": true, "must": 1, "wall": [[&"tellers_4", &"tellers_3", &"tellers_2", &"teller"], &"teller", &"bench", &"clock", &"safe"], "some": [&"decor", &"plant", &"files", &"guest_chairs"], "far": [&"tellers_4", &"tellers_3", &"tellers_2", &"teller", &"safe"], "fill": [[&"lounge"], [&"desk_pair"]], "most": 6},
 	&"gym": {"label": "Gym", "desk": &"reception", "must": 2, "wall": [&"treadmills", &"mirror", &"bikes", &"dumbbells", &"lockers", &"squat_rack", &"mirror", &"cables", &"cooler"], "some": [&"speakers", &"vending", &"golf_clubs", &"treadmill_plain", &"bench"],
 		"near": [&"cooler", &"treadmills", &"bikes"], "far": [&"dumbbells", &"squat_rack"], "fill": [[&"rower", &"mats"], [&"leg_press", &"mats", &"weights"], [&"bench_press", &"boxing", &"punch_bag"]], "most": 14},
-	&"nave": {"label": "Nave", "focus": {"stage": [&"altar"], "rows": [&"church_pews"], "legroom": 0.6}, "wall": [&"organ", &"font", &"pulpit"], "some": [&"decor", &"plant"], "far": [&"organ", &"pulpit"], "near": [&"font"]},
+	&"nave": {"label": "Nave", "trusses": true, "focus": {"stage": [&"altar"], "rows": [&"church_pews"], "legroom": 0.6}, "wall": [&"organ", &"font", &"pulpit"], "some": [&"decor", &"plant"], "far": [&"organ", &"pulpit"], "near": [&"font"]},
 	&"shrine": {"label": "Chapel", "focus": {"stage": [&"shrine"], "rows": [&"pews"], "legroom": 0.7}, "wall": [&"piano"], "some": [&"decor", &"hearth", &"plant", &"tapestry"]},
 	&"control_room": {"label": "Control room", "center": [&"holo", &"map"], "must": 2, "wall": [&"console_desk", &"console_desk", &"servers", &"generator", &"radio"], "some": [&"whiteboard", &"robot", &"core", &"weapons", &"lockers"], "fill": [[&"map"]]},
 	&"bunk_room": {"label": "Bunk room", "must": 2, "wall": [&"bunk", &"bunk", &"lockers", &"bench"], "some": [&"weapons", &"decor", &"radio", &"stool"]},
@@ -295,12 +325,12 @@ const THEMES := {
 	&"classroom": {"label": "Classroom", "focus": {"stage": [&"blackboard"], "rows": [&"pupils"], "front": 0.9, "legroom": 0.35, "gap": 0.7}, "wall": [&"bookcase"], "some": [&"book_pile", &"lockers", &"decor", &"clock"]},
 	&"lecture_hall": {"label": "Lecture hall", "focus": {"stage": [&"blackboard"], "rows": [&"audience"], "legroom": 0.7}, "wall": [&"books"], "some": [&"book_pile", &"decor", &"coats"]},
 	&"canteen": {"label": "Canteen", "must": 1, "wall": [[&"order", &"order_wall"], &"drinks", &"bin"], "some": [&"menu", &"decor", &"cooler"], "far": [&"order", &"order_wall"], "fill": [[&"canteen"]], "most": 8},
-	&"council_chamber": {"label": "Council chamber", "focus": {"stage": [&"judge", &"throne"], "lead": [&"conference", &"council"], "rows": [&"audience"], "legroom": 0.7}, "wall": [&"weapons"], "some": [&"decor", &"clock", &"plant", &"tapestry"]},
-	&"courtroom": {"label": "Courtroom", "focus": {"stage": [&"judge"], "lead": [&"counsel"], "rows": [&"audience"], "legroom": 0.7}, "must": 2, "wall": [&"witness", &"jury"], "some": [&"decor", &"clock", &"files"], "far": [&"witness", &"jury"]},
-	&"cells": {"label": "Cells", "must": 2, "wall": [&"cell", &"cell", &"cell"], "some": [&"bench", &"lockers"]},
+	&"council_chamber": {"label": "Council chamber", "columns": true, "focus": {"stage": [&"judge", &"throne"], "lead": [&"conference", &"council"], "rows": [&"audience"], "legroom": 0.7}, "wall": [&"weapons"], "some": [&"decor", &"clock", &"plant", &"tapestry"]},
+	&"courtroom": {"label": "Courtroom", "columns": true, "focus": {"stage": [&"judge"], "lead": [&"counsel"], "rail": &"rail", "rows": [&"audience"], "legroom": 0.7}, "must": 2, "wall": [&"witness", &"jury"], "some": [&"decor", &"clock", &"files"], "far": [&"witness", &"jury"]},
+	&"cells": {"label": "Cells", "must": 1, "wall": [[&"cells_3", &"cells_2", &"cell"], &"cell"], "some": [&"bench", &"lockers"]},
 	&"squad_room": {"label": "Squad room", "must": 1, "wall": [[&"booking", &"booking_wall"], &"evidence", &"files", &"lockers", &"weapons"], "some": [&"cooler", &"radio", &"clock", &"coats"], "near": [&"booking", &"booking_wall"], "fill": [[&"desk_pair"]], "most": 5},
-	&"engine_hall": {"label": "Engine hall", "center": [&"engine"], "wall": [&"gear", &"lockers", &"gear", &"workbench", &"radio"], "some": [&"generator", &"bench", &"clock"]},
-	&"library": {"label": "Library", "must": 2, "wall": [[&"order", &"order_wall"], &"books", &"books", &"computer", &"books"], "some": [&"book_pile", &"armchair", &"lamp", &"clock"], "near": [&"order", &"order_wall"], "fill": [[&"dining", &"bistro"], [&"stacks"], [&"stacks"]]},
+	&"engine_hall": {"label": "Engine hall", "trusses": true, "center": [&"engine"], "wall": [&"gear", &"lockers", &"gear", &"workbench", &"radio"], "some": [&"generator", &"bench", &"clock"]},
+	&"library": {"label": "Library", "columns": true, "must": 2, "wall": [[&"order", &"order_wall"], &"books", &"books", &"computer", &"books"], "some": [&"book_pile", &"armchair", &"lamp", &"clock"], "near": [&"order", &"order_wall"], "fill": [[&"dining", &"bistro"], [&"stacks"], [&"stacks"]]},
 	&"post_office": {"label": "Post office", "must": 1, "wall": [[&"trade", &"order", &"trade_wall", &"order_wall"], &"cargo", &"rack", &"sitting"], "some": [&"clock", &"menu", &"plant", &"safe"], "far": [&"trade", &"order", &"trade_wall", &"order_wall"], "fill": [[&"audience"]], "most": 4},
 	&"supermarket": {"label": "Supermarket", "must": 2, "wall": [[&"meat", &"meat_wall"], &"produce", &"drinks", [&"bread", &"bread_wall"], &"drinks", [&"order", &"trade"]], "some": [&"vending", &"menu", &"rack"], "near": [&"order", &"trade", &"produce"], "far": [&"meat", &"meat_wall"], "fill": [[&"tills", &"market"], [&"shelving"], [&"shelving"], [&"shelving"]]},
 	&"bakery": {"label": "Bakery", "must": 2, "wall": [[&"bread", &"bread_wall"], [&"order_wall", &"trade_wall"], &"rack"], "some": [&"menu", &"drinks", &"plant"], "far": [&"order_wall", &"trade_wall", &"bread", &"bread_wall"], "fill": [[&"bistro"]], "most": 4},
@@ -309,7 +339,7 @@ const THEMES := {
 	&"parlour": {"label": "Parlour", "center": [&"lounge"], "must": 3, "wall": [&"hearth", &"piano", [&"sofa", &"small_sofa"], &"clock"], "some": [&"bookcase", &"armchair", &"decor", &"weapons", &"console"]},
 	&"homestead": {"label": "Homestead", "center": [&"dining", &"bistro"], "must": 2, "wall": [&"hearth", &"bed_small", &"chest", &"laundry"], "some": [&"bench", &"decor", &"iron_stove", &"icebox", &"drying", &"bedroll"]},
 	&"cave": {"label": "Fireside", "center": [&"fire"], "must": 2, "wall": [&"bedroll", &"bedroll", &"drying", &"craft", &"chest"], "some": [&"decor", &"totem", &"weapons", &"drums"]},
-	&"great_hall": {"label": "Great hall", "center": [&"council", &"fire"], "must": 1, "wall": [&"hearth", &"totem", &"drums", &"weapons"], "some": [&"tapestry", &"decor", &"shrine", &"bench", &"craft"], "fill": [[&"lounge"]]},
+	&"great_hall": {"label": "Great hall", "trusses": true, "center": [&"council", &"fire"], "must": 1, "wall": [&"hearth", &"totem", &"drums", &"weapons"], "some": [&"tapestry", &"decor", &"shrine", &"bench", &"craft"], "fill": [[&"lounge"]]},
 	&"den": {"label": "Sleeping place", "must": 1, "wall": [[&"bed_double", &"bed_small"], &"bedroll", &"chest"], "some": [&"decor", &"drying", &"craft", &"weapons", &"ottoman"]},
 	&"tack_room": {"label": "Tack room", "must": 1, "wall": [&"saddle", &"laundry", &"rack"], "some": [&"chest", &"still", &"craft"]},
 	&"shelter": {"label": "Shelter", "center": [&"map", &"fire"], "must": 2, "wall": [&"bunk", &"generator", &"still", &"radio", &"cargo"], "some": [&"weapons", &"hydroponics", &"decor", &"chest"]},
@@ -328,10 +358,19 @@ static func arrange(group: Array, style: String, pick: int, room: float) -> Arra
 	var sizes: Array[Vector3] = []
 	var depth := 0.0
 	var width := 0.0
+	# Styles of the modern city end in their age.
+	var age := StringName(style.get_slice("_", style.get_slice_count("_") - 1))
+	if not age in [&"old", &"mid", &"new"]:
+		age = &""
+	var family := ""
 	for entry: Array in group:
 		var asset := Kit.furniture(entry[0], style, pick)
 		if asset.is_empty():
-			asset = Kit.one_of(StringName(entry[0]), pick)
+			# The pieces of one group are of one make.
+			asset = Kit.member(family, entry[0], pick, age)
+		if asset.is_empty():
+			asset = Kit.one_of(StringName(entry[0]), pick, age)
+			family = Kit.PIECES[asset].get("family", "") if family.is_empty() and Kit.PIECES.has(asset) else family
 		if asset.is_empty():
 			if out.is_empty():
 				return out
@@ -339,8 +378,9 @@ static func arrange(group: Array, style: String, pick: int, room: float) -> Arra
 			if entry[1] == "row":
 				return [] as Array[Array]
 			continue
-		var scale := minf(1.0, room / Kit.SIZES[asset].y)
+		var scale := minf(entry[2] if entry[1] == "row" and entry.size() > 2 else 1.0, room / Kit.SIZES[asset].y)
 		var size: Vector3 = Kit.SIZES[asset] * scale
+		var middle := Kit.middle(asset) * scale
 		var before := out.size()
 		match entry[1]:
 			"row":
@@ -349,7 +389,7 @@ static func arrange(group: Array, style: String, pick: int, room: float) -> Arra
 				for piece in out:
 					piece[1] -= step * 0.5
 				width += step
-				out.append([asset, (width - size.x) * 0.5, GAP + size.z * 0.5, 0.0, 0.0, scale, true])
+				out.append([asset, (width - size.x) * 0.5 - middle.x, GAP + size.z * 0.5 - middle.z, 0.0, 0.0, scale, true])
 				depth = maxf(depth, GAP + size.z)
 			"mid":
 				out.append([asset, 0.0, 0.0, 0.0, 0.0, scale, true])
@@ -359,6 +399,18 @@ static func arrange(group: Array, style: String, pick: int, room: float) -> Arra
 				for x: float in entry[4]:
 					out.append([asset, x, depth + entry[2] + size.z * 0.5, entry[3], 0.0, scale, not Kit.FLAT.has(asset)])
 				depth += entry[2] + size.z
+			"line":
+				var step := snappedf(size.x, 0.5)
+				for number: int in entry[3]:
+					out.append([asset, (number - (entry[3] - 1) * 0.5) * step, depth + entry[2] + size.z * 0.5, 0.0, 0.0, scale, true])
+				depth += entry[2] + size.z
+			"at":
+				var high: float = entry[5] if entry.size() > 5 else 0.0
+				for x: float in entry[2]:
+					out.append([asset, x, entry[3], entry[4], high, scale, high == 0.0])
+			"back":
+				for x: float in entry[2]:
+					out.append([asset, x - middle.x, entry[3] + size.z * 0.5 - middle.z, 0.0, 0.0, scale, true])
 			"behind":
 				out.append([asset, 0.0, -(sizes[0].z * 0.5 + entry[2] + size.z * 0.5), 0.0, 0.0, scale, true])
 			"sides":
