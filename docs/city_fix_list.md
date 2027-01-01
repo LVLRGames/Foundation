@@ -82,3 +82,14 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 ## 8. Speed
 
 - [x] 60 frames per second at all times, with room left for a game: single slow frames of 30 to 60 ms while streaming
+
+## 9. Found while walking around (January 2027)
+
+- [x] Parking garages: side panels missing, and a panel across the ramp on every upper floor
+- [x] Trim at the foot of the wall ran across garage doors
+- [x] Gym machines right behind the entrance; cinema seats before the ticket counter
+- [x] Businesses follow from the size and shape of the building
+- [x] Bank vault doors on a wall with nothing behind
+- [x] Tower tops wider than the roof they stand on
+- [x] Back exits, delivery gates and loading docks
+- [ ] Basements, sewers and subways
