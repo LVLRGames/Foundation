@@ -12,12 +12,15 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Places = preload("res://addons/foundation/city/city_places.gd")
+const Rows = preload("res://addons/foundation/city/city_rows.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Site = preload("res://addons/foundation/city/city_site.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 
 const LOT := &"lot"
+## Depth and height of the kit's loading docks.
+const DOCK := Vector2(1.7, 1.12)
 const GARAGE := &"garage"
 const PARK := &"park"
 const SCENE := &"scene"
@@ -63,7 +66,7 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 		cars += building.gross_floor_area / {Region.COMMERCIAL: 130.0, Region.ADMINISTRATIVE: 110.0, Region.INDUSTRIAL: 260.0}.get(zone, 700.0)
 		building.set_meta(&"plot", _front(parcels[building.parent_id].boundary, streets) if parcels.has(building.parent_id) else {})
 	var given := buildings.filter(func(building: FoundationBuildingRecord) -> bool: return building.has_meta(&"need"))
-	buildings = buildings.filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"need") and not building.has_meta(&"farm"))
+	buildings = buildings.filter(func(building: FoundationBuildingRecord) -> bool: return not building.has_meta(&"need") and not building.has_meta(&"farm") and not building.has_meta(&"party"))
 	buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool:
 		return a.gross_floor_area < b.gross_floor_area if a.gross_floor_area != b.gross_floor_area else String(a.stable_id) < String(b.stable_id))
 	var wanted := cars * 0.5 if District.level()["motor"] else 0.0
@@ -122,6 +125,13 @@ static func choose_plots(result: Gen.AreaResult, streets: Array[Dictionary], zon
 			wanted -= 14.0 * float(levels)
 			most -= 1
 			break
+	# The people who watch a game park beside the stadium.
+	var crowds := plots.filter(func(plot: Dictionary) -> bool: return plot.get("scene", &"") in Places.CROWDS)
+	if not crowds.is_empty() and District.level()["motor"]:
+		var far := func(building: FoundationBuildingRecord) -> float: return building.centroid.distance_to(_at(crowds[0]["front"], crowds[0]["front"]["width"] * 0.5, 0.0))
+		buildings.sort_custom(func(a: FoundationBuildingRecord, b: FoundationBuildingRecord) -> bool: return far.call(a) < far.call(b))
+		wanted = maxf(wanted, 40.0)
+		most = maxi(most, 2)
 	for building: FoundationBuildingRecord in buildings:
 		if wanted <= 0.0 or most <= 0:
 			break
@@ -239,6 +249,12 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		yards.append([item, boundary, front])
 		if item.building.get_meta(&"need", &"") != &"fuel":
 			_pave(site, item, boundary, front, rng)
+		if item.building.has_meta(&"mall"):
+			var mall: Dictionary = item.building.get_meta(&"mall")
+			var ground: Transform2D = mall["frame"]
+			var park := {"a": ground.origin, "along": ground.x, "in": ground.y, "width": mall["wide"], "depth": Rows.LOT, "gap": front["gap"]}
+			_lot(site, {"front": park, "polygon": _quad(park, 0.0, park["width"], 0.0, park["depth"]), "open": true}, zone, rng)
+			site.put(&"pylon_sign", _at(park, 1.6, 1.2), -park["in"], Vector3.ONE, 0.0)
 	Streets.plan(result, city, site)
 	var own := [site.age, site.style]
 	for yard: Array in yards:
@@ -402,6 +418,8 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 			site.paint(PackedVector2Array([door - side - out * 0.3, end - side, end + side, door + side - out * 0.3]), Color.WHITE, 0.07, {Style.OLD: BRICK, Style.MID: CONCRETE, Style.NEW: PAVING}[item.look.era])
 	if item.kind == Layout.WAREHOUSE:
 		_gates(site, item, front)
+	elif item.enterable and item.kind == Layout.HOUSE:
+		_back_doors(site, item, boundary, front)
 	# Only homes have a drive of their own; everyone else has gates or parks where there is room for that.
 	if zone != Region.RESIDENTIAL or item.kind != Layout.HOUSE or item.building.has_meta(&"farm"):
 		return
@@ -436,6 +454,43 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 				site.put(_car(rng), _at(front, x + wide * 0.5, 3.2), front["in"] if rng.randf() < 0.6 else -front["in"], Vector3.ONE, 0.0, 0.1)
 			site.block(drive)
 			return
+
+
+## Where the back wall of a house has room for a door to the garden, with a porch or a few steps.
+static func _back_doors(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary) -> void:
+	var footprint: PackedVector2Array = item.building.footprint
+	var inward: Vector2 = front["in"]
+	# A suburban house has a deck there.
+	var porch := &"" if item.building.has_meta(&"plan") else Kit.one_of(&"back_porch", hash(item.building.get_meta(&"row", String(item.building.stable_id))), item.look.era)
+	var landing := 0.0 if porch.is_empty() else 2.2
+	var back := _back(footprint, front)
+	for index in footprint.size():
+		var a := footprint[index]
+		var b := footprint[(index + 1) % footprint.size()]
+		var along := (b - a).normalized()
+		var length := a.distance_to(b)
+		if length < 4.4 or absf(along.dot(front["along"])) < 0.99 or Geometry2D.is_point_in_polygon((a + b) * 0.5 + inward * 0.2, footprint):
+			continue
+		# Behind the fence across its garden.
+		if porch.is_empty() and (a - front["a"]).dot(inward) < back - 0.1:
+			continue
+		for share: float in [0.5, 0.25, 0.75]:
+			var x := clampf(length * share, 2.2, length - 2.2)
+			var at := a + along * x
+			var drop: float = item.base() - site.height(at + inward * (landing + 0.8))
+			var run := maxf(0.6, drop * 1.5)
+			var claim := PackedVector2Array([at - along * 2.05 + inward * 0.35, at + along * 2.05 + inward * 0.35, at + along * 2.05 + inward * (landing + run + 0.9), at - along * 2.05 + inward * (landing + run + 0.9)])
+			if drop < 0.0 or drop > 1.2 or not site.is_free(claim) or not Geometry2D.clip_polygons(claim, boundary).is_empty():
+				continue
+			var foot := at + inward * (landing + run)
+			var ramp := {"top": Vector3(at.x, item.base(), at.y), "bottom": Vector3(foot.x, site.height(foot), foot.y), "width": 1.6, "thickness": 0.3, "slope_degrees": 34.0, "beveled": false}
+			if landing > 0.0:
+				ramp["landing"] = landing
+			if drop > 0.2:
+				ramp["steps"] = maxi(2, roundi(drop / 0.17))
+			item.backs.append({"wall": index, "x": x, "asset": &"", "back": run, "porch": porch, "ramp": ramp})
+			if landing > 0.0:
+				site.block(claim)
 
 
 ## Garage doors go where lorries can drive straight in from the street: in a row on the longest wall that faces
@@ -485,6 +540,17 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 			best = row
 			at_door = true
 	for gate in best:
+		# A floor high above the yard has a dock that vans back up to. One gate keeps a ramp.
+		var head := Vector2(gate["ramp"]["top"].x, gate["ramp"]["top"].z)
+		var rise := floor_height - site.height(head - front["in"] * 2.0)
+		if gate != best[0] and rise > 0.55 and rise < DOCK.y and Kit.GROUPS.has(&"loading_dock"):
+			var edge: Vector2 = head - front["in"] * DOCK.x
+			gate["dock"] = Kit.one_of(&"loading_dock", item.look.pick, item.look.era)
+			gate["sunk"] = DOCK.y
+			gate["drive"] = [edge, gate["drive"][1], gate["drive"][2] + head.distance_to(gate["drive"][0]) - DOCK.x]
+			gate["ramp"].merge({"bottom": Vector3(edge.x, floor_height, edge.y), "thickness": rise, "kit": true}, true)
+			if gate["drive"][2] > 6.0:
+				site.put(&"car_van", edge - front["in"] * 2.9, -front["in"], Vector3.ONE, 0.0, 0.1)
 		var bottom: Vector2 = gate["drive"][0]
 		var side: Vector2 = gate["drive"][1] * 1.7
 		var end: Vector2 = bottom - front["in"] * (gate["drive"][2] - 0.05)
@@ -584,7 +650,7 @@ static func _lot(site: Site, plot: Dictionary, zone: StringName, rng: RandomNumb
 	plot["spaces"] = spaces
 	site.put(&"road_sign_parking", _at(front, drive + DRIVE * 0.5 + 0.6, 0.35), -front["in"], Vector3.ONE * 1.1, 0.0)
 	site.put(&"parking_gear_ticket", _at(front, drive - DRIVE * 0.5 - 0.7, 0.4), front["along"], Vector3.ONE, 0.0)
-	_edge(site, plot["polygon"], &"fence_mesh" if zone == Region.INDUSTRIAL else (&"garden_wall_coping" if zone == Region.COMMERCIAL else &"hedge"), 0.42, rng, 1.0)
+	_edge(site, plot["polygon"], &"fence_mesh" if zone == Region.INDUSTRIAL else (&"garden_wall_coping" if zone == Region.COMMERCIAL else &"hedge"), 0.42, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return not plot.has("open") or ((a + b) * 0.5 - front["a"]).dot(front["in"]) < front["depth"] - 1.0)
 	for index in 3:
 		site.put(&"parking_gear_charger", _at(front, drive + DRIVE * 0.5 + 3.0 + STALL.x * float(index), 0.75), front["in"], Vector3.ONE, 0.0)
 	for corner: float in [0.06, 0.94]:
@@ -736,9 +802,7 @@ static func _garden(site: Site, item: RefCounted, boundary: PackedVector2Array, 
 ## a shed and a grill.
 static func _back_yard(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary, rng: RandomNumberGenerator) -> void:
 	var span := _span(item.building.footprint, front)
-	var back := 0.0
-	for point: Vector2 in item.building.footprint:
-		back = maxf(back, (point - front["a"]).dot(front["in"]))
+	var back := _back(item.building.footprint, front)
 	var from := span.z + 7.6
 	var yard := Geometry2D.intersect_polygons(boundary, _quad(front, -40.0, front["width"] + 40.0, from, front["depth"] + 1.0))
 	if yard.is_empty():
@@ -750,7 +814,10 @@ static func _back_yard(site: Site, item: RefCounted, boundary: PackedVector2Arra
 	_edge(site, yard[0], &"privacy_fence", 0.12, rng, 1.0, func(a: Vector2, b: Vector2) -> bool: return ((a + b) * 0.5 - front["a"]).dot(front["in"]) < from + 0.5 or _own_side(a, b, middle))
 	var deck := Kit.one_of(&"garden_deck", rng.randi(), site.age)
 	if not deck.is_empty():
-		site.put(deck, _at(front, (span.x + span.y) * 0.5, back + Kit.SIZES[deck].z * 0.5 + 0.35), front["in"], Vector3.ONE, 0.0)
+		# In front of the door to the garden.
+		var door: Vector3 = item.backs[0]["ramp"]["top"] if not item.backs.is_empty() else Vector3.INF
+		var middle_x: float = (Vector2(door.x, door.z) - front["a"]).dot(front["along"]) if door.is_finite() else (span.x + span.y) * 0.5
+		site.put(deck, _at(front, middle_x, back + Kit.SIZES[deck].z * 0.5 + (0.35 if item.backs.is_empty() else item.backs[0]["back"])), front["in"], Vector3.ONE, 0.0)
 	var y := Places.Yard.new(site, front, rng, boundary)
 	var side := 1.0 if garage > span.x else -1.0
 	var center := (span.x + span.y) * 0.5

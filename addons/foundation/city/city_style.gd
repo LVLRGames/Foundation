@@ -12,6 +12,7 @@ const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
+const Rows = preload("res://addons/foundation/city/city_rows.gd")
 
 ## Eras of the kit, and the first year after each.
 const OLD := &"old"
@@ -185,7 +186,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		item.look = look
 		var rng := _rng(result, item, "look")
 		var need: Dictionary = Services.NEEDS.get(item.need, {})
-		look.district = need.get("look", district_for(result, item))
+		look.district = need.get("look", &"shopping" if item.building.has_meta(&"shop") else district_for(result, item))
 		look.zone = District.DISTRICTS[look.district]["zone"]
 		look.year = 1880 if item.building.has_meta(&"cathedral") else region.year_for(tile, item.building.stable_id) if region != null else rng.randi_range(1895, 2024)
 		var level := District.level()
@@ -195,6 +196,10 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			rng = RandomNumberGenerator.new()
 			# The shape repeats, the paint does not.
 			rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_paint:%d" % posmod(hash("paint " + item.building.stable_id), PAINTS)))
+		elif item.building.has_meta(&"row"):
+			look.year = region.year_for(tile, item.building.get_meta(&"row"))
+			rng = RandomNumberGenerator.new()
+			rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_row:%s" % item.building.get_meta(&"row")))
 		look.era = level.get("age", era_for(look.year))
 		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
 		var style: Dictionary = Kit.STYLES[look.style]
@@ -221,7 +226,10 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			if look.era == NEW and rng.randf() < 0.35 or look.district in [&"slum", &"trailer"] and rng.randf() < 0.6:
 				look.roof = &"shed"
 			look.rise = {OLD: rng.randf_range(0.8, 1.0), MID: rng.randf_range(0.45, 0.7), NEW: rng.randf_range(0.6, 0.8)}[look.era]
-		look.pick = hash(String(item.building.stable_id))
+		look.pick = hash(String(item.building.get_meta(&"row", item.building.stable_id)))
+		if item.building.has_meta(&"row"):
+			# One design, but everyone runs a business of their own.
+			rng = _rng(result, item, "look")
 		if item.building.has_meta(&"church"):
 			look.roof = &"gable"
 			look.rise = 1.0
@@ -276,7 +284,7 @@ static func _raise(item: RefCounted, density: float, rng: RandomNumberGenerator)
 	var more := Shapes.closed_floors(building, look.district, density, limit, rng) if item.need.is_empty() else 0
 	if more > 0:
 		var families := _families(look, building.floor_count + more)
-		if not families.is_empty() and _fits_bays(item) and (building.floor_count + more > 11 or rng.randf() < 0.5):
+		if not families.is_empty() and not building.has_meta(&"party") and _fits_bays(item) and (building.floor_count + more > 11 or rng.randf() < 0.5):
 			look.family = families[rng.randi_range(0, families.size() - 1)]
 			_match_tower(look, Kit.member(look.family, "tower_wall"))
 			look.pieces["door"] = Kit.one_of(&"double_door", look.pick, look.era)
@@ -482,16 +490,25 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		_dress_roof(item, look, base, rng)
 		return
 	for wall in walls:
+		wall["party"] = Rows.shared(item.building, (wall["a"] + wall["b"]) * 0.5)
 		wall["base"] = base
 		wall["doors"] = wall["gates"].map(func(gate: Rect2) -> Vector2: return Vector2(gate.position.x - 0.35, gate.end.x + 0.35))
+		for gate: Dictionary in item.gates:
+			if gate["wall"] == wall["index"] and gate.has("dock"):
+				_hang(look, gate["dock"], wall, gate["x"], -gate["sunk"])
+			if gate["wall"] == wall["index"] and not gate.get("porch", &"").is_empty():
+				# Its boards are level with the floor.
+				_hang(look, gate["porch"], wall, gate["x"], -Kit.anchor(gate["porch"], "door_left").y)
+				wall["doors"].append(Vector2(gate["x"] - 2.1, gate["x"] + 2.1))
 		if wall["door"].has_area():
 			_dress_front(item, look, wall, storey, rng)
-		else:
+		elif not wall.get("party", false):
 			_dress_side(item, look, wall, storey, rng)
 	_turn_corners(item, look, walls, storey)
 	for wall in walls:
 		_trim(item, look, wall, storey)
-		_overgrow(item, look, wall, rng)
+		if not wall.get("party", false):
+			_overgrow(item, look, wall, rng)
 	look.upper = _upper_walls(item, walls, base)
 	for index in look.stages.size():
 		var stage: Dictionary = look.stages[index]
@@ -541,10 +558,11 @@ static func _upper_walls(item: RefCounted, walls: Array[Dictionary], base: float
 				for step in count:
 					middles.append(length * (step + 0.5) / count)
 			var openings: Array[Rect2] = []
-			for level in stage["floors"]:
+			var party := Rows.shared(item.building, (a + b) * 0.5)
+			for level in stage["floors"] if not party else 0:
 				for x in middles:
 					openings.append(Rect2(x - 0.75, KIT_STOREY * level + sill, 1.5, 1.5))
-			list.append({"index": -1, "stage": index, "a": a, "b": b, "along": along, "out": along.orthogonal() * out, "length": length, "openings": openings, "panes": [] as Array[Rect2], "gates": [] as Array[Rect2], "doors": [],
+			list.append({"index": -1, "stage": index, "party": party, "a": a, "b": b, "along": along, "out": along.orthogonal() * out, "length": length, "openings": openings, "panes": [] as Array[Rect2], "gates": [] as Array[Rect2], "doors": [],
 				"door": Rect2(), "base": base + float(stage["from"]), "high": float(stage["to"]) - float(stage["from"]), "floors": stage["floors"]})
 	return list
 
@@ -810,6 +828,10 @@ static func _turn_corners(item: RefCounted, look: Look, walls: Array[Dictionary]
 			var same: bool = other["along"].dot(onward) > 0.0
 			if other == wall or corner.distance_to(other["a"] if same else other["b"]) > 0.02:
 				continue
+			if wall.get("party", false) or other.get("party", false):
+				# The trim of the front ends where the neighbour's begins.
+				(other if wall.get("party", false) else wall)["flush"] = true
+				continue
 			for turn: String in TURNS:
 				if absf(angle_difference(right.angle_to(onward), TURNS[turn])) > 0.09 or minf(wall["length"], other["length"]) < 1.7:
 					continue
@@ -854,6 +876,10 @@ static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float)
 	var cut := func(kind: String) -> Vector2: return wall["cut"].get(kind, Vector2.ZERO)
 	if length < 1.0:
 		return
+	if wall.get("party", false):
+		if look.pieces.has("parapet") and look.roof == &"flat":
+			_row(look, StringName(look.pieces["parapet"]), wall, 0.0, length, top)
+		return
 	if look.pieces.has("plinth") and not wall.has("stage"):
 		var plinth := StringName(look.pieces["plinth"])
 		var clear: Array[Vector2] = [Vector2(cut.call("plinth").x, length - cut.call("plinth").y)]
@@ -878,7 +904,7 @@ static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float)
 	if look.pieces.has("cornice"):
 		var cornice := StringName(look.pieces["cornice"])
 		var ends: Vector2 = cut.call("cornice")
-		_row(look, cornice, wall, ends.x, length - ends.y if ends.y > 0.0 else length + maxf(0.0, Kit.PIECES[cornice]["max"][2]), top)
+		_row(look, cornice, wall, ends.x, length - ends.y if ends.y > 0.0 else length + (0.0 if wall.has("flush") else maxf(0.0, Kit.PIECES[cornice]["max"][2])), top)
 	if look.pieces.has("parapet"):
 		var ends: Vector2 = cut.call("parapet")
 		_row(look, StringName(look.pieces["parapet"]), wall, ends.x if ends.x > 0.0 else minf(0.23, length * 0.2), length - ends.y, top)
@@ -903,7 +929,13 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 	else:
 		_hang(look, entrance, wall, middle, 0.0, fit)
 	var porch := Kit.one_of(&"porch", rng.randi(), look.era)
-	if use == "house" and look.district != &"trailer" and room > Kit.SIZES[porch].x + 0.4 and rng.randf() < 0.45:
+	if item.ramp.has("landing"):
+		var rise: float = item.ramp["top"].y - item.ramp["bottom"].y
+		var stoop := Kit.one_of(&"stoop", look.pick, look.era)
+		var size: Vector3 = Kit.SIZES[stoop]
+		var high := maxf(rise, 0.5) / 0.75
+		_hang(look, stoop, wall, middle, -0.75 * high, Vector3(2.35 / size.x, high, Vector2(item.ramp["bottom"].x - item.ramp["top"].x, item.ramp["bottom"].z - item.ramp["top"].z).length() / size.z))
+	elif use == "house" and look.district != &"trailer" and room > Kit.SIZES[porch].x + 0.4 and rng.randf() < 0.45:
 		_hang(look, porch, wall, middle, -PORCH_FLOOR)
 	if look.district == &"entertainment" and use in ["shop", "cafe"] and room > 5.2 and not _blocked(wall, middle, 2.4, 3.0, 5.9):
 		var marquee := Kit.one_of(&"marquee", rng.randi(), look.era)
@@ -1127,10 +1159,16 @@ static func _add_fire_escape(item: RefCounted, look: Look, walls: Array[Dictiona
 ## Ridge ends and the matching corner order of a four-cornered pitched roof:
 ## {"corners": p0..p3 with p0-p1 and p2-p3 the long sides, "ridge": [near p0/p3, near p1/p2], "rise"}
 ## With `fixed` the ridge follows the first side, however short that is.
-static func roof_shape(look: Look, footprint: PackedVector2Array, fixed := false) -> Dictionary:
+static func roof_shape(look: Look, footprint: PackedVector2Array, fixed := false, party: Array = []) -> Dictionary:
 	var corners := Geometry2D.offset_polygon(footprint, 0.45, Geometry2D.JOIN_MITER)[0]
 	if corners.size() != 4:
 		corners = footprint.duplicate()
+	for wall: PackedVector2Array in party:
+		# No eaves over the neighbour.
+		var out := (wall[1] - wall[0]).normalized().orthogonal()
+		out *= signf(out.dot(wall[0] - FoundationBlockRecord._polygon_centroid(footprint)))
+		for index in corners.size():
+			corners[index] -= out * maxf(0.0, (corners[index] - wall[0]).dot(out))
 	if fixed:
 		# The offset may start at another corner.
 		while absf((corners[1] - corners[0]).normalized().dot((footprint[1] - footprint[0]).normalized())) < 0.7:
@@ -1150,8 +1188,8 @@ static func roof_shape(look: Look, footprint: PackedVector2Array, fixed := false
 ## One roof for each wing, the main one first.
 static func roof_shapes(look: Look, building: FoundationBuildingRecord) -> Array:
 	if not building.has_meta(&"wings"):
-		return [roof_shape(look, building.footprint)]
-	return building.get_meta(&"wings").map(func(wing: PackedVector2Array) -> Dictionary: return roof_shape(look, wing, true))
+		return [roof_shape(look, building.footprint, false, building.get_meta(&"party", []))]
+	return building.get_meta(&"wings").map(func(wing: PackedVector2Array) -> Dictionary: return roof_shape(look, wing, true, building.get_meta(&"party", [])))
 
 
 static func _dress_roof(item: RefCounted, look: Look, base: float, rng: RandomNumberGenerator) -> void:
@@ -1162,6 +1200,9 @@ static func _dress_roof(item: RefCounted, look: Look, base: float, rng: RandomNu
 	if look.roof != &"flat":
 		var shape: Dictionary = roof_shapes(look, building)[0]
 		var at: Vector2 = shape["ridge"][0].lerp(shape["ridge"][1], 0.2 if rng.randf() < 0.5 else 0.8)
+		if look.roof == &"shed":
+			# Its ridge is the top of a wall, perhaps the neighbour's too.
+			at = at.move_toward((shape["corners"][0] + shape["corners"][1] + shape["corners"][2] + shape["corners"][3]) * 0.25, 0.9)
 		_add(look, &"chimney_pair", Transform3D(Basis.IDENTITY, Vector3(at.x, top + shape["rise"] - 0.75, at.y)))
 		if look.roof == &"gable":
 			_add_dormers(item, look, shape, top, rng)

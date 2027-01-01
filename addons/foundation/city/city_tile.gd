@@ -12,6 +12,7 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
+const Rows = preload("res://addons/foundation/city/city_rows.gd")
 
 
 static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
@@ -62,7 +63,9 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 			Shapes.claim_site(result, streets, need)
 	if district == &"country":
 		Shapes.claim_farms(result, streets)
+	var rows := Rows.plan(result, streets, facts)
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
+	Rows.build(result, rows)
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)
 	# Nor do places behind a wall open to the avenue.
@@ -71,6 +74,7 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	Places.find(result, streets, inner, plots, zone, district)
 	result.set_meta(&"plots", plots)
 	FoundationFacadeGenerator.generate(result.world, _facades(zone))
+	Rows.blind(result)
 	return result
 
 

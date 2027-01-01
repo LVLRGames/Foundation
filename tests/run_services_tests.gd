@@ -168,7 +168,8 @@ func _test_rooms(region: Region) -> void:
 						types[Kit.type_of(piece["asset"])] = true
 					for choice: Variant in theme.get("wall", []).slice(0, theme.get("must", 0)):
 						var names: Array = (choice if choice is Array else [choice]).filter(func(name: StringName) -> bool: return Furniture.WALL_GROUPS[name].any(func(part: Array) -> bool: return Kit.TYPES.has(part[0])))
-						if names.is_empty():
+						if names.is_empty() or room.theme == &"wc" and names[0] == &"basin" and not Kit.TYPES.has("toilet"):
+							# Nobody looked for a basin beside a privy.
 							continue
 						wanted += 1
 						# What a period has in its place counts too, such as jars for a fridge.

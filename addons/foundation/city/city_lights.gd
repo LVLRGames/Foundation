@@ -6,6 +6,8 @@ extends Node3D
 
 const LAMPS := &"foundation_lamps"
 const COUNT := 20
+## How many of them street lamps get before any other.
+const OUTSIDE := 8
 ## Lamps farther away than this get no light of their own.
 const FAR := 34.0
 ## Within this distance a lamp also throws shadows.
@@ -58,9 +60,12 @@ func _process(delta: float) -> void:
 				continue
 			near.append([gap.length() + absf(gap.y) * 2.0, lamp])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	# A row of lit shops must not leave the street before it dark.
+	var outside := near.filter(func(entry: Array) -> bool: return not entry[1][4]).slice(0, OUTSIDE)
 	var wanted: Dictionary = {}
-	for entry in near.slice(0, COUNT):
-		wanted[entry[1][0]] = entry[1]
+	for entry: Array in outside + near:
+		if wanted.size() < COUNT:
+			wanted[entry[1][0]] = entry[1]
 	var free: Array[OmniLight3D] = []
 	for light in _lights:
 		# What is left in `wanted` has no light yet.
