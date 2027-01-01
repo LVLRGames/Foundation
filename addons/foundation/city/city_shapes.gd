@@ -43,7 +43,7 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 			continue
 		if StringName(result.inputs.get("district", "")) in PLANNED and _repeat_plan(result, building, parcel):
 			continue
-		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") in [&"fuel", &"castle"]:
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") in [&"fuel", &"castle", &"fire"]:
 			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.get_meta(&"row", building.stable_id)))

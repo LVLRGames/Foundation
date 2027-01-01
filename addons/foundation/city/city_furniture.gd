@@ -240,7 +240,15 @@ const CENTER_GROUPS := {
 	&"stacks": [["library_shelf", "mid"]],
 	&"tills": [["till_belt", "mid"]],
 	&"market": [["produce_stand", "mid"]],
+	&"scribe": [["desk", "mid"], ["writing_set", "on", 0.1, 0], ["dining_chair", "front", 0.05, FACING, [0.0]]],
 	&"counsel": [["desk", "mid"], ["guest_chair", "front", 0.05, FACING, [-0.35, 0.35]]],
+}
+## What people of another time call a room.
+const NAMES := {
+	&"western": {&"cafe": "Dining room", &"break_room": "Back room", &"med_bay": "Sickroom", &"squad_room": "Deputies' room"},
+	&"medieval": {&"cafe": "Taproom", &"waiting": "Waiting bench", &"reception": "Entrance hall", &"med_bay": "Infirmary", &"exam": "Healer's room", &"squad_room": "Guardroom", &"classroom": "Schoolroom", &"break_room": "Common room"},
+	&"tribal": {&"cafe": "Cooking place", &"waiting": "Waiting place", &"reception": "Meeting place", &"med_bay": "Healing place", &"council_chamber": "Council fire", &"squad_room": "Watch place", &"classroom": "Learning place", &"great_hall": "Long house"},
+	&"primitive": {&"cafe": "Cooking place", &"waiting": "Waiting place", &"reception": "Meeting place", &"med_bay": "Healing place", &"council_chamber": "Council fire", &"squad_room": "Watch place", &"classroom": "Learning place", &"great_hall": "Gathering place"},
 }
 ## Groups that stand end to end, so many in a row before the next way through.
 const RUNS := {
@@ -283,6 +291,7 @@ const THEMES := {
 	&"laundry": {"label": "Laundry", "must": 1, "wall": [&"laundry", &"rack", &"cupboard"], "some": [&"bin", &"drying"]},
 	&"storage": {"label": "Storage", "must": 1, "wall": [&"rack", &"lockers"], "some": [&"cargo", &"chest", &"cart", &"bedroll", &"servers"]},
 	&"open_office": {"label": "Open office", "wall": [&"copier", &"whiteboard", &"files", &"plant", &"cooler"], "some": [&"standing", &"corner", &"credenza", &"bin", &"vending", &"decor", &"servers"], "fill": [[&"desk_pair"], [&"desk_pair"], [&"desk_pair"], [&"lounge", &"bistro"]]},
+	&"scriptorium": {"label": "Writing room", "must": 1, "wall": [[&"bookcase", &"files"], &"hearth", &"files", &"plant"], "some": [&"credenza", &"chest", &"decor", &"clock", &"book_pile"], "fill": [[&"scribe"]]},
 	&"office": {"label": "Office", "must": 1, "wall": [[&"boss", &"corner", &"computer", &"desk"], &"files", &"bookcase"], "some": [&"credenza", &"plant", &"decor", &"lamp", &"bin"]},
 	&"meeting": {"label": "Meeting room", "center": [&"conference", &"dining", &"bistro"], "wall": [&"whiteboard", &"credenza"], "some": [&"plant", &"tv", &"decor"], "fill": [[&"lounge"]], "most": 1},
 	&"break_room": {"label": "Break room", "center": [&"dining", &"bistro"], "wall": [&"kitchen_short", &"fridge", &"cooler"], "some": [&"small_sofa", &"vending", &"bin", &"decor"], "fill": [[&"bistro"]], "most": 2},
@@ -321,10 +330,10 @@ const THEMES := {
 	&"control_room": {"label": "Control room", "center": [&"holo", &"map"], "must": 2, "wall": [&"console_desk", &"console_desk", &"servers", &"generator", &"radio"], "some": [&"whiteboard", &"robot", &"core", &"weapons", &"lockers"], "fill": [[&"map"]]},
 	&"bunk_room": {"label": "Bunk room", "must": 2, "wall": [&"bunk", &"bunk", &"lockers", &"bench"], "some": [&"weapons", &"decor", &"radio", &"stool"]},
 	&"mess": {"label": "Mess", "center": [&"dining", &"bistro"], "must": 1, "wall": [&"kitchen_short", &"bunk", &"cupboard"], "some": [&"cooler", &"decor", &"radio"]},
-	&"laboratory": {"label": "Research laboratory", "center": [&"lab_island"], "must": 2, "wall": [&"fume_hood", &"lab_bench", &"cupboard", &"servers"], "some": [&"robot", &"cart", &"bin", &"standing"], "fill": [[&"lab_island"]]},
+	&"laboratory": {"label": "Laboratory", "center": [&"lab_island"], "must": 2, "wall": [&"fume_hood", &"lab_bench", &"cupboard", &"servers"], "some": [&"robot", &"cart", &"bin", &"standing"], "fill": [[&"lab_island"]]},
 	&"med_bay": {"label": "Medical bay", "must": 2, "wall": [[&"hospital", &"healer_cot"], [&"med_pod", &"hospital", &"healer_cot"], &"hospital", &"basin", &"screen", &"cart"], "some": [&"cupboard", &"stool", &"drinks"], "fill": [[&"sick_bed"]]},
 	# Rooms of Services.NEEDS.
-	&"classroom": {"label": "Classroom", "focus": {"stage": [&"blackboard"], "rows": [&"pupils"], "front": 0.9, "legroom": 0.35, "gap": 0.7}, "wall": [&"bookcase"], "some": [&"book_pile", &"lockers", &"decor", &"clock"]},
+	&"classroom": {"label": "Classroom", "focus": {"stage": [&"blackboard"], "rows": [&"pupils"], "front": 0.7, "legroom": 0.3, "gap": 0.35}, "wall": [&"bookcase"], "some": [&"book_pile", &"lockers", &"decor", &"clock"]},
 	&"lecture_hall": {"label": "Lecture hall", "focus": {"stage": [&"blackboard"], "rows": [&"audience"], "legroom": 0.7}, "wall": [&"books"], "some": [&"book_pile", &"decor", &"coats"]},
 	&"canteen": {"label": "Canteen", "must": 1, "wall": [[&"order", &"order_wall"], &"drinks", &"bin"], "some": [&"menu", &"decor", &"cooler"], "far": [&"order", &"order_wall"], "fill": [[&"canteen"]], "most": 8},
 	&"council_chamber": {"label": "Council chamber", "columns": true, "focus": {"stage": [&"judge", &"throne"], "lead": [&"conference", &"council"], "rows": [&"audience"], "legroom": 0.7}, "wall": [&"weapons"], "some": [&"decor", &"clock", &"plant", &"tapestry"]},
@@ -343,6 +352,9 @@ const THEMES := {
 	&"homestead": {"label": "Homestead", "center": [&"dining", &"bistro"], "must": 2, "wall": [&"hearth", &"bed_small", &"chest", &"laundry"], "some": [&"bench", &"decor", &"iron_stove", &"icebox", &"drying", &"bedroll"]},
 	&"cave": {"label": "Fireside", "center": [&"fire"], "must": 2, "wall": [&"bedroll", &"bedroll", &"drying", &"craft", &"chest"], "some": [&"decor", &"totem", &"weapons", &"drums"]},
 	&"great_hall": {"label": "Great hall", "trusses": true, "center": [&"council", &"fire"], "must": 1, "wall": [&"hearth", &"totem", &"drums", &"weapons"], "some": [&"tapestry", &"decor", &"shrine", &"bench", &"craft"], "fill": [[&"lounge"]]},
+	&"hearth_hall": {"label": "Hall", "center": [&"dining", &"bistro"], "must": 2, "wall": [[&"cook_hearth", &"hearth"], &"cupboard", &"bench", &"chest"], "some": [&"tapestry", &"laundry", &"decor", &"drying", &"lamp", &"craft"]},
+	&"solar": {"label": "Chamber", "must": 2, "wall": [[&"bed_king", &"bed_double", &"bed_small"], [&"wardrobe", &"chest", &"dresser"], &"hearth", &"chest"], "some": [&"tapestry", &"armchair", &"decor", &"lamp", &"mirror"]},
+	&"armoury": {"label": "Armoury", "must": 1, "wall": [&"weapons", &"rack", &"weapons", &"workbench", &"lockers"], "fill": [[&"crates"]], "most": 2},
 	&"den": {"label": "Sleeping place", "must": 1, "wall": [[&"bed_double", &"bed_small"], &"bedroll", &"chest"], "some": [&"decor", &"drying", &"craft", &"weapons", &"ottoman"]},
 	&"tack_room": {"label": "Tack room", "must": 1, "wall": [&"saddle", &"laundry", &"rack"], "some": [&"chest", &"still", &"craft"]},
 	&"shelter": {"label": "Shelter", "center": [&"map", &"fire"], "must": 2, "wall": [&"bunk", &"generator", &"still", &"radio", &"cargo"], "some": [&"weapons", &"hydroponics", &"decor", &"chest"]},
@@ -356,6 +368,10 @@ const THEMES := {
 
 ## Places a group in its own frame, z = 0 at the wall or the middle: [asset, x, z, yaw, y, scale, solid].
 ## Pieces taller than `room` are shrunk to it. Empty when the style lacks what the group is about.
+static func label(theme: StringName) -> String:
+	return NAMES.get(Kit.period, {}).get(theme, THEMES[theme]["label"])
+
+
 static func arrange(group: Array, style: String, pick: int, room: float) -> Array[Array]:
 	var out: Array[Array] = []
 	var sizes: Array[Vector3] = []

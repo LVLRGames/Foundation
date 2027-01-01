@@ -22,25 +22,25 @@ const PEOPLE := {
 
 ## "per" people share one; every city has at least one. "where" are the kinds of districts it may be in.
 ## "site" is the size of its own plot and "hall" that of the building on it; without them it moves into a
-## building of about "area" square metres. "rooms" turns rooms of the floor plan into others. "scene" is
+## building of about "area" square metres. "rooms" turns rooms of the floor plan into others, and city_plans.gd has whole floor plans. "scene" is
 ## an open place instead of a building. "look" is the district whose style it is built in, and "yard" what
 ## stands beside it. "names" are those of each period in the order of Kit.PERIODS; "" where it has none.
 const NEEDS := {
-	&"town_hall": {"per": 74000, "where": [TOWN], "kind": Layout.OFFICE, "site": Vector2(44, 50), "hall": Vector2(32, 20), "floors": 3, "look": TOWN, "rooms": {&"open_office": &"council_chamber"},
+	&"town_hall": {"per": 74000, "where": [TOWN], "kind": Layout.OFFICE, "site": Vector2(44, 50), "hall": Vector2(32, 20), "floors": 3, "look": TOWN, "rooms": {},
 		"names": ["Town Hall", "Town Hall", "House of Elders", "Speakers' House", "The Overseer", "City Core", "City Hall", "Guild Hall"]},
-	&"court": {"per": 18500, "where": [TOWN], "kind": Layout.OFFICE, "area": 450.0, "floors": 2, "look": TOWN, "rooms": {&"open_office": &"courtroom", &"meeting": &"cells"},
+	&"court": {"per": 18500, "where": [TOWN], "kind": Layout.OFFICE, "area": 450.0, "floors": 2, "look": TOWN, "rooms": {},
 		"names": ["Court House", "Court House", "", "Judgement House", "The Tribunal", "Justice Core", "Court House", "Assize Court"]},
 	&"library": {"per": 8900, "where": [TOWN, SHOPS], "kind": Layout.SHOP, "area": 420.0, "floors": 1, "look": TOWN, "rooms": {&"shop": &"library"},
 		"names": ["Public Library", "Reading Room", "", "Story House", "The Archive", "Data Library", "Public Library", "Scriptorium"]},
-	&"college": {"per": 14800, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(52, 52), "hall": Vector2(40, 20), "floors": 4, "look": TOWN, "rooms": {&"open_office": &"lecture_hall", &"meeting": &"laboratory", &"break_room": &"canteen"},
+	&"college": {"per": 14800, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(52, 52), "hall": Vector2(40, 20), "floors": 4, "look": TOWN, "rooms": {},
 		"yard": ["park_bench", "park_bench", "tree", "tree", "monument"], "names": ["City College", "", "", "", "", "Neuro Academy", "City College", "Abbey School"]},
-	&"school": {"per": 2600, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(44, 52), "hall": Vector2(34, 16), "floors": 2, "look": TOWN, "rooms": {&"open_office": &"classroom", &"meeting": &"classroom", &"break_room": &"canteen"},
+	&"school": {"per": 2600, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(44, 52), "hall": Vector2(34, 16), "floors": 2, "look": TOWN, "rooms": {},
 		"yard": ["basketball_hoop", "goalposts", "service_vehicle_school_bus", "picnic_table", "picnic_table", "park_bench"], "names": ["Elementary School", "School House", "", "Learning House", "The Schoolroom", "Learning Hub", "Public School", "Grammar School"]},
-	&"hospital": {"per": 13300, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "site": Vector2(48, 50), "hall": Vector2(36, 22), "floors": 4, "look": TOWN, "rooms": {&"lab": &"med_bay", &"open_office": &"med_bay"},
+	&"hospital": {"per": 13300, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "site": Vector2(48, 50), "hall": Vector2(36, 22), "floors": 4, "look": TOWN, "rooms": {},
 		"yard": ["service_vehicle_ambulance", "service_vehicle_ambulance", "park_bench", "tree"], "names": ["City Hospital", "Infirmary", "", "House of Healing", "Field Hospital", "Med Tower", "City Hospital", "Almshouse"]},
 	&"clinic": {"per": 2950, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "area": 220.0, "floors": 1, "rooms": {},
 		"names": ["Health Centre", "Doctor", "Healer", "Healer's Hut", "Bone Saw", "Med Pod", "Dr. Lazlo", "Barber Surgeon"]},
-	&"police": {"per": 6650, "where": [SHOPS, HOMES, TOWN], "kind": Layout.OFFICE, "area": 380.0, "floors": 2, "rooms": {&"open_office": &"squad_room", &"meeting": &"cells"},
+	&"police": {"per": 6650, "where": [SHOPS, HOMES, TOWN], "kind": Layout.OFFICE, "area": 380.0, "floors": 2, "rooms": {},
 		"yard": ["service_vehicle_police_car", "service_vehicle_police_car"], "names": ["Police Station", "Sheriff", "", "Watch House", "The Wardens", "Peacekeepers", "Police Station", "City Watch"]},
 	&"fire": {"per": 4800, "where": [SHOPS, HOMES, WORKS], "kind": Layout.WAREHOUSE, "site": Vector2(34, 36), "hall": Vector2(24, 17), "floors": 1, "rooms": {&"warehouse": &"engine_hall", &"stock": &"bunk_room"},
 		"yard": ["service_vehicle_fire_engine", "service_vehicle_fire_engine"], "names": ["Fire Station", "Fire Company", "", "", "Fire Crew", "Fire Station", "Fire Department", "Fire Watch"]},
@@ -63,7 +63,7 @@ const NEEDS := {
 	&"arena": {"per": 22200, "where": [SHOPS, HOMES], "site": Vector2(56, 52), "scene": &"arena",
 		"names": ["Sports Arena", "Bull Ring", "Fighting Ring", "Fighting Ring", "Thunder Pit", "Laser Arena", "Boxing Arena", "Jousting Yard"]},
 	# Region finds the place for it: one in a city with a town wall.
-	&"castle": {"where": [HOMES], "site": Vector2(176, 176), "set": 96.0, "kind": Layout.OFFICE, "hall": Vector2(34, 20), "floors": 3, "look": TOWN, "rooms": {&"open_office": &"great_hall", &"meeting": &"great_hall", &"office": &"den"},
+	&"castle": {"where": [HOMES], "site": Vector2(176, 176), "set": 96.0, "kind": Layout.OFFICE, "hall": Vector2(34, 20), "floors": 3, "look": TOWN, "rooms": {&"office": &"den"},
 		"names": ["", "", "", "", "", "", "", "Castle"]},
 }
 

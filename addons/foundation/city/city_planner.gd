@@ -11,6 +11,7 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
@@ -97,7 +98,7 @@ class RoomPlan:
 	var furniture: Array[Dictionary] = []
 
 	func label() -> String:
-		var text := String(Furniture.THEMES[theme]["label"])
+		var text := Furniture.label(theme)
 		return "Flat %d, %s" % [flat, text.to_lower()] if flat > 0 else text
 
 
@@ -649,7 +650,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 	if Style.workshop_gate(item) != 0.0 and not item.gates.is_empty():
 		var a := item.building.footprint[item.gates[0]["wall"]]
 		workshop = a.move_toward(item.building.footprint[(item.gates[0]["wall"] + 1) % item.building.footprint.size()], item.gates[0]["x"])
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop)
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop, Plans.of(item.kind, item.need))
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -687,12 +688,15 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 		if ROOMY.has(type) and not item.look.rooms.has(type) and plan.room.area > ROOMY[type][0]:
 			type = ROOMY[type][1]
 		plan.theme = item.look.rooms.get(type, type)
+		if Layout.BUILT_AS.get(cell.use, &"") == cell.type:
+			plan.theme = cell.use
+		elif plan.theme == &"great_hall" and plan.room.area < 24.0:
+			# Too small for a feast.
+			plan.theme = type
 		if index > 0:
 			plan.theme = UPSTAIRS.get(plan.theme, plan.theme)
 		if plan.theme == &"wc" and cell.unit == 0 and item.kind != Layout.HOUSE:
 			plan.theme = &"washroom"
-		elif plan.theme == &"med_bay" and item.need == &"hospital" and index > 0 and hash(String(ids[number])) % 3 == 0:
-			plan.theme = &"surgery"
 		plan.flat = (index + 1) * 100 + cell.unit if cell.unit > 0 else 0
 		level.rooms.append(plan)
 	for door in source.doors:

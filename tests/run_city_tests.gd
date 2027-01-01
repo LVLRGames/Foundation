@@ -14,6 +14,8 @@ const Builder = preload("res://addons/foundation/city/city_builder.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
+const Services = preload("res://addons/foundation/city/city_services.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
@@ -68,6 +70,7 @@ func _run() -> void:
 	if _part == 1 and _tile.is_empty():
 		_test_kit()
 		_test_layouts()
+		_test_plans()
 		for seed in plan_seeds:
 			_test_plan(seed)
 			_test_cathedral(seed)
@@ -256,6 +259,32 @@ func _test_layouts() -> void:
 	_check(fallback <= 10 and no_stairs * 4 <= tall, "nearly every footprint gets a real floor plan and stairs")
 
 
+## Floor plans of services and of other periods: whatever the building is for is there.
+func _test_plans() -> void:
+	var period := Kit.period
+	var problems := PackedStringArray()
+	var fallback := 0
+	var count := 0
+	for wanted: Array in Plans.NEEDS.keys().map(func(need: StringName) -> Array: return [Kit.MODERN, Services.NEEDS[need]["kind"], need]) \
+			+ Plans.PERIODS.keys().reduce(func(all: Array, each: StringName) -> Array: return all + Plans.PERIODS[each].keys().map(func(kind: StringName) -> Array: return [each, kind, &""]), []):
+		Kit.period = wanted[0]
+		var plan := Plans.of(wanted[1], wanted[2])
+		for seed in 24:
+			var size := Vector2(24 + seed % 5 * 3, 14 + seed % 4 * 2) if not wanted[2].is_empty() else Vector2(8 + seed % 6 * 2, 8 + seed % 4 * 2)
+			var door := size.x * (0.3 + 0.1 * (seed % 5))
+			var layout := Layout.generate(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y)]), Vector2(door - 0.75, 0.0), Vector2(door + 0.75, 0.0), 1 + seed % 2, wanted[1], seed, [] as Array[PackedVector2Array], PackedVector2Array(), false, false, Vector2.INF, plan)
+			count += 1
+			fallback += int(layout.penalty >= Layout.BROKEN)
+			for level: Array in [[layout.ground, "only" if seed % 2 == 0 and plan.has("only") else "ground"], [layout.upper, "upper"]]:
+				if level[0] == null or not plan.has(level[1]):
+					continue
+				var main: StringName = plan[level[1]][0]
+				if not level[0].cells.any(func(cell: Layout.Cell) -> bool: return main == (cell.use if not cell.use.is_empty() else cell.type)) and not (main == &"guest_room" and level[0].cells.any(func(cell: Layout.Cell) -> bool: return cell.unit > 0)):
+					problems.append("%s %d has no %s on %s: %s" % [wanted, seed, main, level[1], level[0].cells.map(func(cell: Layout.Cell) -> StringName: return cell.type)])
+	Kit.period = period
+	_check(problems.is_empty() and fallback * 20 <= count, "%d floor plans of services and other periods have the rooms they are for, %d without any plan %s" % [count, fallback, problems.slice(0, 4)])
+
+
 func _layout_problems(name: String, types: Array[StringName], shapes: Array[PackedVector2Array], links: Array[Vector2i], entry: int) -> PackedStringArray:
 	var problems := PackedStringArray()
 	for a in range(shapes.size()):
@@ -429,6 +458,11 @@ func _household_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		if types == [&"storage"]:
 			continue
 		var has := func(options: Array) -> bool: return options.any(func(type: StringName) -> bool: return type in types)
+		if Plans.of(item.kind, item.need).has("only"):
+			# People slept by the fire, and washed in the river.
+			if not has.call([&"living_kitchen", &"studio"]):
+				problems.append("%s has no fireside: %s" % [item.building.stable_id, types])
+			continue
 		if not has.call([&"great_room", &"living", &"living_kitchen", &"studio"]) or not has.call([&"great_room", &"kitchen", &"living_kitchen", &"studio"]) or not has.call([&"bedroom", &"small_bedroom", &"studio"]) or not has.call([&"bathroom", &"ensuite", &"studio"]):
 			problems.append("%s home %d lacks a room: %s" % [item.building.stable_id, home, types])
 	return problems

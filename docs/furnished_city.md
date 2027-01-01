@@ -6,6 +6,7 @@
 | --- | --- |
 | `city_planner.gd` | Node-free plan: which buildings open, levels, interior walls, furniture placement. Works on a private copy of the world. |
 | `city_layout.gd` | Node-free floor plans: what a building is, and which rooms go where on each floor. |
+| `city_plans.gd` | Which rooms services have on each floor, and what homes, inns and shops of older periods look like inside. `city_layout.gd` follows these lists. |
 | `city_region.gd` | The whole city as a function of its seed: districts, density, ground height, streets and their names, and what closes the city in. |
 | `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
 | `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the floors added on top of a building. |
@@ -186,6 +187,7 @@ In a `.json`, a style has `looks`: each has its own `walls`, `roof`, `cladding`,
 - Do not store shader data as half floats: Godot 4.7's Compatibility renderer passes on only half of the numbers.
 - Windows of a building whose rooms are not loaded show dark rooms or drawn curtains.
 - A few narrow or sharply tapered buildings have no room for stairs; only their ground floor can be entered.
+- **Floor plans by purpose** (`city_plans.gd`): a list of rooms for the ground floor and one for the floors above, most important first, and what fills the rest. `"hall": false` lets the rooms open onto the first one, as in a medieval or tribal home. To add a service, give it an entry in `NEEDS`; rooms are names from `Furniture.THEMES`, and `Layout.BUILT_AS` says which plain room their walls and doors follow. `Furniture.NAMES` holds what a period calls a room.
 - All upper floors of a building share one floor plan, with different furniture.
 - House garages in the suburbs do not open yet.
 - A worker thread that reads a mesh waits for the main thread. Code that waits for workers must call `RenderingServer.force_sync()` meanwhile, as `city_streamer.gd` does.
