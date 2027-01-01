@@ -11,13 +11,13 @@ Addresses, prefabs, production road/bridge/parking/public-space assets, final ma
 1. Open the project in Godot 4.7 and press **F5**. The main scene is `demo/city_demo.tscn`. The first import takes a minute, and a new city about ten seconds before you can walk; the rest loads as you go.
 2. Walk with **WASD**, sprint with **Shift**, jump with **Space**. Click to capture the mouse, **Escape** to release it.
 3. Press **E** in front of a door to open or shut it. Rooms have furniture, interior walls and collision, and the labels at the top left name the street, the crossing, the district, the building and the room you are in.
-4. **N** jumps to the next open building, **T** to the next district, **F** switches between flying and walking, **F2** generates the next city, **F6** loads the area saved by the World-to-Chair demo, **H** hides the help.
+4. **N** jumps to the next open building, **T** to the next district, **F** switches between flying and walking, **V** between third and first person, **F2** generates the next city, **F6** loads the area saved by the World-to-Chair demo, **H** hides the help.
 
 The city is seven tiles of 256 m across and ends in mountains, cliffs or forest. Select the root node to change its seed, its radius (0 never ends) or its border, or to turn streaming off.
 
 Most buildings are open; the rest have a closed door because their entrance is too steep or blocked. Every open building has a purpose (house, apartments, shop, café, offices, clinic, warehouse) and a floor plan to match. Multistorey buildings have stairs, and taller ones an elevator: **E** calls it or rides one floor up, **1-9** picks a floor.
 
-See [docs/furnished_city.md](docs/furnished_city.md) for how it is built, its limits and how to use it from code.
+See [docs/furnished_city.md](docs/furnished_city.md) for how it is built, its limits and how to use it from code, and [docs/player_character.md](docs/player_character.md) for the character you walk with.
 
 ## Walk the playable greybox city
 

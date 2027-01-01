@@ -17,7 +17,7 @@ const Player = preload("res://demo/world_to_chair_player.gd")
 const FlyCamera = preload("res://demo/fly_camera.gd")
 const Minimap = preload("res://demo/minimap.gd")
 
-const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   L day, dusk, night\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nE open or shut a door, call the elevator or go up   1-9 choose floor"
+const HELP := "WASD walk   Shift sprint   Space jump   Mouse look (click to capture, Esc to release)\nN next open building   T next district   P next period   L day, dusk, night\nF fly / drop here   M map   F2 new city   F6 load saved area   H hide help\nE open or shut a door, call the elevator or go up   1-9 choose floor   V change view"
 
 @export var area_seed := 1337
 ## Off shows one 256 m neighbourhood instead of a streamed city.
@@ -67,6 +67,7 @@ func _ready() -> void:
 	_player = Player.new()
 	_player.name = "Player"
 	add_child(_player)
+	_player.third_person = true
 	_fly = FlyCamera.new()
 	_fly.name = "FlyCamera"
 	_fly.far = 2000.0
@@ -215,7 +216,7 @@ func _put_player(at: Vector2, facing: Vector2) -> void:
 	_player.global_position = Vector3(at.x, _ground_height(at) + 1.0, at.y)
 	_player.velocity = Vector3.ZERO
 	_player.face_point(Vector3(facing.x, 0.0, facing.y))
-	_player.reset_physics_interpolation()
+	_player.reset_motion()
 
 
 func _physics_process(_delta: float) -> void:
@@ -352,6 +353,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_drop()
 			else:
 				_set_flying(true)
+		KEY_V:
+			_player.third_person = not _player.third_person
 		KEY_M:
 			_map.large = not _map.large
 		KEY_N:
@@ -405,7 +408,7 @@ func _drop() -> void:
 		_player.global_position = spot
 		_player.align_view(_fly.rotation.y, _fly.rotation.x)
 	_player.velocity = Vector3.ZERO
-	_player.reset_physics_interpolation()
+	_player.reset_motion()
 	_set_flying(false)
 	_player.capture_mouse()
 	if streamer != null:

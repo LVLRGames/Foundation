@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MarionetteLocomotionStyle" format=3]
+
+[ext_resource type="Script" path="res://addons/marionette/resources/marionette_locomotion_style.gd" id="1_style"]
+[ext_resource type="Resource" path="res://demo/character/poses/pass.tres" id="2_pass"]
+[ext_resource type="Resource" path="res://demo/character/poses/reach.tres" id="3_reach"]
+
+[resource]
+script = ExtResource("1_style")
+walk_speed = 2.0
+run_speed = 10.8
+walk_stride_in_legs = 2.2
+run_stride_in_legs = 7.9
+stance_width = 0.5
+run_step_height = 0.22
+run_bounce = 0.0
+acceleration_lean = 0.012
+maximum_lean = 0.3
+landing_compression = 0.34
+pass_pose = ExtResource("2_pass")
+reach_pose = ExtResource("3_reach")

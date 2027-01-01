@@ -69,6 +69,8 @@ const PAINT := Color(0.93, 0.9, 0.76)
 const STEP := Color(0.62, 0.52, 0.42)
 const STEEL := Color(0.68, 0.71, 0.74)
 const STEPS := 10
+## Collision layer of the visible steps of stairs, see _add_treads().
+const TREADS := 2
 const GUARD := 0.1
 const RAIL_HEIGHT := 1.0
 ## Furniture cannot be seen from outside, so it is only drawn from this close to its building.
@@ -812,7 +814,7 @@ static func _add_way(paint: Surface, node: Node3D, title: String, ramp: Dictiona
 	if ramp.has("kit"):
 		return
 	if ramp.has("steps"):
-		_front_steps(paint, ramp, ground)
+		_front_steps(paint, way, ramp, ground)
 	else:
 		paint.box(frame, size, SIDEWALK)
 
@@ -1500,7 +1502,7 @@ static func _add_slope(body: StaticBody3D, frame: Transform3D, ends: Array, deep
 
 
 ## Steps from the door down to the ground, between two low walls.
-static func _front_steps(paint: Surface, ramp: Dictionary, ground: float) -> void:
+static func _front_steps(paint: Surface, way: Node3D, ramp: Dictionary, ground: float) -> void:
 	var top: Vector3 = ramp["top"]
 	var bottom: Vector3 = ramp["bottom"]
 	var run := (bottom - top) * Vector3(1, 0, 1)
@@ -1508,12 +1510,15 @@ static func _front_steps(paint: Surface, ramp: Dictionary, ground: float) -> voi
 	var count: int = ramp["steps"]
 	var width: float = ramp["width"]
 	var foot := minf(ground, bottom.y) - 0.3
+	var treads := PackedVector3Array()
 	for index in count:
 		var middle := top + run * (float(index) + 0.5) / float(count)
 		var high := top.y - (top.y - bottom.y) * float(index) / float(count)
 		for part: Array in [[0.0, width - 0.3, 0.0, SIDEWALK.darkened(0.06 * float(index % 2))], [width * 0.5 - 0.075, 0.15, 0.22, SIDEWALK.lightened(0.15)], [0.075 - width * 0.5, 0.15, 0.22, SIDEWALK.lightened(0.15)]]:
 			var tall: float = high + part[2] - foot
 			paint.box(Transform3D(basis, Vector3(middle.x, foot + tall * 0.5, middle.z) + basis.x * part[0]), Vector3(part[1], tall, run.length() / float(count)), part[3])
+		_tread(treads, Transform3D(basis, Vector3(middle.x, high, middle.z)), Vector2(width, run.length() / float(count)))
+	_add_treads(way, treads)
 
 
 ## Two flights with a half landing between them. Steps are drawn; feet walk on a smooth slope.
@@ -1530,12 +1535,15 @@ static func _build_stairs(item: Planner.BuildingPlan, indoor: Surface, body: Sta
 	var at := func(s: float, w: float, y: float) -> Vector3:
 		var xz := corner + run * s + side * w
 		return Vector3(xz.x, y, xz.y)
+	var faces := PackedVector3Array()
 	var block := func(s0: float, s1: float, w0: float, w1: float, y0: float, y1: float, color: Color, solid: bool) -> void:
 		var frame := Transform3D(basis, at.call((s0 + s1) * 0.5, (w0 + w1) * 0.5, (y0 + y1) * 0.5))
 		var size := Vector3(w1 - w0, y1 - y0, s1 - s0)
 		indoor.box(frame, size, color, 0.35)
 		if solid:
 			_add_box(body, frame, size)
+		else:
+			_tread(faces, frame.translated_local(Vector3.UP * size.y * 0.5), Vector2(size.x, size.z))
 	for level in item.levels:
 		var base := level.elevation
 		var last := level.index == item.levels.size() - 1
@@ -1559,6 +1567,32 @@ static func _build_stairs(item: Planner.BuildingPlan, indoor: Surface, body: Sta
 					points.append(at.call(flight[0], w, flight[4] - drop))
 					points.append(at.call(flight[1], w, flight[4] + rise - drop))
 			_add_convex(body, points)
+	_add_treads(body, faces)
+
+
+## The top of a step for feet to stand on.
+static func _tread(faces: PackedVector3Array, frame: Transform3D, size: Vector2) -> void:
+	var corners: Array[Vector3] = []
+	for corner: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+		corners.append(frame * Vector3(corner.x * size.x, 0.0, corner.y * size.y))
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		faces.append(corners[index])
+
+
+## Steps stop nobody, bodies walk on the slope below them: they are only on the layer of things that feet feel for.
+static func _add_treads(parent: Node3D, faces: PackedVector3Array) -> void:
+	if faces.is_empty():
+		return
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	var body := StaticBody3D.new()
+	body.name = "Treads"
+	body.collision_layer = TREADS
+	body.collision_mask = 0
+	body.add_child(collision)
+	parent.add_child(body)
 
 
 static func _build_elevator(assets: Assets, item: Planner.BuildingPlan, parent: Node3D) -> void:

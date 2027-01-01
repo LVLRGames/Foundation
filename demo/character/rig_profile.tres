@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="MarionetteRigProfile" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://addons/marionette/resources/marionette_rig_profile.gd" id="1_profile"]
+[ext_resource type="Script" path="res://addons/marionette/resources/marionette_body_metrics.gd" id="2_metrics"]
+
+[sub_resource type="Resource" id="BodyMetrics_human"]
+script = ExtResource("2_metrics")
+height = 1.545
+hip_height = 0.539
+leg_length = 0.502
+arm_length = 0.477
+torso_length = 0.435
+hip_width = 0.216
+shoulder_width = 0.430
+
+[resource]
+script = ExtResource("1_profile")
+profile_name = "Imported Player"
+bones = {
+&"chest": &"Waist",
+&"head": &"Head",
+&"neck": &"Neck",
+&"upper_chest": &"Shoulders",
+&"left_foot": &"Foot_L",
+&"left_hand": &"Hand_L",
+&"left_lower_arm": &"Elbow_L",
+&"left_lower_leg": &"Knee_L",
+&"left_upper_arm": &"Arm_L",
+&"left_upper_leg": &"Leg_L",
+&"pelvis": &"Hips",
+&"right_foot": &"Foot_R",
+&"right_hand": &"Hand_R",
+&"right_lower_arm": &"Elbow_R",
+&"right_lower_leg": &"Knee_R",
+&"right_upper_arm": &"Arm_R",
+&"right_upper_leg": &"Leg_R"
+}
+model_forward = Vector3(0, 0, 1)
+metrics = SubResource("BodyMetrics_human")
