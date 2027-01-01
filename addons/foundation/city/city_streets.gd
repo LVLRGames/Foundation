@@ -669,7 +669,8 @@ static func _road_works(result: Gen.AreaResult, site: Site, way: Route, start: f
 ## Benches, planters and bicycle racks stand where people stop: beside doors open to the public.
 static func _shop_fronts(city: RefCounted, site: Site, rng: RandomNumberGenerator) -> void:
 	for item in city.enterable():
-		if item.kind in [Layout.HOUSE, Layout.APARTMENTS, Layout.WAREHOUSE]:
+		# Ambulances stop at the door of a hospital.
+		if item.kind in [Layout.HOUSE, Layout.APARTMENTS, Layout.WAREHOUSE] or item.building.get_meta(&"need", &"") == &"hospital":
 			continue
 		var door: Vector2 = (item.door_start + item.door_end) * 0.5
 		var out: Vector2 = (item.street - door).normalized()

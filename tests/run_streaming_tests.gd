@@ -74,6 +74,12 @@ func _test_region() -> void:
 			districts[region.district(tile)] = true
 			zones_ok = zones_ok and region.zone(tile) != Region.WILD
 		zones_ok = zones_ok and zones.size() == 4 and districts.size() == District.DISTRICTS.size() and region.zone(Vector2i(9, 0)) == Region.WILD
+	var salty := 0
+	for seed in range(12):
+		var region := Region.new(seed, 3)
+		for tile in region.city_tiles().filter(func(tile: Vector2i) -> bool: return region.district(tile) == &"country"):
+			salty += int([Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT].any(func(side: Vector2i) -> bool: return region.has_sea(tile + side)))
+	_check(salty == 0, "the fields of 12 cities lie away from the sea (%d do not)" % salty)
 	var kinds_ok := true
 	var over := 0
 	for seed in range(12):
@@ -120,6 +126,9 @@ func _test_tiles() -> void:
 				if not Geometry2D.intersect_polygons(plot["outline"], building.footprint).is_empty():
 					problems.append("a garage cuts through %s" % building.stable_id)
 		_check(problems.is_empty(), "%s: %d outdoor pieces stand clear of roads, buildings, entrances and each other %s" % [zone, plan.street.size(), problems.slice(0, 5)])
+		_check_places(result, plan, zone)
+		if region.is_walled(tile):
+			_check_wall(plan, zone)
 		_check_wires(result, plan, zone, region.zone(tile))
 		_check_stops(result, plan, zone)
 		_check_names(result, plan, zone)
@@ -151,6 +160,61 @@ func _test_tiles() -> void:
 
 
 ## Wires stay over the street's own strip and every stretch with wires has a pole at both corners.
+## Open places keep to the ground that streets, buildings and other places leave, and people can walk into each.
+func _check_places(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName) -> void:
+	var wrong := PackedStringArray()
+	var corridors := Roads.corridors(result.get_meta(&"streets"))
+	var used: Array[PackedVector2Array] = []
+	for plot in plan.plots:
+		var name := String(plot.get("scene", plot["kind"]))
+		for part in Geometry2D.offset_polygon(plot["polygon"], -0.15):
+			for road in corridors:
+				if not Geometry2D.intersect_polygons(part, road).is_empty():
+					wrong.append("%s in a street" % name)
+			for item in plan.buildings:
+				if not Geometry2D.intersect_polygons(part, item.building.footprint).is_empty():
+					wrong.append("%s under %s" % [name, item.building.stable_id])
+			for other in used:
+				if not Geometry2D.intersect_polygons(part, other).is_empty():
+					wrong.append("%s on another place" % name)
+			used.append(part)
+		var front: Dictionary = plot["front"]
+		if front.get("shut", false):
+			continue
+		var entry: float = front.get("entry", -1.0)
+		var at: Vector2 = front["a"] + front["along"] * (entry if entry >= 0.0 else front["width"] * 0.5)
+		for item in plan.buildings:
+			if not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([at - front["in"] * minf(front["gap"], 8.0), at]), item.building.footprint).is_empty():
+				wrong.append("the way into %s is built up" % name)
+		for piece in plan.street:
+			var foot := (piece["transform"] as Transform3D).affine_inverse() * Vector3(at.x + front["in"].x * 0.8, piece["transform"].origin.y + 0.5, at.y + front["in"].y * 0.8)
+			var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, piece["size"]])
+			if absf(foot.x - solid[0].x) < solid[1].x * 0.5 and absf(foot.z - solid[0].z) < solid[1].z * 0.5 and not Kit.FLAT.has(piece["asset"]) and not Kit.type_of(piece["asset"]) in Kit.SHELTERS \
+					and not Kit.type_of(piece["asset"]).contains("gate") and not Kit.type_of(piece["asset"]) in Kit.HOLLOW:
+				wrong.append("%s stands in the way into %s at %s from %s" % [piece["asset"], name, at.round(), -front["in"]])
+	_check(wrong.is_empty(), "%s: %d open places lie clear and can be entered %s" % [zone, plan.plots.size(), wrong.slice(0, 5)])
+
+
+## The fence or wall round a district has a gate for every street that leads out, and no other gap.
+func _check_wall(plan: Planner.CityPlan, zone: StringName) -> void:
+	var gates := 0
+	var ends: Array[Vector2] = []
+	for piece in plan.street:
+		var type := Kit.type_of(piece["asset"])
+		if type == "base_gate_frame" or type == "estate_gate_frame":
+			gates += 1
+		if type in ["base_gate_frame", "estate_gate_frame", "base_fence", "estate_wall"]:
+			var frame: Transform3D = piece["transform"]
+			for side: float in [-0.5, 0.5]:
+				var end: Vector3 = frame.origin + frame.basis.x.normalized() * piece["size"].x * side
+				ends.append(Vector2(end.x, end.z))
+	var streets := 0
+	for line in plan.lines:
+		streets += int(not line["avenue"] and not plan.ground.rect.grow(-1.0).has_point(line["a"])) + int(not line["avenue"] and not plan.ground.rect.grow(-1.0).has_point(line["b"]))
+	var loose := ends.filter(func(end: Vector2) -> bool: return ends.filter(func(other: Vector2) -> bool: return other.distance_to(end) < 0.6).size() < 2)
+	_check(gates > 0 and gates == streets and loose.is_empty(), "%s: a wall of %d lengths with %d gates for %d streets, %d gaps %s" % [zone, ends.size() / 2, gates, streets, loose.size(), loose.slice(0, 3)])
+
+
 func _check_wires(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringName, kind: StringName) -> void:
 	var poles: Array[Vector2] = []
 	for piece in plan.street:

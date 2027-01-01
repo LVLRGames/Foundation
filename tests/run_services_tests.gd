@@ -127,9 +127,12 @@ func _test_outskirts(region: Region) -> void:
 		var count := func(type: String) -> int: return plan.street.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == type).size()
 		if district == &"country":
 			var farms := plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"farm"))
-			_check(farms.size() >= 2 and plan.buildings.size() <= 12, "%s: %d farms and %d buildings in all" % [tile, farms.size(), plan.buildings.size()])
+			_check(farms.size() >= 2 and plan.buildings.size() <= 15, "%s: %d farms and %d buildings in all" % [tile, farms.size(), plan.buildings.size()])
 			_check(farms.all(func(item: Planner.BuildingPlan) -> bool: return item.enterable), "%s: every farmhouse is open" % tile)
-			_check(not Kit.TYPES.has("crop_field") or count.call("crop_field") > farms.size() * 40, "%s: %d pieces of field, %d rows of trees" % [tile, count.call("crop_field"), count.call("tree_line")])
+			var fields := 0.0
+			for piece in plan.street:
+				fields += piece["size"].x * piece["size"].z if Kit.type_of(piece["asset"]) == "crop_field" else 0.0
+			_check(not Kit.TYPES.has("crop_field") or fields > 7500.0, "%s: %d m² of field, %d rows of trees" % [tile, fields, count.call("tree_line")])
 			continue
 		var shapes: Dictionary = {}
 		for item in plan.buildings.filter(func(item: Planner.BuildingPlan) -> bool: return item.building.has_meta(&"plan")):

@@ -7,6 +7,7 @@ extends RefCounted
 const Gen = preload("res://addons/foundation/world_to_chair/area_generator.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
+const Places = preload("res://addons/foundation/city/city_places.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Services = preload("res://addons/foundation/city/city_services.gd")
@@ -39,7 +40,7 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	var streets := region.streets(tile)
 	result.set_meta(&"streets", streets)
 	result.set_meta(&"region", region)
-	for street in streets:
+	for street in streets + region.shut_streets(tile):
 		Gen._add_road(result, street["key"], street["a"], street["b"], FoundationRoadEdge.CLASS_COLLECTOR if street["avenue"] else FoundationRoadEdge.CLASS_LOCAL)
 	if zone == Region.WILD:
 		return result
@@ -52,6 +53,8 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 				result.world.unregister_record(parcel.stable_id)
 	_clear_streets(result, streets)
 	_clear_circles(result, Roads.circles(streets))
+	if region.is_walled(tile):
+		_turn_inward(result, streets)
 	if region.radius > 0 and tile == region.cathedral_tile():
 		Shapes.claim_cathedral(result, streets)
 	for need: StringName in region.needs(tile):
@@ -62,9 +65,31 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	FoundationBuildingGenerator.generate(result.world, _buildings(zone, density, facts))
 	Shapes.apply(result, zone)
 	Gen._settle_buildings(result)
-	result.set_meta(&"plots", Grounds.choose_plots(result, streets, zone, density, facts))
+	# Nor do places behind a wall open to the avenue.
+	var inner := region.open_streets(tile, streets)
+	var plots := Grounds.choose_plots(result, inner, zone, density, facts)
+	Places.find(result, streets, inner, plots, zone, district)
+	result.set_meta(&"plots", plots)
 	FoundationFacadeGenerator.generate(result.world, _facades(zone))
 	return result
+
+
+## Behind a wall nobody has a door to the avenue: plots turn to a street inside, or stay open ground.
+static func _turn_inward(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
+	for parcel in result.world.get_parcels():
+		var found := -1
+		for index in parcel.frontage_references.size():
+			var side := parcel.frontage_references[index].parcel_boundary_segment_index
+			var a := parcel.boundary[side]
+			var b := parcel.boundary[(side + 1) % parcel.boundary.size()]
+			for street in streets:
+				var along: bool = absf((street["b"] - street["a"] as Vector2).normalized().cross((b - a).normalized())) < 0.1
+				if along and not street["avenue"] and Geometry2D.get_closest_point_to_segment((a + b) * 0.5, street["a"], street["b"]).distance_to((a + b) * 0.5) < Roads.corridor(street) + 2.0:
+					found = index
+		if found < 0:
+			result.world.unregister_record(parcel.stable_id)
+		else:
+			parcel.primary_frontage_index = found
 
 
 ## Cuts the plots back to the pavements.
