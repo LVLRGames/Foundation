@@ -1,8 +1,12 @@
 extends CharacterBody3D
 
-## Demo-only first-person capsule. Ported from Foundation-playable-city demo/capsule_player.gd
-## (FoundationCapsulePlayer); builds its own collision/head/camera so no extra .tscn is needed.
+## Demo-only capsule, in first person or with a character seen from behind. Ported from
+## Foundation-playable-city demo/capsule_player.gd (FoundationCapsulePlayer); builds its own
+## collision/head/camera so no extra .tscn is needed.
 ## Reads input and moves itself; never mutates Foundation world data.
+
+const ViewCamera = preload("res://demo/character/view_camera.gd")
+const Character = preload("res://demo/character/character.gd")
 
 @export_range(0.1, 40.0, 0.1) var move_speed := 6.0
 @export_range(1.0, 5.0, 0.1) var sprint_multiplier := 1.8
@@ -17,11 +21,21 @@ const PITCH_LIMIT := 1.48
 
 ## Level of the water where the player is; they swim when it reaches their waist.
 var water_level := -INF
+## Shows the character from behind. It is made when it is first needed.
+var third_person := false:
+	set(value):
+		third_person = value
+		if value and _character == null:
+			_character = Character.new()
+			_character.name = "Character"
+			add_child(_character)
+		_camera.from_behind = value
 
 var _control_enabled := false
 var _jump_was_down := false
 var _head: Node3D
-var _camera: Camera3D
+var _camera: ViewCamera
+var _character: Character
 
 
 func _init() -> void:
@@ -39,9 +53,8 @@ func _init() -> void:
 	_head.name = "Head"
 	_head.position = Vector3(0.0, 0.58, 0.0)
 	add_child(_head)
-	_camera = Camera3D.new()
+	_camera = ViewCamera.new()
 	_camera.name = "Camera3D"
-	_camera.near = 0.05
 	_head.add_child(_camera)
 
 
@@ -76,6 +89,8 @@ func _physics_process(delta: float) -> void:
 		# Out of the water that is enough to climb a quay.
 		velocity.y = 8.8 if swimming else jump_velocity
 	_jump_was_down = jump_down
+	if _character != null:
+		_character.water_level = water_level
 	move_and_slide()
 
 
@@ -115,6 +130,16 @@ func face_point(point: Vector3) -> void:
 	if Vector2(delta.x, delta.z).length_squared() > 0.000001:
 		rotation.y = atan2(-delta.x, -delta.z)
 	_head.rotation.x = 0.0
+
+
+## Call this after moving the player somewhere else, so that neither limbs nor camera travel there.
+func reset_motion() -> void:
+	if not is_inside_tree():
+		return
+	reset_physics_interpolation()
+	_camera.jump()
+	if _character != null:
+		_character.reset_motion()
 
 
 func get_view_camera() -> Camera3D:
