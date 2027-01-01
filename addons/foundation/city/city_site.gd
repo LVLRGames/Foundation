@@ -72,8 +72,9 @@ func put(name: StringName, at: Vector2, facing: Vector2, scale := Vector3.ONE, r
 	var size: Vector3 = Kit.SIZES[asset] * scale
 	var frame := Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.y)), Vector3(at.x, 0.0, at.y))
 	var claim := size
-	var base := frame
+	var base := frame.translated_local(Kit.center(asset) * scale)
 	if Kit.POSTS.has(type):
+		base = frame
 		# People walk beneath crowns, arms and boards. A tree still keeps others at some distance.
 		var post: Array = Kit.SOLID[asset]
 		frame = frame.translated_local(-Vector3(post[0].x, 0.0, post[0].z) * scale)

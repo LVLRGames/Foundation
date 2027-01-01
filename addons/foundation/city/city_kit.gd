@@ -312,7 +312,12 @@ static func furniture(type: String, style: String, pick: int) -> StringName:
 
 ## Where the middle of a piece lies on the floor, as seen from its origin.
 static func middle(asset: StringName) -> Vector3:
-	if not type_of(asset) in BACKED and type_of(asset) != "cubicle_frame":
+	return center(asset) if type_of(asset) in BACKED or type_of(asset) == "cubicle_frame" else Vector3.ZERO
+
+
+## The same for pieces outdoors, where many stand with their back or a corner at their origin.
+static func center(asset: StringName) -> Vector3:
+	if not PIECES.has(asset):
 		return Vector3.ZERO
 	var low: Array = PIECES[asset]["min"]
 	var high: Array = PIECES[asset]["max"]

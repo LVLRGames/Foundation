@@ -269,7 +269,7 @@ func _check_places(result: Gen.AreaResult, plan: Planner.CityPlan, zone: StringN
 				wrong.append("the way into %s is built up" % name)
 		for piece in plan.street:
 			var foot := (piece["transform"] as Transform3D).affine_inverse() * Vector3(at.x + front["in"].x * 0.8, piece["transform"].origin.y + 0.5, at.y + front["in"].y * 0.8)
-			var solid: Array = Kit.SOLID.get(piece["asset"], [Vector3.ZERO, piece["size"]])
+			var solid: Array = Kit.SOLID.get(piece["asset"], [Kit.center(piece["asset"]), piece["size"]])
 			if absf(foot.x - solid[0].x) < solid[1].x * 0.5 and absf(foot.z - solid[0].z) < solid[1].z * 0.5 and not Kit.FLAT.has(piece["asset"]) and not Kit.type_of(piece["asset"]) in Kit.SHELTERS \
 					and not Kit.type_of(piece["asset"]).contains("gate") and not Kit.type_of(piece["asset"]) in Kit.HOLLOW:
 				wrong.append("%s stands in the way into %s at %s from %s" % [piece["asset"], name, at.round(), -front["in"]])

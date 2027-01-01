@@ -1416,7 +1416,7 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 		return
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)
-	var solid: Array = Kit.SOLID.get(asset, [Vector3.UP * size.y * 0.5 / scale.y, size / scale])
+	var solid: Array = Kit.SOLID.get(asset, [Kit.center(asset) + Vector3.UP * size.y * 0.5 / scale.y, size / scale])
 	var frame: Transform3D = piece["transform"]
 	if Kit.type_of(asset).ends_with("gate_frame"):
 		# Only the posts: people and cars pass between them.
