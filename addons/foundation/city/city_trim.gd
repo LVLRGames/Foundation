@@ -19,6 +19,8 @@ const LAMPLIT: Array[StringName] = [&"corridor", &"lobby", &"dining", &"theatre"
 const HIP := 1.0
 ## Planner.HATCH_SILL
 const SILL := 1.0
+## How far trim stands out from the wall.
+const DEPTH := 0.14
 const SCONCE_HEIGHT := 1.75
 const SCONCE_EVERY := 4.5
 
@@ -46,7 +48,16 @@ static func finish(item: RefCounted, outer: Array[Dictionary], holes: Callable, 
 		for plan in level.rooms:
 			if plan.theme in [&"stairs", &"elevator", &"void"]:
 				continue
-			var boundary: PackedVector2Array = plan.room.boundary
+			var boundary := PackedVector2Array()
+			# A sharp corner may be cut off by a side too short to stand for a wall.
+			for point: Vector2 in plan.room.boundary:
+				if boundary.is_empty() or point.distance_to(boundary[-1]) > 0.15:
+					boundary.append(point)
+			if boundary[-1].distance_to(boundary[0]) <= 0.15:
+				boundary.remove_at(boundary.size() - 1)
+			if boundary.size() < 3:
+				continue
+			boundary = _split(boundary, outer)
 			var lit := 0.0
 			var turn := -1.0 if Geometry2D.is_polygon_clockwise(boundary) else 1.0
 			# How far into the room each wall stands.
@@ -68,8 +79,7 @@ static func finish(item: RefCounted, outer: Array[Dictionary], holes: Callable, 
 				var along := (b - a) / length
 				var inward := along.orthogonal() * -turn
 				var skin := skins[index]
-				# Up to the faces of the walls next to it, or around an outward corner.
-				var ends := Vector2(skins[index - 1] * signf((a - boundary[index - 1]).cross(along) * turn + 0.001), length - skins[(index + 1) % skins.size()] * signf(along.cross(boundary[(index + 2) % boundary.size()] - b) * turn + 0.001))
+				var ends := Vector2(_corner((boundary[index - 1] - a).normalized(), along, turn, skins[index - 1], skin), length - _corner(-along, (boundary[(index + 2) % boundary.size()] - b).normalized(), turn, skins[(index + 1) % skins.size()], skin))
 				var basis := Basis(Vector3.UP, atan2(inward.x, inward.y))
 				var at := func(distance: float, up: float) -> Transform3D: return Transform3D(basis, Vector3(a.x + along.x * distance + inward.x * skin, level.elevation + up, a.y + along.y * distance + inward.y * skin))
 				# Each as Vector3(from, to, how low it reaches).
@@ -90,7 +100,7 @@ static func finish(item: RefCounted, outer: Array[Dictionary], holes: Callable, 
 						var wide := hatch[0].distance_to(hatch[1]) * 0.5
 						gaps.append(Vector3(middle.dot(along) - wide, middle.dot(along) + wide, HIP))
 				for wall in outer:
-					if absf((wall["along"] as Vector2).dot(along)) < 0.99 or absf((wall["a"] - a as Vector2).dot(inward)) > 0.5:
+					if absf((wall["along"] as Vector2).dot(along)) < 0.99 or absf((wall["a"] - a as Vector2).dot(inward)) > 0.6:
 						continue
 					for hole: Rect2 in holes.call(wall):
 						var low: float = hole.position.y + item.building.base_elevation - level.elevation
@@ -115,6 +125,8 @@ static func finish(item: RefCounted, outer: Array[Dictionary], holes: Callable, 
 				if panelled and plan.theme in FINE:
 					for free in _free(ends, gaps.filter(func(gap: Vector3) -> bool: return gap.z < HIP) + tall):
 						_run(level.trim, panel, at, free, 0.0)
+				if ends.y - ends.x < 0.15:
+					continue
 				if not cornice.is_empty() and (plan.theme in FINE or plan.theme in PLAIN):
 					_run(level.trim, cornice, at, ends, ceiling - Kit.anchor(cornice, "ceiling").y)
 				if sconce.is_empty() or not plan.theme in LAMPLIT:
@@ -149,6 +161,38 @@ static func _serve(level: RefCounted, hatch: PackedVector2Array, asset: StringNa
 
 static func _themes(level: RefCounted, portal: RefCounted) -> Array:
 	return level.rooms.filter(func(plan: RefCounted) -> bool: return plan.room.room_id in [portal.room_a_id, portal.room_b_id]).map(func(plan: RefCounted) -> StringName: return plan.theme)
+
+
+## The outline with a point wherever an outer wall behind it ends and an inner one goes on.
+static func _split(boundary: PackedVector2Array, outer: Array[Dictionary]) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for index in boundary.size():
+		var a := boundary[index]
+		var along := (boundary[(index + 1) % boundary.size()] - a).normalized()
+		var length := a.distance_to(boundary[(index + 1) % boundary.size()])
+		var cuts: Array[float] = [0.0]
+		for wall in outer:
+			if absf((wall["along"] as Vector2).cross(along)) > 0.05 or absf((wall["a"] - a as Vector2).cross(along)) > 0.6:
+				continue
+			for end: float in [0.0, wall["length"]]:
+				var cut: float = (wall["a"] + wall["along"] * end - a as Vector2).dot(along)
+				if cut > 0.3 and cut < length - 0.3 and not cuts.any(func(other: float) -> bool: return absf(other - cut) < 0.3):
+					cuts.append(cut)
+		cuts.sort()
+		for cut in cuts:
+			out.append(a + along * cut)
+	return out
+
+
+## How far from a corner the face of a wall begins, for the walls that leave it towards `before` and `after`, one of
+## them `other` and this one `skin` before the line of the room: at the face of the other wall, or around an outward
+## corner. In a sharp corner it is where a piece of trim has room in front of it.
+static func _corner(before: Vector2, after: Vector2, turn: float, other: float, skin: float) -> float:
+	var sine := after.cross(before) * turn
+	var cosine := before.dot(after)
+	if absf(sine) < 0.15:
+		return 0.0 if cosine < 0.0 else DEPTH * 7.0
+	return (other + skin * cosine + (DEPTH * cosine if sine > 0.0 and cosine > 0.0 else 0.0)) / sine
 
 
 ## The stretches of a wall between its gaps.

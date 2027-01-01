@@ -34,8 +34,8 @@ const WAITING: Array[String] = [
 	"plank_bridge", "quay_steps",
 	# Periods.
 	"drawbridge",
-	# Rooms.
-	"tower_lobby",
+	# Rooms. All swing doors but the barred one have their place; cells have gates of their own.
+	"swing_door", "tower_lobby",
 	# Public rooms.
 	"vault_frame", "vault_leaf", "court_rail_post",
 ]
@@ -54,6 +54,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var walk_seed := 1337
 	var plan_seeds: Array[int] = [1337, 1338, 42, 7]
+	var homes := ""
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--seed="):
 			walk_seed = int(argument.trim_prefix("--seed="))
@@ -65,7 +66,13 @@ func _run() -> void:
 		elif argument.begins_with("--part="):
 			_part = int(argument.trim_prefix("--part=").get_slice("/", 0))
 			_parts = int(argument.get_slice("/", 1))
+		elif argument.begins_with("--homes="):
+			homes = argument.trim_prefix("--homes=")
 	Kit.use(_period)
+	if not homes.is_empty():
+		_test_rooms_of(int(homes.get_slice("-", 0)), int(homes.get_slice("-", 1)))
+		_finish()
+		return
 	# What does not depend on the walked buildings runs once: planning first, saves and keys last.
 	if _part == 1 and _tile.is_empty():
 		_test_kit()
@@ -77,6 +84,10 @@ func _run() -> void:
 	if _part == _parts and _tile.is_empty():
 		_test_pinned_area()
 	await _test_demo(walk_seed)
+	_finish()
+
+
+func _finish() -> void:
 	if _failures.is_empty():
 		print("Foundation city assertions: PASS")
 		quit(0)
@@ -85,6 +96,19 @@ func _run() -> void:
 			push_error("FAIL: " + failure)
 		print("Foundation city assertions: %d failure(s)" % _failures.size())
 		quit(1)
+
+
+## The floor plans of many more cities than the other tests walk through: oddly shaped plots are rare.
+func _test_rooms_of(from: int, to: int) -> void:
+	for seed in range(from, to + 1):
+		var problems := PackedStringArray()
+		var open := Planner.plan(Gen.generate(Gen.default_inputs(seed))).enterable()
+		for item in open:
+			problems.append_array(_household_problems(item))
+			problems.append_array(_comfort_problems(item))
+			for level in item.levels:
+				problems.append_array(_trim_problems(item, level))
+		_check(not open.is_empty() and problems.is_empty(), "%s, seed %d: the rooms of %d buildings are complete, well reached and properly finished %s" % [_period, seed, open.size(), problems.slice(0, 4)])
 
 
 func _test_kit() -> void:
@@ -292,7 +316,8 @@ func _layout_problems(name: String, types: Array[StringName], shapes: Array[Pack
 			if shapes[a].size() >= 3 and shapes[b].size() >= 3 and _area(Geometry2D.intersect_polygons(shapes[a], shapes[b])) > 0.05:
 				problems.append("%s: %s overlaps %s" % [name, types[a], types[b]])
 	# Walk the plan from the entrance without passing through private rooms. Only a store room or a
-	# bathroom of its own may lie behind one.
+	# bathroom of its own may lie behind one. In a house without hallways the sick lie in the middle of it all.
+	var open := [&"stairs"] if types.has(&"corridor") else [&"stairs", &"lab"]
 	var seen := {entry: true}
 	var queue: Array[int] = [entry]
 	while not queue.is_empty():
@@ -301,7 +326,7 @@ func _layout_problems(name: String, types: Array[StringName], shapes: Array[Pack
 			if link.x != room and link.y != room:
 				continue
 			var other := link.y if link.x == room else link.x
-			if seen.has(other) or (room != entry and types[room] in Layout.PRIVATE and not types[room] == &"stairs" and not types[other] in [&"ensuite", &"storage"]):
+			if seen.has(other) or (room != entry and types[room] in Layout.PRIVATE and not types[room] in open and not types[other] in [&"ensuite", &"storage"]):
 				continue
 			seen[other] = true
 			queue.append(other)
@@ -323,12 +348,17 @@ func _comfort_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 				problems.append("%s has a door of %.2f m" % [item.building.stable_id, portal.width])
 		for room in level.rooms:
 			if room.type == &"corridor":
-				# The narrow side of the box around a long room at any angle: area over length.
-				var longest := 0.0
+				# As far as it reaches from its longest side. A slanted outer wall may cut one end to a point.
+				var long := PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
 				for index in room.room.boundary.size():
-					longest = maxf(longest, room.room.boundary[index].distance_to(room.room.boundary[(index + 1) % room.room.boundary.size()]))
-				if longest > 4.0 and room.room.area / longest < 1.7:
-					problems.append("%s has a hallway of %.2f m" % [item.building.stable_id, room.room.area / longest])
+					var side := PackedVector2Array([room.room.boundary[index], room.room.boundary[(index + 1) % room.room.boundary.size()]])
+					if side[0].distance_to(side[1]) > long[0].distance_to(long[1]):
+						long = side
+				var wide := 0.0
+				for point in room.room.boundary:
+					wide = maxf(wide, absf((point - long[0]).cross((long[1] - long[0]).normalized())))
+				if long[0].distance_to(long[1]) > 4.0 and wide < 1.7:
+					problems.append("%s has a hallway of %.2f m" % [item.building.stable_id, wide])
 			serves = serves or room.type == &"galley"
 			for piece in room.furniture:
 				if level.index > 0 or room.type != &"reception" or not Kit.type_of(piece["asset"]) == "reception_desk":
@@ -446,13 +476,19 @@ func _trim_problems(item: Planner.BuildingPlan, level: Planner.LevelPlan) -> Pac
 		var frame: Transform3D = piece["transform"]
 		var at := Vector2(frame.origin.x, frame.origin.z)
 		var into := Vector2(frame.basis.z.x, frame.basis.z.z).normalized()
-		# The face of an outer wall is a little behind the edge of the room.
-		if not level.rooms.any(func(room: Planner.RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(at + into * 0.3, Geometry2D.offset_polygon(room.room.boundary, 0.12, Geometry2D.JOIN_MITER)[0])):
+		# The face of an outer wall is behind the edge of the room, at a slanted corner up to 35 cm.
+		var behind := 0.12
+		for index in item.building.footprint.size():
+			var outside := Geometry2D.get_closest_point_to_segment(at, item.building.footprint[index - 1], item.building.footprint[index]).distance_to(at)
+			behind = 0.36 if absf(outside - Planner.WALL) < 0.03 else behind
+		if not level.rooms.any(func(room: Planner.RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(at + into * 0.15, Geometry2D.offset_polygon(room.room.boundary, behind, Geometry2D.JOIN_MITER)[0])):
 			problems.append("%s faces no room" % piece["asset"])
 		if type in ["door_casing", "room_cornice", "hatch"]:
 			continue
 		for portal in level.portals:
-			if ((portal.start + portal.end) * 0.5).distance_to(at) < portal.width * 0.5:
+			var way: Vector2 = (portal.start + portal.end) * 0.5 - at
+			# In a hallway the door may be in the wall across.
+			if way.length() < portal.width * 0.5 and absf(way.dot(into)) < 0.3:
 				problems.append("%s stands in a doorway" % piece["asset"])
 		if type == "wall_sconce":
 			for wall in Planner.walls(item):

@@ -105,9 +105,9 @@ const FENCES := {
 const VENUES := [
 	[&"entertainment", Layout.SHOP, {&"shop": &"cinema"}, 0.5],
 	[&"entertainment", Layout.SHOP, {&"shop": &"theatre"}, 0.7],
-	[&"entertainment", Layout.SHOP, {&"shop": &"casino"}, 0.4],
-	[&"entertainment", Layout.SHOP, {&"shop": &"arcade"}, 0.6],
-	[&"entertainment", Layout.CAFE, {&"cafe": &"saloon"}, 0.8],
+	[&"entertainment", Layout.SHOP, {&"shop": &"casino"}, 0.12],
+	[&"entertainment", Layout.SHOP, {&"shop": &"arcade"}, 0.2],
+	[&"entertainment", Layout.CAFE, {&"cafe": &"saloon"}, 0.5],
 	[&"innercity", Layout.CAFE, {&"cafe": &"saloon"}, 0.6],
 	[&"docks", Layout.CAFE, {&"cafe": &"saloon"}, 1.0],
 	[&"business", Layout.OFFICE, {&"reception": &"bank", &"lobby": &"bank"}, 0.35],

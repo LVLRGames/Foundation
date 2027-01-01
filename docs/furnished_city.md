@@ -223,7 +223,7 @@ Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add
 
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, that every place has a free way in and that walls have a gate for each street and no gaps, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
 
-The same suite checks in three cities of every period that only medieval towns have a wall and a castle, and that no street runs into the wall. `tests/run_city_tests.gd -- --period=medieval --tile=-2,-2` walks up to the castle, into its wards and along its wall.
+The same suite checks in three cities of every period that only medieval towns have a wall and a castle, and that no street runs into the wall. `tests/run_city_tests.gd -- --period=medieval --tile=-2,-2` walks up to the castle, into its wards and along its wall. `tests/run_city_tests.gd -- --homes=1-40` checks only the rooms of many seeds, which finds what odd plots do to a floor plan.
 
 `tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
 

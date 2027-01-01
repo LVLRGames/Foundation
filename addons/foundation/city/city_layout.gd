@@ -260,8 +260,28 @@ static func generate(
 		best = _open_plan(usable, kind)
 		if not plan.get("ground", []).is_empty():
 			_furnish_as(best.ground.cells[0], plan["ground"][0])
+	var levels: Array[Level] = [best.ground]
+	if best.upper != null:
+		levels.append(best.upper)
+	for level in levels:
+		_make_beds(level, kind, best.upper == null, plan)
+	# The fire burns upstairs where there was only room for stores below.
+	if kind == HOUSE and plan.has("only") and best.upper != null and not levels.any(func(level: Level) -> bool: return level.cells.any(func(cell: Cell) -> bool: return cell.type in [&"living_kitchen", &"studio"])):
+		for cell in best.upper.cells:
+			if cell.type == &"living":
+				_furnish_as(cell, plan["ground"][0])
+				break
 	best.frame = frame
 	return best
+
+
+## A home too small for a bedroom is a studio: one room to cook, live and sleep in.
+static func _make_beds(level: Level, kind: StringName, alone: bool, plan: Dictionary) -> void:
+	if plan.has("only") or not (alone and kind == HOUSE or kind == APARTMENTS):
+		return
+	for cell in level.cells:
+		if cell.type == &"living_kitchen" and not level.cells.any(func(other: Cell) -> bool: return other.unit == cell.unit and other.type in [&"bedroom", &"small_bedroom"]):
+			cell.type = &"studio"
 
 
 ## Last resort for a footprint no layout fits: one room.
@@ -627,7 +647,8 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 				break
 			var type: StringName = wanted[types.size()] if types.size() < wanted.size() else repeats[types.size() % repeats.size()]
 			var need: float = LENGTHS[type][0]
-			if smallest + need > b - a:
+			# A bathroom can do with less.
+			if smallest + need - (0.5 if type == &"bathroom" else 0.0) > b - a:
 				break
 			types.append(type)
 			smallest += need
@@ -654,6 +675,10 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 			var split := near + (far - near) * clampf(2.7 / depth, 0.4, 0.6)
 			_cell(level, draft, type, cursor, end, near, split, links)
 			_cell(level, draft, &"ensuite" if type == &"bathroom" else &"storage", cursor, end, split, far)
+		elif type == &"bedroom" and not &"bathroom" in types and draft.kind == HOUSE and draft.plan.is_empty() and depth > 6.4:
+			# A bathroom beside it did not fit, so it lies behind.
+			_cell(level, draft, type, cursor, end, near, far - signf(far - near) * 2.3, links)
+			_cell(level, draft, &"ensuite", cursor, end, far - signf(far - near) * 2.3, far)
 		elif depth >= SUITE and draft.plan.is_empty() and draft.kind in [OFFICE, CLINIC] and level.cells.filter(func(cell: Cell) -> bool: return cell.type == &"anteroom").size() < 2 and (type == &"office" or (type == &"exam" and draft.rng.randf() < 0.5)):
 			# A secretary or nurse sits in front, the office or surgery lies behind at the windows.
 			var split := near + (far - near) * clampf(3.0 / depth, 0.38, 0.47)
@@ -864,7 +889,11 @@ static func _row_level(draft: Draft, ground: bool) -> Level:
 	if ground and not draft.turned:
 		# The first room has to take in the front door.
 		main_length = maxf(main_length, absf(out * 0.85 - start))
-	if length < strip + 3.0 or not beside or main_length > length - strip + 0.01:
+	if main == &"bedroom" and stairs >= 0 and wash == &"bathroom" and length >= 3.4 and length < strip + 3.0:
+		var bath := clampf(length - 2.6, 1.3, 1.9)
+		level.root = _cell(level, draft, main, start + out * bath, start + out * length, draft.t0, draft.t1)
+		_cell(level, draft, &"ensuite", start, start + out * bath, draft.t0, draft.t1)
+	elif length < strip + 3.0 or not beside or main_length > length - strip + 0.01:
 		level.root = _cell(level, draft, &"studio" if main == &"living_kitchen" and stairs < 0 else main, a, b, draft.t0, draft.t1)
 	else:
 		keeps_back = keeps_back and length - strip - main_length >= 2.6
@@ -1040,8 +1069,8 @@ static func _add_hatches(level: Level) -> void:
 			for index in range(0, cuts.size(), 2):
 				if cuts[index + 1] - cuts[index] > best.y - best.x:
 					best = Vector2(cuts[index], cuts[index + 1])
-			var width := minf(HATCH, best.y - best.x - 0.8)
-			if width >= 1.2:
+			var width := minf(HATCH, best.y - best.x - (0.8 if best.y - best.x > 2.0 else 0.6))
+			if width >= 1.1:
 				var center := wall[0] + along * (best.x + best.y) * 0.5
 				level.hatches.append(PackedVector2Array([center - along * width * 0.5, center + along * width * 0.5]))
 
@@ -1097,7 +1126,7 @@ static func _join(level: Level, index: int, parent: int, optional: bool) -> bool
 	var direction := (best_end - best_start) / length
 	var slots: Array[float] = [length * 0.5]
 	if not public and length > (2.0 if narrow else 3.0):
-		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, length * 0.5]
+		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, 0.7 + width * 0.5, length - 0.7 - width * 0.5, length * 0.5]
 	for slot in slots:
 		var middle := best_start + direction * slot
 		var side := direction.orthogonal() * 0.8
@@ -1158,6 +1187,9 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 			level.penalty += maxf(0.0, 4.6 - area / long) * 25.0
 		if not cell.type in [&"open_office", &"shop", &"cafe"]:
 			level.penalty += maxf(0.0, long / maxf(short, 0.1) - 2.3) * 5.0
+	# In the thin end of a wedge rooms can come out on top of each other.
+	if level.cells.reduce(func(sum: float, cell: Cell) -> float: return sum + (0.0 if cell.shape.is_empty() else _area(cell.shape)), 0.0) > total * 1.02:
+		level.penalty += BROKEN
 	level.penalty += 60.0 * maxf(0.0, unused / total - 0.03) + 50.0 * maxf(0.0, walked / total - 0.22) + 60.0 * maxf(0.0, stored / total - 0.12)
 	# The first room of a list is what the building is for.
 	for index in level.todo.size():
@@ -1177,7 +1209,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 			needs.append([&"galley"])
 	for options: Array in needs:
 		if not options.any(func(type: StringName) -> bool: return found.has(type)):
-			level.penalty += 80.0
+			level.penalty += 250.0
 	for cell in level.cells:
 		for point in cell.shape:
 			if _corner_distance(point, draft.usable) > 0.05:
