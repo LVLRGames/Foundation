@@ -9,12 +9,12 @@ const Layout = preload("res://addons/foundation/city/city_layout.gd")
 ## Rooms where people are received, and the ways to them.
 const FINE: Array[StringName] = [
 	&"hall", &"lobby", &"reception", &"corridor", &"dining", &"parlour", &"study", &"library", &"council_chamber", &"courtroom", &"meeting",
-	&"bank", &"theatre", &"cinema", &"casino", &"saloon", &"great_hall", &"lecture_hall", &"classroom", &"canteen", &"waiting", &"solar", &"shrine",
+	&"bank", &"theatre", &"cinema", &"cinema_foyer", &"theatre_foyer", &"casino", &"saloon", &"great_hall", &"lecture_hall", &"classroom", &"canteen", &"waiting", &"solar", &"shrine",
 ]
 ## These have a cornice only.
 const PLAIN: Array[StringName] = [&"living", &"living_kitchen", &"great_room", &"bedroom", &"homestead", &"hearth_hall", &"office", &"boutique", &"bookshop", &"jeweller", &"cafe", &"guest_room"]
 ## Long or dim rooms, with lamps on their walls.
-const LAMPLIT: Array[StringName] = [&"corridor", &"lobby", &"dining", &"theatre", &"cinema", &"saloon", &"great_hall", &"hearth_hall", &"council_chamber", &"library", &"shrine", &"nave"]
+const LAMPLIT: Array[StringName] = [&"corridor", &"lobby", &"dining", &"theatre", &"cinema", &"theatre_foyer", &"saloon", &"great_hall", &"hearth_hall", &"council_chamber", &"library", &"shrine", &"nave"]
 ## Panelling stays this low, so it runs beneath most windows.
 const HIP := 1.0
 ## Planner.HATCH_SILL
@@ -88,7 +88,7 @@ static func finish(item: RefCounted, outer: Array[Dictionary], holes: Callable, 
 					var middle: Vector2 = (portal.start + portal.end) * 0.5 - a
 					if absf(middle.dot(inward)) > 0.3 or absf((portal.end - portal.start).normalized().dot(along)) < 0.9 or middle.dot(along) < 0.0 or middle.dot(along) > length:
 						continue
-					var clear: float = portal.width * 0.5
+					var clear: float = portal.width * 0.5 if not &"vault" in _themes(level, portal) else 1.35
 					gaps.append(Vector3(middle.dot(along) - clear - 0.17, middle.dot(along) + clear + 0.17, 0.0))
 					if not hung.any(func(spot: Vector2) -> bool: return spot.distance_to(middle + a) < 0.2) and portal.width < Layout.WIDE_DOOR + 0.1 and not &"elevator" in _themes(level, portal):
 						var casing := StringName("door_casing_%s%s" % [family, "_double" if portal.width > Layout.DOOR + 0.5 else ""])

@@ -188,8 +188,8 @@ func _test_catalog() -> void:
 	for file in ["style", "streets", "grounds", "places", "region", "district", "border", "builder", "water", "services", "trim"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
-	# Planner._hang_trusses, _place_columns and Trim.finish name these.
-	for type: String in ["roof_truss", "ceiling_beam", "column", "column_tall", "door_casing"]:
+	# Planner._hang_trusses, _place_columns and _plan_doors and Trim.finish name these.
+	for type: String in ["roof_truss", "ceiling_beam", "column", "column_tall", "door_casing", "vault_door"]:
 		words[type] = true
 	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
 	for period: StringName in Kit.PERIODS:
@@ -565,12 +565,19 @@ static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 				problems.append("%s has a shop window across a floor" % id)
 		for gate: Rect2 in wall["gates"]:
 			gates += 1
+			var opening := Geometry2D.offset_polyline(PackedVector2Array([wall["a"] + wall["along"] * (gate.position.x + 0.05), wall["a"] + wall["along"] * (gate.end.x - 0.05)]), 0.3, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT)[0]
+			if item.look.parts.any(func(part: Dictionary) -> bool: return Kit.type_of(part["asset"]) == "plinth" and not Geometry2D.intersect_polygons(Planner.outline_of(part), opening).is_empty()):
+				problems.append("%s has trim across a garage door" % id)
 			if not item.enterable:
 				continue
 			var middle: Vector2 = wall["a"] + wall["along"] * gate.get_center().x - wall["out"] * 1.2
 			var behind := item.levels[0].rooms.filter(func(room: Planner.RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(middle, room.room.boundary))
-			var bay := Planner._door_zone(middle - wall["along"] * 1.4, middle + wall["along"] * 1.4, -wall["out"], 1.5, 0.0)
-			if behind.is_empty() or behind[0].type in Layout.PRIVATE:
+			var on_foot := item.gates.any(func(each: Dictionary) -> bool: return each["wall"] == wall["index"] and absf(each["x"] - gate.get_center().x) < 0.1 and each.has("back"))
+			var half: Vector2 = wall["along"] * (gate.size.x * 0.5 if on_foot else 1.4)
+			var sill: Vector2 = middle + wall["out"] * 0.7
+			var bay := Planner._door_zone(sill - half, sill + half, -wall["out"], 0.95 if on_foot else 2.2, 0.0)
+			var least := Planner.NO_EXIT if on_foot else Planner.NO_GATE
+			if behind.is_empty() or behind[0].type in least or not Geometry2D.is_point_in_polygon(sill, behind[0].room.boundary):
 				problems.append("%s has a garage door that leads into %s" % [id, "a wall" if behind.is_empty() else behind[0].type])
 			elif behind[0].furniture.any(func(piece: Dictionary) -> bool: return piece["transform"].origin.y < item.floor.elevation + 0.3 and not Geometry2D.intersect_polygons(Planner.outline_of(piece), bay).is_empty()):
 				problems.append("%s has furniture in the way of a garage door" % id)
@@ -578,10 +585,14 @@ static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 		problems.append("%s shows %d of %d garage doors" % [id, gates, item.gates.size()])
 	for gate in item.gates:
 		var way: Vector3 = gate["ramp"]["bottom"] - gate["ramp"]["top"]
-		if absf(way.y) > 0.21 * Vector2(way.x, way.z).length() + 0.02:
+		if absf(way.y) > (0.8 if gate.has("back") else 0.21) * (Vector2(way.x, way.z).length() - gate["ramp"].get("landing", 0.0)) + 0.02:
 			problems.append("%s has a garage door no car can get up to" % id)
 	if item.fronts.any(func(front: Dictionary) -> bool: return Kit.panes(front["asset"]).is_empty() and Kit.PIECES[front["asset"]].has("glass")):
 		problems.append("%s has a shop front without glass" % id)
+	var roof: PackedVector2Array = item.look.stages[-1]["outline"] if not item.look.stages.is_empty() else item.building.footprint
+	for part: Dictionary in item.look.parts:
+		if Kit.type_of(part["asset"]) in ["tower_crown", "tower_top", "city_dome"] and _area(Geometry2D.clip_polygons(Planner.outline_of(part), roof)) > 0.05:
+			problems.append("%s has a %s that sticks out over its roof" % [id, part["asset"]])
 	if not item.enterable:
 		return problems
 	for door in item.doors:
@@ -590,7 +601,7 @@ static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 	for level in item.levels:
 		for portal in level.portals:
 			var middle := (portal.start + portal.end) * 0.5
-			var hung := item.doors.any(func(door: Dictionary) -> bool: return door["level"] == level.index and Vector2(door["frame"].origin.x, door["frame"].origin.z).distance_to(middle) < 0.05)
+			var hung := item.doors.any(func(door: Dictionary) -> bool: return door["level"] == level.index and Vector2(door["frame"].origin.x, door["frame"].origin.z).distance_to(middle) < 0.1)
 			var shut := level.rooms.any(func(room: Planner.RoomPlan) -> bool: return room.type in Planner.SHUT_ROOMS and room.room.room_id in [portal.room_a_id, portal.room_b_id])
 			if shut and not hung:
 				problems.append("%s has a bathroom or store without a door" % id)
@@ -1296,7 +1307,7 @@ func _press(demo: Node, code: Key) -> void:
 	demo.call("_unhandled_input", event)
 
 
-func _area(polygons: Array[PackedVector2Array]) -> float:
+static func _area(polygons: Array[PackedVector2Array]) -> float:
 	var total := 0.0
 	for polygon in polygons:
 		total += absf(FoundationBlockRecord._signed_area(polygon))

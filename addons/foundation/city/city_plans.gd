@@ -22,6 +22,24 @@ const NEEDS := {
 	&"castle": {"front": [&"armoury", &"armoury"], "ground": [&"great_hall", &"galley", &"wc", &"shrine", &"stock", &"armoury", &"bunk_room"], "upper": [&"solar", &"study", &"wc", &"parlour", &"bedroom", &"small_bedroom", &"stock"], "again": [[&"stock", &"bunk_room"], [&"bedroom", &"small_bedroom"]]},
 }
 
+## Places of business with a floor plan of their own, see District.VENUES. "foyer" is the room that leads to the first.
+const VENUES := {
+	&"cinema": {"foyer": &"cinema_foyer", "ground": [&"cinema", &"wc", &"office"]},
+	&"theatre": {"foyer": &"theatre_foyer", "ground": [&"theatre", &"wc", &"office"]},
+	&"bank": {"hall": false, "ground": [&"bank", &"vault", &"office", &"wc"], "upper": [&"open_office", &"meeting", &"wc", &"office", &"break_room"], "again": [[&"office"], [&"office"]]},
+	&"casino": {"hall": false, "ground": [&"casino", &"vault", &"wc", &"office"], "upper": [&"open_office", &"meeting", &"wc", &"office", &"break_room"], "again": [[&"office"], [&"office"]]},
+	&"gym": {"hall": false, "ground": [&"gym", &"changing", &"wc", &"changing", &"office"], "upper": [&"open_office", &"meeting", &"wc", &"office", &"break_room"], "again": [[&"stock"], [&"office"]]},
+}
+## How large the ground floor of a business may be, in square metres: [least, most]. Others suit any building.
+const SIZES := {
+	&"cinema": [170, 1100], &"theatre": [200, 1500], &"casino": [170, 1200], &"bank": [150, 800], &"gym": [140, 1000], &"arcade": [60, 500], &"saloon": [40, 380], &"shrine": [40, 380],
+	&"bookshop": [40, 320], &"boutique": [40, 800], &"jeweller": [25, 170], &"music_shop": [40, 300], &"toy_shop": [40, 450], &"florist": [25, 180], &"tool_shop": [60, 900],
+	&"salon": [25, 190], &"butcher": [30, 230], &"greengrocer": [30, 420], &"launderette": [40, 240], &"pizzeria": [40, 320],
+}
+## Least width and depth of a building with rows of seats: a foyer, a stage and the public behind each other.
+const HALL := Vector2(10.0, 13.5)
+
+
 ## People live upstairs, or let rooms to travellers, while shops and offices of several floors are a thing of our time.
 const OLD := {
 	Layout.SHOP: {"upper": [&"living_kitchen", &"bedroom", &"wc", &"small_bedroom"], "again": [[], [&"small_bedroom"]]},
@@ -54,9 +72,13 @@ const NEVER := {
 }
 
 
-static func of(kind: StringName, need: StringName) -> Dictionary:
+static func suits(room: StringName, area: float) -> bool:
+	return not SIZES.has(room) or area >= SIZES[room][0] and area <= SIZES[room][1]
+
+
+static func of(kind: StringName, need: StringName, venue := &"") -> Dictionary:
 	if not NEEDS.has(need):
-		return PERIODS.get(Kit.period, {}).get(kind, {})
+		return VENUES.get(venue, PERIODS.get(Kit.period, {}).get(kind, {}))
 	var never: Array = NEVER.get(Kit.period, [])
 	var known := func(rooms: Array) -> Array: return rooms.filter(func(room: StringName) -> bool: return not room in never)
 	var plan: Dictionary = NEEDS[need].duplicate()

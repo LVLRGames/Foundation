@@ -14,6 +14,7 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 const Rows = preload("res://addons/foundation/city/city_rows.gd")
 const Brands = preload("res://addons/foundation/city/city_brands.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
 
 ## Eras of the kit, and the first year after each.
 const OLD := &"old"
@@ -54,6 +55,8 @@ class Look:
 	## Style of the furniture inside, and rooms that differ from the floor plan's, as {type: theme}.
 	var inside := ""
 	var rooms: Dictionary = {}
+	## What kind of place it is, when that has a floor plan of its own in city_plans.gd.
+	var venue := &""
 	## Key of the kit's style, "<district>_<era>", and which of its looks this is.
 	var style := ""
 	var letter := "a"
@@ -156,8 +159,6 @@ const HALL_AREA := 200.0
 const HALL_HEIGHT := 4.6
 const TALL_HALL := 6.0
 const TALL_ROOMS: Array[StringName] = [&"theatre", &"cinema", &"warehouse", &"engine_hall"]
-## Venues that need a hall: a single storey, at least so wide.
-const HALLS := {&"theatre": 9.5, &"cinema": 9.5}
 
 ## Gives every building its age, materials and name.
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
@@ -254,22 +255,25 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 			continue
 		if not need.is_empty():
 			look.rooms.merge(need["rooms"], true)
+			look.venue = item.need if Plans.VENUES.has(item.need) else &""
 			look.brand = Brands.serving(item.need, Services.title(item.need), number, tiles.size(), used, sign_pick)
 			if item.need == &"fuel" and District.level()["motor"]:
 				look.brand = Brands.station(station(item), sign_pick)
 			look.title = look.brand["name"]
 			continue
-		var venue := _venue(look, item, rng)
+		var venue := _venue(look, item, rng, used)
 		for room: StringName in venue:
 			look.rooms[room] = level.get("rooms", {}).get(venue[room], venue[room])
+			if Plans.VENUES.has(venue[room]) and look.rooms[room] == venue[room] and (not Plans.VENUES[venue[room]].has("foyer") or Kit.GROUPS.has(&"ticket_counter")):
+				look.venue = venue[room]
 		if item.kind == &"" or home or item.kind == Layout.APARTMENTS:
 			continue
 		if look.zone == Region.ADMINISTRATIVE and item.kind == Layout.OFFICE and Kit.period in [Kit.MODERN, &"noir"]:
 			look.brand = Brands.civic(number, tiles.size(), used, sign_pick)
 		if look.brand.is_empty() and not venue.is_empty():
-			look.brand = Brands.found(item.kind, venue.values()[0], number, tiles.size(), used, sign_pick)
+			look.brand = Brands.found(item.kind, venue.values()[0], item.building.footprint_area, number, tiles.size(), used, sign_pick)
 		if look.brand.is_empty():
-			look.brand = Brands.found(item.kind, &"", number, tiles.size(), used, sign_pick)
+			look.brand = Brands.found(item.kind, &"", item.building.footprint_area * (0.5 if item.kind == Layout.FLATS_OVER_SHOP else 1.0), number, tiles.size(), used, sign_pick)
 			var main: StringName = &"cafe" if item.kind == Layout.CAFE else &"shop"
 			if not StringName(look.brand["room"]).is_empty() and not look.rooms.has(main):
 				look.rooms[main] = look.brand["room"]
@@ -471,19 +475,30 @@ static func _match_tower(look: Look, like: StringName, kinds := ["inner_smooth",
 
 
 ## What the rooms of a venue become, see District.VENUES, or nothing for an ordinary building of its kind.
-static func _venue(look: Look, item: RefCounted, rng: RandomNumberGenerator) -> Dictionary:
-	var footprint: PackedVector2Array = item.building.footprint
-	var longest := 1.0
-	for index in footprint.size():
-		longest = maxf(longest, footprint[index].distance_to(footprint[index - 1]))
+static func _venue(look: Look, item: RefCounted, rng: RandomNumberGenerator, used: Dictionary) -> Dictionary:
+	# Width and depth as seen from the front door.
+	var size := Vector2.ZERO
+	if item.door_start.is_finite():
+		size = FoundationBlockRecord._bounds_for_boundary(Transform2D((item.door_end - item.door_start).angle(), Vector2.ZERO).affine_inverse() * (item.building.footprint as PackedVector2Array)).size
 	for entry: Array in District.VENUES:
 		if not (entry[0] == look.district or entry[0] == &"") or entry[1] != item.kind or rng.randf() >= entry[3]:
 			continue
-		if item.kind in [Layout.SHOP, Layout.CAFE] and not Brands.knows(entry[2].values()[0]):
+		var place: StringName = entry[2].values()[0]
+		if (place in Plans.VENUES or item.kind in [Layout.SHOP, Layout.CAFE]) and not Brands.knows(place):
 			continue
-		var wide: float = HALLS.get(entry[2].values()[0], 0.0)
-		if wide == 0.0 or (item.building.floor_count == 1 and item.building.footprint_area / longest > wide):
-			return entry[2]
+		if not Plans.suits(place, item.building.footprint_area):
+			continue
+		# A floor plan of its own needs its back rooms: no building with a corner cut off.
+		if place in Plans.VENUES and item.building.footprint_area < 0.88 * size.x * size.y:
+			continue
+		if Plans.VENUES.get(place, {}).has("foyer") and (item.building.floor_count > 1 or size.x < Plans.HALL.x or size.y < Plans.HALL.y):
+			continue
+		if Plans.VENUES.has(place):
+			# Two cinemas are enough for one part of town.
+			if used.get(place, 0) >= 2:
+				continue
+			used[place] = used.get(place, 0) + 1
+		return entry[2]
 	return {}
 
 
@@ -521,6 +536,11 @@ static func dress(result: Gen.AreaResult, item: RefCounted, walls: Array[Diction
 		for gate: Dictionary in item.gates:
 			if gate["wall"] == wall["index"] and gate.has("dock"):
 				_hang(look, gate["dock"], wall, gate["x"], -gate["sunk"])
+			if gate["wall"] == wall["index"] and (gate.has("exit") or gate.get("service", false)) and gate["x"] > 1.2:
+				# A lamp for whoever takes out the rubbish or unloads a van.
+				var beside: float = gate["x"] - (0.85 if gate.has("exit") else 1.95)
+				if beside > 0.2 and not _blocked(wall, beside, 0.15, 1.7, 2.3):
+					_hang(look, &"wall_fitting_lamp", wall, beside, 1.9)
 			if gate["wall"] == wall["index"] and not gate.get("porch", &"").is_empty():
 				# Its boards are level with the floor.
 				_hang(look, gate["porch"], wall, gate["x"], -Kit.anchor(gate["porch"], "door_left").y)
@@ -976,6 +996,8 @@ static func _trim(item: RefCounted, look: Look, wall: Dictionary, storey: float)
 		var plinth := StringName(look.pieces["plinth"])
 		var clear: Array[Vector2] = [Vector2(cut.call("plinth").x, length - cut.call("plinth").y)]
 		var gaps: Array = wall.get("fronts", []).duplicate()
+		for gate: Rect2 in wall["gates"]:
+			gaps.append(Vector2(gate.position.x - 0.1, gate.end.x + 0.1))
 		if door.has_area():
 			gaps.append(Vector2(door.position.x - 0.35, door.end.x + 0.35))
 		for gap: Vector2 in gaps:
@@ -1328,8 +1350,7 @@ static func _dress_roof(item: RefCounted, look: Look, base: float, rng: RandomNu
 			_add_dormers(item, look, shape, top, rng)
 		return
 	if item.need == &"town_hall" and Kit.GROUPS.has(&"city_dome"):
-		var middle := FoundationBlockRecord._polygon_centroid(footprint)
-		_add(look, Kit.one_of(&"city_dome", building.floor_count, look.era), Transform3D(Basis.IDENTITY, Vector3(middle.x, top - 0.1, middle.y)))
+		_seat(look, Kit.one_of(&"city_dome", building.floor_count, look.era), look.stages[-1]["outline"] if not look.stages.is_empty() else footprint, top - 0.1, 1.0, 0.5)
 	# Every roof from the lowest up, each with the next storeys standing on it.
 	for index in look.stages.size() + 1:
 		var outline: PackedVector2Array = footprint if index == 0 else look.stages[index - 1]["outline"]
@@ -1435,18 +1456,32 @@ static func _furnish_roof(look: Look, outline: PackedVector2Array, height: float
 ## The top of a tower. False when it has none and needs what other roofs have.
 static func _crown(look: Look, outline: PackedVector2Array, height: float) -> bool:
 	var narrow := Shapes._narrowest(outline)
-	var frame := Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3.ZERO)
-	var middle := FoundationBlockRecord._polygon_centroid(outline)
-	frame.origin = Vector3(middle.x, height, middle.y)
-	var crown := Kit.member(look.family, "tower_crown", look.pick, look.era)
-	if narrow > 9.5 and not crown.is_empty() and posmod(look.pick, 4) > 0:
-		_put(look, crown, frame, Vector3.ONE * clampf(narrow / 11.6, 0.8, 1.6))
+	if posmod(look.pick, 4) > 0 and _seat(look, Kit.member(look.family, "tower_crown", look.pick, look.era), outline, height, minf(1.6, narrow / 11.6), 0.8):
 		return true
-	var spire := Kit.member(look.family, "tower_top", look.pick, look.era)
-	if spire.is_empty() or not Geometry2D.is_point_in_polygon(middle, outline):
+	return _seat(look, Kit.member(look.family, "tower_top", look.pick, look.era), outline, height, clampf(narrow / 9.0, 1.0, 2.2), 0.9)
+
+
+## Puts a piece on a roof with the whole of its foot on it: in the middle, or else where the roof is widest, and
+## as large as `wanted` or smaller. False when it sticks out even at the `least` scale.
+static func _seat(look: Look, asset: StringName, outline: PackedVector2Array, height: float, wanted: float, least: float) -> bool:
+	if asset.is_empty():
 		return false
-	_put(look, spire, frame, Vector3.ONE * clampf(narrow / 9.0, 1.0, 2.2))
-	return true
+	var spots: Array[Vector2] = [FoundationBlockRecord._polygon_centroid(outline)]
+	var core := outline
+	while not core.is_empty():
+		spots.append(FoundationBlockRecord._polygon_centroid(core))
+		var rest := Geometry2D.offset_polygon(outline, -0.5 * spots.size(), Geometry2D.JOIN_MITER)
+		core = rest[0] if not rest.is_empty() else PackedVector2Array()
+	spots = [spots[0], spots[-1]]
+	for step in 9:
+		var scale := lerpf(maxf(wanted, least), least, step / 8.0)
+		for spot in spots:
+			var frame := Transform3D(Basis(Vector3.UP, -(outline[1] - outline[0]).angle()), Vector3(spot.x, height, spot.y))
+			var foot := Gen.box_corners_2d(frame.translated_local(Kit.middle(asset) * scale), Kit.SIZES[asset] * scale)
+			if Geometry2D.clip_polygons(foot, outline).is_empty():
+				_put(look, asset, frame, Vector3.ONE * scale)
+				return true
+	return false
 
 
 ## Daylight for a workshop: saw teeth over the whole roof with their glass to the north, or a row of lanterns.

@@ -15,6 +15,9 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Brands = preload("res://addons/foundation/city/city_brands.gd")
 const Letters = preload("res://addons/foundation/city/city_letters.gd")
 const Doors = preload("res://addons/foundation/city/city_doors.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
+const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
+const Builder = preload("res://addons/foundation/city/city_builder.gd")
 
 ## What one must find inside, where the period has it.
 const INSIDE := {&"school": "pupil_desk", &"court": "judge_bench", &"library": "library_shelf", &"police": "evidence_board", &"grocery": "produce_stand", &"bakery": "bakery_case", &"pharmacy": "potion_shelf", &"college": "blackboard", &"town_hall": "public_benches"}
@@ -115,6 +118,9 @@ func _test_city(region: Region) -> void:
 	var stairs := 0
 	var names: Dictionary = {}
 	var nameless := PackedStringArray()
+	var odd := PackedStringArray()
+	var venues: Dictionary = {}
+	var garages := 0
 	for tile in region.city_tiles():
 		var needs := region.needs(tile)
 		var result := Tile.generate(region, tile)
@@ -130,10 +136,23 @@ func _test_city(region: Region) -> void:
 			elif not item.look.title.is_empty() and item.need != &"fuel" and item.look.title != (Services.title(item.need) if not item.need.is_empty() else ""):
 				# Gas stations are chains, and a police station is just that.
 				names[item.look.title] = names.get(item.look.title, 0) + 1
+			if item.enterable and not item.look.venue.is_empty():
+				venues[item.look.venue] = venues.get(item.look.venue, 0) + 1
+				Planner.outline(result, item)
+				Planner.furnish(result, item)
+				var problem := _venue_problem(item)
+				if not problem.is_empty():
+					odd.append("%s in %s %s" % [item.look.title, tile, problem])
 			shut += int(item.closed_reason == Planner.NO_ENTRANCE)
 			stairs += int(item.enterable and item.ramp.has("steps"))
 			var floors: int = item.building.floor_count
 			living += {Layout.HOUSE: 1.0, Layout.APARTMENTS: 1.0, Layout.FLATS_OVER_SHOP: 1.0 - 1.0 / floors}.get(item.kind, 0.0) * item.building.gross_floor_area / 40.0
+		for plot in plan.plots:
+			if plot["kind"] == Grounds.GARAGE:
+				garages += 1
+				var problem := _deck_problem(result, plot)
+				if not problem.is_empty():
+					odd.append("the parking garage in %s %s" % [tile, problem])
 		if needs.any(func(need: StringName) -> bool: return Services.NEEDS[need].has("site")):
 			for problem in CityTests.street_problems(result, plan).slice(0, 3):
 				crowded.append("%s: %s" % [tile, problem])
@@ -164,6 +183,7 @@ func _test_city(region: Region) -> void:
 					empty.append("%s at %s has no %s" % [need, tile, INSIDE[need]])
 	var twice := names.keys().filter(func(name: String) -> bool: return names[name] > 1)
 	_check(nameless.is_empty() and twice.is_empty(), "%d businesses, no two of one name %s %s" % [names.size(), twice, nameless.slice(0, 4)])
+	_check(odd.is_empty(), "%s and %d parking garages are laid out for their visitors %s" % [venues, garages, odd])
 	_check(missing.is_empty(), "every service has its building or its place %s" % missing)
 	_check(closed.is_empty(), "every service is open %s" % closed)
 	_check(shut * 100 <= buildings, "%d of %d buildings have stairs to the door, and %d have no room for them" % [stairs, buildings, shut])
@@ -187,6 +207,80 @@ func _test_city(region: Region) -> void:
 			var near: float = where[rule[0]].map(func(at: Vector2i) -> float: return Vector2(at).distance_to(tile)).min()
 			far += near * Services.PEOPLE.get(region.district(tile), 0) / float(people)
 		_check(far < rule[1], "people live %.1f tiles from a %s on average" % [far, rule[0]])
+
+
+## Who comes in finds the way open, meets the tickets before the seats, and sees a vault door only where there is a vault.
+static func _venue_problem(item: Planner.BuildingPlan) -> String:
+	var facts: Dictionary = Plans.VENUES[item.look.venue]
+	var inward := Planner._inward(item.building.footprint, item.door_start, item.door_end)
+	var middle := (item.door_start + item.door_end) * 0.5
+	var rooms := item.levels[0].rooms
+	var entered := rooms.filter(func(room: Planner.RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(middle + inward, room.room.boundary))
+	if entered.is_empty():
+		return "opens into a wall"
+	if not Plans.suits(item.look.venue, item.building.footprint_area):
+		return "has %d square metres" % item.building.footprint_area
+	var clear := Planner._door_zone(item.door_start, item.door_end, inward, 1.8, 0.1)
+	for piece: Dictionary in entered[0].furniture:
+		if piece["transform"].origin.y < item.floor.elevation + 0.3 and piece["size"].y > 0.1 and not Geometry2D.intersect_polygons(Planner.outline_of(piece), clear).is_empty():
+			return "has %s behind its door" % piece["asset"]
+	var leads := func(theme: StringName) -> Array:
+		var inner := rooms.filter(func(room: Planner.RoomPlan) -> bool: return room.theme == theme)
+		return [] if inner.is_empty() else item.levels[0].portals.filter(func(portal: RefCounted) -> bool: return inner[0].room.room_id in [portal.room_a_id, portal.room_b_id])
+	if facts.has("foyer"):
+		if entered[0].theme != facts["foyer"]:
+			return "opens into its %s" % entered[0].theme
+		if not entered[0].furniture.any(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == "ticket_counter"):
+			return "sells no tickets"
+		var ways: Array = leads.call(item.look.venue)
+		if ways.is_empty() or ways.any(func(portal: RefCounted) -> bool: return not entered[0].room.room_id in [portal.room_a_id, portal.room_b_id]):
+			return "has %d ways to its seats" % ways.size()
+	var vaults := item.doors.filter(func(door: Dictionary) -> bool: return door["kind"] == &"vault")
+	if Kit.TYPES.has("vault_door") and &"vault" in facts["ground"] and (vaults.size() != 1 or leads.call(&"vault").size() != 1):
+		return "has %d vault doors" % vaults.size()
+	for door: Dictionary in vaults:
+		var behind: Vector3 = door["frame"] * Vector3(0.0, 0.0, -0.8)
+		if not rooms.any(func(room: Planner.RoomPlan) -> bool: return room.theme == &"vault" and Geometry2D.is_point_in_polygon(Vector2(behind.x, behind.z), room.room.boundary)):
+			return "has a vault door without a vault"
+	return ""
+
+
+## Nothing anybody can see stands on the ramps of a garage, and there is a panel along every open edge.
+static func _deck_problem(result: RefCounted, plot: Dictionary) -> String:
+	var context := Builder.Context.new(result, null)
+	var parent := Node3D.new()
+	Builder._build_garage(context, parent, plot)
+	parent.free()
+	var frame: Transform3D = plot["frame"]
+	var deck := Grounds.DECK
+	var wide := deck.x + Grounds.RAMP
+	var walls: PackedVector3Array = context.surface("paint").vertices
+	var bays: Array[Transform3D] = []
+	var size := Vector3.ZERO
+	for key: Array in context.instances:
+		if Kit.type_of(key[1]).begins_with("garage_bay"):
+			size = Kit.SIZES[key[1]]
+			bays.assign(context.instances[key])
+	for level in int(plot["levels"]) - 1:
+		var y := float(level) * Grounds.STOREY
+		var from := frame * Vector3(deck.x + Grounds.RAMP * 0.5, y + 0.6, 1.0)
+		var to := frame * Vector3(deck.x + Grounds.RAMP * 0.5, y + 0.6, Grounds.RAMP_FROM + 1.0)
+		for index in range(0, walls.size(), 3):
+			if Geometry3D.segment_intersects_triangle(from, to, walls[index], walls[index + 1], walls[index + 2]) != null:
+				return "has something before the ramp on level %d" % level
+		var edges: Array[Vector3] = []
+		for step in 20:
+			var share := (float(step) + 0.5) / 20.0
+			edges.append(Vector3(0.1, y + 0.5, share * deck.y))
+			edges.append(Vector3(share * wide, y + 0.5, deck.y - 0.1))
+			if level > 0:
+				edges.append(Vector3(share * wide, y + 0.5, 0.1))
+		for edge in edges:
+			if not bays.any(func(bay: Transform3D) -> bool:
+				var local := bay.affine_inverse() * (frame * edge)
+				return absf(local.x) < size.x * 0.5 + 0.05 and local.y > -0.1 and local.y < size.y and local.z > size.z * 0.5 - 0.7 and local.z < size.z * 0.5 + 0.2):
+				return "lacks a panel on level %d at %s" % [level, edge]
+	return ""
 
 
 ## Shut, the leaves of a garage door fill its opening. Open, there is room to walk through.

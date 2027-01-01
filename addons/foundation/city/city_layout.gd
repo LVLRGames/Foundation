@@ -71,7 +71,7 @@ const LENGTHS := {
 	&"classroom": [5.6, 8.0], &"lecture_hall": [8.0, 12.0], &"council_chamber": [7.5, 12.0], &"courtroom": [7.5, 12.0], &"squad_room": [5.5, 9.0],
 	&"library": [5.0, 8.0], &"canteen": [5.0, 9.0], &"mess": [3.4, 5.5], &"laboratory": [5.0, 7.5], &"med_bay": [5.0, 7.5], &"surgery": [4.4, 5.6],
 	&"cells": [3.6, 6.5], &"bunk_room": [3.4, 5.5], &"armoury": [3.0, 4.5], &"engine_hall": [6.0, 16.0], &"great_hall": [8.0, 15.0], &"shrine": [4.4, 7.0],
-	&"hearth_hall": [4.4, 7.0], &"cave": [4.0, 7.0], &"solar": [3.8, 6.0], &"parlour": [4.4, 6.5], &"den": [2.6, 3.8],
+	&"bank": [6.0, 12.0], &"gym": [6.0, 12.0], &"casino": [6.0, 12.0], &"vault": [3.3, 3.8], &"changing": [2.4, 3.4], &"hearth_hall": [4.4, 7.0], &"cave": [4.0, 7.0], &"solar": [3.8, 6.0], &"parlour": [4.4, 6.5], &"den": [2.6, 3.8],
 }
 ## So many of these are enough for one floor; after that the rooms grow.
 const MOST := {&"bedroom": 4, &"small_bedroom": 3, &"den": 3, &"bunk_room": 2, &"stock": 3, &"office": 6}
@@ -80,7 +80,8 @@ const BUILT_AS := {
 	&"classroom": &"open_office", &"lecture_hall": &"open_office", &"council_chamber": &"open_office", &"courtroom": &"open_office", &"squad_room": &"open_office",
 	&"library": &"open_office", &"canteen": &"break_room", &"mess": &"break_room", &"laboratory": &"lab", &"med_bay": &"lab", &"surgery": &"lab", &"cells": &"meeting",
 	&"bunk_room": &"guest_room", &"armoury": &"stock", &"great_hall": &"open_office", &"shrine": &"meeting", &"engine_hall": &"warehouse",
-	&"hearth_hall": &"living_kitchen", &"cave": &"living_kitchen", &"solar": &"living", &"parlour": &"living", &"den": &"small_bedroom",
+	&"bank": &"shop", &"gym": &"shop", &"casino": &"shop", &"cinema": &"warehouse", &"theatre": &"warehouse", &"cinema_foyer": &"shop", &"theatre_foyer": &"shop",
+	&"vault": &"storage", &"changing": &"laundry", &"hearth_hall": &"living_kitchen", &"cave": &"living_kitchen", &"solar": &"living", &"parlour": &"living", &"den": &"small_bedroom",
 }
 ## A floor with bedrooms deeper than this is divided into flats.
 const LODGING := 8.0
@@ -388,7 +389,9 @@ static func _set_out_bands(draft: Draft) -> bool:
 			return false
 		var share := rng.randf_range(0.55, 0.62 if draft.kind == CAFE else 0.75) if draft.kind in FRONT_ROOM else rng.randf_range(0.38, 0.6)
 		var front := clampf((depth - hall) * share, BAND, depth - hall - BAND)
-		if draft.kind in FRONT_ROOM:
+		if draft.plan.has("foyer"):
+			front = clampf(depth * rng.randf_range(0.3, 0.4), 5.0, 7.5)
+		elif draft.kind in FRONT_ROOM or not draft.plan.get("hall", true):
 			# Back rooms do not grow with the size of the shop.
 			front = maxf(front, depth - hall - 7.0)
 		draft.hall0 = draft.t0 + front
@@ -433,6 +436,8 @@ static func _set_out_bands(draft: Draft) -> bool:
 
 
 static func _band_level(draft: Draft, ground: bool) -> Level:
+	if draft.plan.has("foyer"):
+		return _foyer_level(draft)
 	if draft.hall1 - draft.hall0 < 0.1:
 		return _shop_level(draft, ground)
 	var level := _level(draft, ground)
@@ -525,6 +530,28 @@ static func _shop_level(draft: Draft, ground: bool) -> Level:
 		_trim(level, draft, back)
 		if back["b"] - back["a"] > 0.3:
 			_fill_segment(level, draft, back, ground, level.root)
+	return level
+
+
+## A house of plays or films: tickets and refreshments behind the front door, and behind those the hall, across the
+## whole building. Other rooms lie left and right of the foyer, so that nobody has to cross the hall.
+static func _foyer_level(draft: Draft) -> Level:
+	var level := _level(draft, true)
+	var hall: StringName = level.todo.pop_front()
+	var span := Vector2(draft.s0, draft.s1)
+	# The foyer needs room for two counters and a queue, and some on either side of the door.
+	var spare := span.y - span.x - 7.6
+	for side in 2:
+		var free := minf(absf(span[side]) - 2.2, spare)
+		if free >= 2.6:
+			span[side] -= signf(span[side]) * minf(free, 3.6)
+			spare -= minf(free, 3.6)
+	level.root = _cell(level, draft, draft.plan["foyer"], span.x, span.y, draft.t0, draft.hall0)
+	_cell(level, draft, hall, draft.s0, draft.s1, draft.hall0, draft.t1, [level.root])
+	for side: Vector2 in [Vector2(draft.s0, span.x), Vector2(span.y, draft.s1)]:
+		if side.y - side.x > 0.1:
+			_cell(level, draft, level.todo.pop_front(), side.x, side.y, draft.t0, draft.hall0, [level.root])
+	level.todo.clear()
 	return level
 
 
@@ -671,7 +698,7 @@ static func _fill_segment(level: Level, draft: Draft, segment: Dictionary, groun
 		if index == types.size() - 1:
 			end = b
 		# Deep bathrooms become two: one on the hallway, one for the bedroom next door.
-		if type in [&"bathroom", &"wc", &"laundry", &"storage"] and depth > 4.6:
+		if type in [&"bathroom", &"wc", &"laundry", &"storage", &"vault", &"changing"] and depth > 4.6:
 			var split := near + (far - near) * clampf(2.7 / depth, 0.4, 0.6)
 			_cell(level, draft, type, cursor, end, near, split, links)
 			_cell(level, draft, &"ensuite" if type == &"bathroom" else &"storage", cursor, end, split, far)
@@ -1127,6 +1154,11 @@ static func _join(level: Level, index: int, parent: int, optional: bool) -> bool
 	var slots: Array[float] = [length * 0.5]
 	if not public and length > (2.0 if narrow else 3.0):
 		slots = [0.35 + width * 0.5, length - 0.35 - width * 0.5, 0.7 + width * 0.5, length - 0.7 - width * 0.5, length * 0.5]
+	if &"vault" in [cell.use, other.use]:
+		if length < 3.1:
+			return false
+		# Its door is wider than the way through.
+		slots = [length * 0.5]
 	for slot in slots:
 		var middle := best_start + direction * slot
 		var side := direction.orthogonal() * 0.8
@@ -1193,7 +1225,7 @@ static func _mark(level: Level, draft: Draft, obstacles: Array[PackedVector2Arra
 	level.penalty += 60.0 * maxf(0.0, unused / total - 0.03) + 50.0 * maxf(0.0, walked / total - 0.22) + 60.0 * maxf(0.0, stored / total - 0.12)
 	# The first room of a list is what the building is for.
 	for index in level.todo.size():
-		level.penalty += 200.0 if level.todo[index] == level.main else 60.0 if index < 2 else 15.0
+		level.penalty += 200.0 if level.todo[index] in [level.main, &"vault"] else 60.0 if index < 2 else 15.0
 	var needs: Array = []
 	if not level.again.is_empty() or draft.plan.has("ground"):
 		pass

@@ -6,6 +6,7 @@ extends RefCounted
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Letters = preload("res://addons/foundation/city/city_letters.gd")
+const Plans = preload("res://addons/foundation/city/city_plans.gd")
 
 const SHOP := "shop"
 const CAFE := "cafe"
@@ -288,11 +289,14 @@ const DARK: Array[Color] = [Color("2f3438"), Color("7a2230"), Color("1f4f6b"), C
 
 
 ## The brand of a business: {"name", "logo", "face", "pick", "room"}. `number` is the place of its tile among the
-## `tiles` of the city and `used` holds the names and trades that tile already has.
-static func found(kind: StringName, venue: StringName, number: int, tiles: int, used: Dictionary, pick: int) -> Dictionary:
+## `tiles` of the city and `used` holds the names and trades that tile already has. A trade takes premises of `area`
+## square metres only if it can fill them and has room there.
+static func found(kind: StringName, venue: StringName, area: float, number: int, tiles: int, used: Dictionary, pick: int) -> Dictionary:
 	var trades: Array = TRADES.get(Kit.period, [])
 	if venue.is_empty():
 		trades = trades.filter(func(trade: Array) -> bool: return trade[0] == KINDS.get(kind, ""))
+		var fitting := trades.filter(func(trade: Array) -> bool: return Plans.suits(trade[3], area))
+		trades = trades if fitting.is_empty() else fitting
 	else:
 		trades = trades.filter(func(trade: Array) -> bool: return trade[0] == VENUE and trade[3] == venue)
 	if trades.is_empty():
