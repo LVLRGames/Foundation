@@ -85,6 +85,8 @@ const CEILING := 0.2
 ## Wider than the 0.35 m player capsule, so furniture never leaves a hair-width aisle.
 const WALK_RADIUS := 0.5
 const WALK_RADIUS_SMALL := 0.4
+## In a small room with a back door, which is a way out for everybody.
+const WALK_RADIUS_EXIT := 0.45
 
 
 class RoomPlan:
@@ -1112,6 +1114,7 @@ static func _furnish(
 			entry = stops[-1]
 			ahead = inward
 	var in_bay: Array[Dictionary] = pinned.duplicate()
+	var leads_out := false
 	for gate in item.gates if level.index == 0 else []:
 		var a := item.building.footprint[gate["wall"]]
 		var b := item.building.footprint[(gate["wall"] + 1) % item.building.footprint.size()]
@@ -1130,6 +1133,7 @@ static func _furnish(
 					continue
 			# From the wall on, or a shallow cupboard ends up against the door.
 			var sill := middle - inward * 0.95
+			leads_out = leads_out or gate.has("back")
 			doors.append(_door_zone(sill - along * half, sill + along * half, inward, 0.95 + (0.6 if gate.has("back") else minf(GATE_DEPTH, sqrt(room.area) * 0.5)), 0.0))
 			stops.append(middle)
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
@@ -1147,7 +1151,7 @@ static func _furnish(
 	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height, plan.theme)
 	var grid: AStarGrid2D
 	if not stops.is_empty() and (theme.has("center") or theme.has("wall")):
-		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 and plan.theme != &"workshop" else WALK_RADIUS_SMALL)
+		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 and plan.theme != &"workshop" else WALK_RADIUS_EXIT if leads_out else WALK_RADIUS_SMALL)
 		for index in range(stops.size()):
 			stops[index] = _standing_room(grid, stops[index])
 	var small := room.area < SMALL_ROOM
