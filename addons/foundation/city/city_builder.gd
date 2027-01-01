@@ -33,9 +33,9 @@ const TRIM := Color(0.25, 0.37, 0.38)
 const PLASTER := Color(0.93, 0.9, 0.82)
 ## Which of the kit's room linings a room takes. Rooms in neither list are "home" in homes and "public" elsewhere.
 const LININGS := {
-	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy", &"washroom", &"surgery"],
-	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"armoury", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall", &"workshop"],
-	"grand": [&"lobby", &"great_room", &"theatre", &"cinema", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
+	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy", &"washroom", &"surgery", &"changing"],
+	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"armoury", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall", &"workshop", &"vault"],
+	"grand": [&"lobby", &"great_room", &"theatre", &"cinema", &"cinema_foyer", &"theatre_foyer", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
 }
 ## Shapes of ceiling lamps for such rooms, where the period has one.
 const LAMP_SHAPES := {
@@ -1922,9 +1922,13 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 				if level > 0 or absf(x - deck.x * 0.5) > 3.2 + wide / 8.0:
 					face.call(x, y, 2.45, PI, wide / 4.0)
 				face.call(x, y, deck.y - 2.45, 0.0, wide / 4.0)
+			var aside := -PI * 0.5 if frame.basis.determinant() > 0.0 else PI * 0.5
 			for index in 4:
-				# The corners belong to the front and the back.
-				face.call(2.45, y, 4.9 + (float(index) + 0.5) * (deck.y - 9.8) / 4.0, -PI * 0.5 if frame.basis.determinant() > 0.0 else PI * 0.5, (deck.y - 9.8) / 4.0)
+				face.call(2.45, y, 4.9 + (float(index) + 0.5) * (deck.y - 9.8) / 4.0, aside, (deck.y - 9.8) / 4.0)
+			for z: float in [2.45, deck.y - 2.45]:
+				# The bays at the corners face the front and the back, so this side gets a thin one for its panel.
+				var at := Transform3D(basis * Basis(Vector3.UP, aside), frame * Vector3(0.45, y - 0.29, z))
+				context.place(front, at, Vector3(0.96, 1.0, 0.9 / bay.z))
 			context.place(Kit.one_of(&"garage_ramp", pick), Transform3D(basis * Basis(Vector3.UP, PI), frame * Vector3(deck.x + Grounds.RAMP * 0.5, y, (Grounds.RAMP_FROM + Grounds.RAMP_TO) * 0.5)), Vector3((Grounds.RAMP - 0.3) / lane.x, 1.0, (Grounds.RAMP_TO - Grounds.RAMP_FROM) / lane.z))
 		var guard := Color.TRANSPARENT if clad else gray.lightened(0.12)
 		if level > 0:
@@ -1944,9 +1948,10 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 					corners.append(frame * Vector3(x, y + storey - drop, Grounds.RAMP_TO))
 			_add_convex(body, corners)
 			block.call(deck.x, deck.x + 0.15, y, y + storey, Grounds.RAMP_FROM + 1.5, Grounds.RAMP_TO - 1.5, gray)
-		if level > 0:
-			# Rail around the opening at the top of the ramp below.
-			block.call(deck.x, wide, y, y + 1.0, Grounds.RAMP_FROM - 0.1, Grounds.RAMP_FROM, gray, level == levels - 1)
+		if level == levels - 1:
+			# Rails around the opening above the last ramp. On the floors below, the next ramp starts there.
+			block.call(deck.x, wide, y, y + 1.0, Grounds.RAMP_FROM - 0.1, Grounds.RAMP_FROM, gray)
+			block.call(deck.x, deck.x + 0.15, y, y + 1.0, Grounds.RAMP_FROM, Grounds.RAMP_TO - 1.5, gray)
 		for x: float in [-0.15, wide]:
 			block.call(x, x + 0.15, y - 0.55 if level > 0 else low, y + 1.0, 0.0, deck.y, guard if x < 0.0 else gray.lightened(0.12))
 		block.call(0.0, wide, y - 0.55 if level > 0 else low, y + 1.0, deck.y, deck.y + 0.15, guard)

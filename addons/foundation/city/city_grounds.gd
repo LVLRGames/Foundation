@@ -20,6 +20,8 @@ const Style = preload("res://addons/foundation/city/city_style.gd")
 
 const LOT := &"lot"
 ## Depth and height of the kit's loading docks.
+## Places of work larger than this get their goods through a gate of their own, if another street passes them.
+const SERVED := 180.0
 const DOCK := Vector2(1.7, 1.12)
 const GARAGE := &"garage"
 const PARK := &"park"
@@ -155,8 +157,8 @@ const NO_ROAD := 12.0
 
 
 ## The longest side of a plot that lies on a street: {"a", "along", "in", "width", "depth", "gap"}.
-## `gap` is the distance from that side to the edge of the carriageway.
-static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> Dictionary:
+## `gap` is the distance from that side to the edge of the carriageway. `besides` leaves out the side with that "in".
+static func _front(boundary: PackedVector2Array, streets: Array[Dictionary], besides := Vector2.ZERO) -> Dictionary:
 	var best := {}
 	for index in range(boundary.size()):
 		var a := boundary[index]
@@ -172,6 +174,8 @@ static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> 
 			var inward := along.orthogonal()
 			if not Geometry2D.is_point_in_polygon(middle + inward * 0.5, boundary):
 				inward = -inward
+			if inward.dot(besides) > 0.7:
+				continue
 			var depth := 0.0
 			for point in boundary:
 				depth = maxf(depth, (point - a).dot(inward))
@@ -262,6 +266,13 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		yards.append([item, boundary, front])
 		if not item.building.get_meta(&"need", &"") in [&"fuel", &"castle"]:
 			_pave(site, item, boundary, front, rng)
+			if item.enterable and item.kind != Layout.HOUSE and item.look.family.is_empty() and not item.building.has_meta(&"church"):
+				if item.kind in [Layout.SHOP, Layout.CAFE, Layout.OFFICE, Layout.CLINIC] and item.building.footprint_area > SERVED and not item.look.venue in [&"cinema", &"theatre", &"bank"]:
+					# Deliveries come from the other street.
+					var side := _front(boundary, lines, front["in"])
+					if not side.is_empty():
+						_gates(site, item, side, true)
+				_exits(site, item, boundary, front)
 		if item.building.has_meta(&"mall"):
 			var mall: Dictionary = item.building.get_meta(&"mall")
 			var ground: Transform2D = mall["frame"]
@@ -556,10 +567,44 @@ static func _back_doors(site: Site, item: RefCounted, boundary: PackedVector2Arr
 				site.block(claim)
 
 
+## Where a place of work has room for a door at the back or else beside it: up to three, of which its rooms decide.
+static func _exits(site: Site, item: RefCounted, boundary: PackedVector2Array, front: Dictionary) -> void:
+	var footprint: PackedVector2Array = item.building.footprint
+	var door: Vector2 = (item.door_start + item.door_end) * 0.5
+	for rear: bool in [true, false]:
+		for index in footprint.size():
+			var a := footprint[index]
+			var b := footprint[(index + 1) % footprint.size()]
+			var along := (b - a).normalized()
+			var length := a.distance_to(b)
+			var out := along.orthogonal()
+			if Geometry2D.is_point_in_polygon((a + b) * 0.5 + out * 0.2, footprint):
+				out = -out
+			var facing := out.dot(front["in"])
+			if (facing > 0.7) != rear or facing < -0.3 or Rows.shared(item.building, (a + b) * 0.5) or Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) < 0.1:
+				continue
+			var x := 1.3
+			while x < length - 1.3 and item.backs.size() < 3:
+				var at := a + along * x
+				var drop: float = item.base() - site.height(at + out * 1.2)
+				var run := maxf(0.6, drop * 1.5)
+				var claim := PackedVector2Array([at - along * 0.85 + out * 0.35, at + along * 0.85 + out * 0.35, at + along * 0.85 + out * (run + 1.1), at - along * 0.85 + out * (run + 1.1)])
+				if drop < 0.0 or drop > 1.2 or not site.is_free(claim) or not Geometry2D.clip_polygons(claim, boundary).is_empty():
+					x += 0.6
+					continue
+				var foot := at + out * run
+				var ramp := {"top": Vector3(at.x, item.base(), at.y), "bottom": Vector3(foot.x, site.height(foot), foot.y), "width": 1.6, "thickness": 0.3, "slope_degrees": 34.0, "beveled": false}
+				if drop > 0.2:
+					ramp["steps"] = maxi(2, roundi(drop / 0.17))
+				item.backs.append({"wall": index, "x": x, "asset": &"", "back": run, "porch": &"", "exit": true, "ramp": ramp})
+				site.block(claim)
+				x += 4.2
+
+
 ## Garage doors go where lorries can drive straight in from the street: in a row on the longest wall that faces
 ## it, as far from the front door as they can. Each has a ramp up to the floor and a drive to the road. A gas
-## station has one, where its front leaves it open.
-static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
+## station has one, where its front leaves it open, and so does the stockroom of a shop, for which this is `service`.
+static func _gates(site: Site, item: RefCounted, front: Dictionary, service := false) -> void:
 	var asset := Style.gate_for(item)
 	if asset.is_empty():
 		return
@@ -587,7 +632,9 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 			from_start = true
 			x = a.distance_to(door) + bay
 			last = x + 0.1
-		while x < last and row.size() < clampi(floori(length / 8.0), 1, 3):
+		if service and door.is_finite() and Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) < 0.1:
+			continue
+		while x < last and row.size() < (1 if service else clampi(floori(length / 8.0), 1, 3)):
 			var at := a + along * (x if from_start else length - x)
 			var deep: float = (at - front["a"]).dot(front["in"]) + front["gap"]
 			if bay != 0.0:
@@ -618,7 +665,8 @@ static func _gates(site: Site, item: RefCounted, front: Dictionary) -> void:
 		# A floor high above the yard has a dock that vans back up to. One gate keeps a ramp.
 		var head := Vector2(gate["ramp"]["top"].x, gate["ramp"]["top"].z)
 		var rise := floor_height - site.height(head - front["in"] * 2.0)
-		if gate != best[0] and rise > 0.55 and rise < DOCK.y and Kit.GROUPS.has(&"loading_dock"):
+		gate["service"] = service
+		if (service or gate != best[0]) and rise > 0.55 and rise < DOCK.y and Kit.GROUPS.has(&"loading_dock"):
 			var edge: Vector2 = head - front["in"] * DOCK.x
 			gate["dock"] = Kit.one_of(&"loading_dock", item.look.pick, item.look.era)
 			gate["sunk"] = DOCK.y
@@ -1018,5 +1066,7 @@ static func _back_lane(site: Site, item: RefCounted, boundary: PackedVector2Arra
 	var x := span.x + 1.4
 	for type: StringName in [&"utility_box", &"dumpster_dumpster", &"dumpster_wheelie", &"dumpster_wheelie", &"pallets"]:
 		var size := y.size(type)
-		y.put(type, x + size.x * 0.5, back + size.z * 0.5 + 0.25, Places.IN, 0.0)
+		# Beside the back doors, not before them.
+		while x < span.y - size.x and not y.put(type, x + size.x * 0.5, back + size.z * 0.5 + 0.25, Places.IN, 0.0):
+			x += 0.6
 		x += size.x + 0.3

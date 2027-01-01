@@ -655,7 +655,7 @@ static func _plan_levels(result: Gen.AreaResult, item: BuildingPlan, seed: int, 
 	if Style.workshop_gate(item) != 0.0 and not item.gates.is_empty():
 		var a := item.building.footprint[item.gates[0]["wall"]]
 		workshop = a.move_toward(item.building.footprint[(item.gates[0]["wall"] + 1) % item.building.footprint.size()], item.gates[0]["x"])
-	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop, Plans.of(item.kind, item.need))
+	var layout := Layout.generate(item.building.footprint, item.door_start, item.door_end, item.building.floor_count, Layout.CHURCH if item.building.has_meta(&"church") else item.kind, seed, obstacles, window_centers, item.look.era == Style.NEW, District.level()["motor"], workshop, Plans.of(item.kind, item.need, item.look.venue))
 	if not layout.stairs.is_empty():
 		var corner: Vector2 = layout.stairs["corner"]
 		item.stairs = {"corner": layout.frame * corner, "run": layout.frame.basis_xform(layout.stairs["run"]), "side": layout.frame.basis_xform(layout.stairs["side"]), "width": layout.stairs["width"]}
@@ -723,10 +723,18 @@ static func _plan_level(result: Gen.AreaResult, item: BuildingPlan, layout: Layo
 # --- Shop fronts, garage doors and all doors that open.
 
 const BLIND_ROOMS: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"storage", &"laundry", &"stairs", &"elevator", &"void"]
+## No way out of a building leads through these.
+const NO_EXIT: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"stairs", &"elevator", &"void"]
+## Back rooms that can take deliveries.
+const STORES: Array[StringName] = [&"stock", &"storage", &"office", &"laundry", &"break_room", &"meeting", &"study"]
+## Nor does a garage door open into these.
+const NO_GATE: Array[StringName] = [&"bathroom", &"ensuite", &"wc", &"stairs", &"elevator", &"void", &"bedroom", &"small_bedroom", &"guest_room", &"study", &"office", &"exam", &"lab", &"meeting", &"laundry"]
 ## Makes of trusses and beams that suit a warehouse as well as a church.
 const SOBER: Array[String] = ["steel_glass", "tiled_white", "oak_brass", "iron_bound", "frontier_plank", "hull_panel", "rust_sheet"]
 ## Nobody looks out of these, and no daylight falls on the screen.
 const DARK_ROOMS: Array[StringName] = [&"cinema", &"theatre"]
+## The floor that the door of a vault needs to swing: [depth, how much wider than the way through on either side].
+const VAULT_SWING := [2.9, 1.0]
 
 ## Shop fronts come with the ground floor, or without one for a closed building. Each floor then says where its
 ## inner walls meet them, and a garage door that an inner wall would cut in two is bricked up.
@@ -749,15 +757,34 @@ static func _plan_fronts(item: BuildingPlan, level: LevelPlan) -> void:
 			if front["wall"] == wall["index"]:
 				front["shut"][level.index] = taken + _spans_of(level, wall, func(plan: RoomPlan) -> bool: return plan.theme in DARK_ROOMS)
 		if level.index == 0:
+			var private := taken + _spans_of(level, wall, func(plan: RoomPlan) -> bool: return plan.type in NO_EXIT or plan.theme == &"vault" or plan.flat != 0)
+			private.append_array([Vector2(-1.0, 0.7), Vector2(wall["length"] - 0.7, wall["length"] + 1.0)])
+			var opens := func(gate: Dictionary, half: float, never: Array[StringName]) -> bool:
+				var inside: Vector2 = a + wall["along"] * gate["x"] - wall["out"] * 1.2
+				return not private.any(func(span: Vector2) -> bool: return span.x < gate["x"] + half and span.y > gate["x"] - half) and level.rooms.any(func(plan: RoomPlan) -> bool:
+					# All of it, not half of it next door, and with nothing between the wall and the room.
+					return not plan.type in never and [-half, 0.0, half].all(func(aside: float) -> bool: return [0.0, 0.7].all(func(back: float) -> bool: return Geometry2D.is_point_in_polygon(inside + wall["along"] * aside + wall["out"] * back, plan.room.boundary))))
 			item.gates = item.gates.filter(func(gate: Dictionary) -> bool:
-				return gate["wall"] != wall["index"] or not taken.any(func(span: Vector2) -> bool: return span.x < gate["x"] + GATE.x * 0.5 and span.y > gate["x"] - GATE.x * 0.5))
+				if gate["wall"] != wall["index"] or not gate.get("service", false):
+					return gate["wall"] != wall["index"] or opens.call(gate, GATE.x * 0.5, NO_GATE)
+				# Goods come in by a room at the back, whatever that was meant to be.
+				var inside: Vector2 = a + wall["along"] * gate["x"] - wall["out"] * 1.2
+				for plan in level.rooms:
+					if plan.type in STORES and Geometry2D.is_point_in_polygon(inside, plan.room.boundary) and opens.call(gate, GATE.x * 0.5, NO_EXIT):
+						plan.type = &"stock"
+						plan.theme = item.look.rooms.get(&"stock", &"stock")
+						return true
+				return false)
 			var solid := taken + _blind_wall(level, wall)
 			# From a room for everyone, or else from a bedroom with a deck in front of it.
-			for private: bool in [false, true]:
-				for gate in item.backs:
+			for gate in item.backs:
+				if gate.has("exit") and gate["wall"] == wall["index"] and not item.gates.any(func(other: Dictionary) -> bool: return other.has("back")) and opens.call(gate, 0.8, NO_EXIT):
+					item.gates.append(gate)
+			for asleep: bool in [false, true]:
+				for gate in item.backs if item.kind == Layout.HOUSE else []:
 					var spot: Vector2 = a + wall["along"] * gate["x"] - wall["out"] * 1.2
 					if gate["wall"] == wall["index"] and item.gates.is_empty() and not solid.any(func(span: Vector2) -> bool: return span.x < gate["x"] + BACK_DOOR.x and span.y > gate["x"] - BACK_DOOR.x) \
-							and level.rooms.any(func(plan: RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(spot, plan.room.boundary) and (not plan.type in Layout.PRIVATE or private and gate["porch"].is_empty())):
+							and level.rooms.any(func(plan: RoomPlan) -> bool: return Geometry2D.is_point_in_polygon(spot, plan.room.boundary) and (not plan.type in Layout.PRIVATE or asleep and gate["porch"].is_empty() and not plan.type in NO_EXIT)):
 						item.gates.append(gate)
 
 
@@ -799,7 +826,7 @@ static func _plan_doors(item: BuildingPlan) -> void:
 					item.doors.append({"level": 0, "kind": &"street", "asset": StringName(item.look.pieces["door"]), "scale": Vector3(BACK_DOOR.x / Style.KIT_DOOR.x, BACK_DOOR.y / Style.KIT_DOOR.y, 1.0), "into": -1.0, "open": false, "frame": hung})
 					continue
 				# Work goes on behind the first one.
-				item.doors.append({"level": 0, "kind": &"gate", "asset": gate["asset"], "scale": Vector3(1.0, gate_scale(item, gate["asset"]), 1.0), "into": 1.0, "open": gate == item.gates[0], "frame": hung})
+				item.doors.append({"level": 0, "kind": &"gate", "asset": gate["asset"], "scale": Vector3(1.0, gate_scale(item, gate["asset"]), 1.0), "into": 1.0, "open": gate == item.gates[0] and (not gate.get("service", false) or hash(item.building.stable_id) % 4 == 0), "frame": hung})
 	for level in item.levels:
 		var rooms: Dictionary = {}
 		for plan in level.rooms:
@@ -828,16 +855,25 @@ static func _plan_room_door(item: BuildingPlan, level: LevelPlan, portal: Founda
 	if inner.type in SHUT_ROOMS or stairs or (item.kind == Layout.OFFICE and not inner.type in GLAZED_ROOMS):
 		names = PLAIN_MAKES
 	var asset := _door_make(names, double, item.look.era, hash(String(item.building.stable_id)))
+	var into := _inward(inner.room.boundary, portal.start, portal.end)
+	var vault := Kit.one_of(&"vault_door", hash(String(item.building.stable_id)), item.look.era)
+	if inner.theme == &"vault" and not vault.is_empty():
+		# It stands on the wall of the hall and swings out into that.
+		var at := (portal.start + portal.end) * 0.5 - into * PARTITION * 0.5
+		item.doors.append({
+			"level": level.index, "kind": &"vault", "asset": vault, "scale": Vector3(portal.width / 1.125, 1.0, 1.0), "into": 1.0, "open": hash(item.building.stable_id) % 3 == 0,
+			"frame": Transform3D(Basis(Vector3.UP, atan2(-into.x, -into.y)), Vector3(at.x, level.elevation, at.y)),
+		})
+		return
 	if asset.is_empty():
 		return
-	var into := _inward(inner.room.boundary, portal.start, portal.end)
 	var facing := into
 	var hinge := portal.start if _corner_near(portal.start, inner.room.boundary) < _corner_near(portal.end, inner.room.boundary) else portal.end
 	var middle := (portal.start + portal.end) * 0.5
 	# Leaves hang on the left of their frame.
 	if Vector2(-facing.y, facing.x).dot(hinge - middle) < 0.0:
 		facing = -facing
-	var open := not (inner.type in SHUT_ROOMS or a.flat != b.flat)
+	var open := not (inner.type in SHUT_ROOMS or a.flat != b.flat or a.theme in DARK_ROOMS or b.theme in DARK_ROOMS)
 	if open and private == 2 and not stairs:
 		open = posmod(hash(String(portal.portal_id)), 5) < 2
 	item.doors.append({
@@ -1059,13 +1095,18 @@ static func _furnish(
 	var ahead := Vector2.ZERO
 	if entry_point.is_finite():
 		stops.append(entry_point)
-		doors.append(_door_zone(item.door_start, item.door_end, _inward(item.building.footprint, item.door_start, item.door_end), DOOR_DEPTH + 0.4, 0.25))
+		# Whoever comes in sees the room before they meet the first thing in it.
+		var hall: bool = item.kind != Layout.HOUSE and room.area > SMALL_ROOM * 4.0
+		doors.append(_door_zone(item.door_start, item.door_end, _inward(item.building.footprint, item.door_start, item.door_end), clampf(sqrt(room.area) * 0.32, DOOR_DEPTH + 0.4, 3.4) if hall else DOOR_DEPTH + 0.4, 0.6 if hall else 0.25))
 		ahead = _inward(item.building.footprint, item.door_start, item.door_end)
 	for portal in level.portals:
 		if not (portal.room_a_id == room.room_id or portal.room_b_id == room.room_id):
 			continue
 		var inward := _inward(room.boundary, portal.start, portal.end)
-		doors.append(_door_zone(portal.start, portal.end, inward, DOOR_DEPTH if room.area > SMALL_ROOM * 0.7 else 1.0, 0.0))
+		if plan.theme != &"vault" and level.rooms.any(func(other: RoomPlan) -> bool: return other.theme == &"vault" and other.room.room_id in [portal.room_a_id, portal.room_b_id]):
+			doors.append(_door_zone(portal.start, portal.end, inward, VAULT_SWING[0], VAULT_SWING[1]))
+		else:
+			doors.append(_door_zone(portal.start, portal.end, inward, DOOR_DEPTH if room.area > SMALL_ROOM * 0.7 else 1.0, 0.0))
 		stops.append((portal.start + portal.end) * 0.5 + inward * 0.6)
 		if ahead == Vector2.ZERO:
 			entry = stops[-1]
@@ -1087,7 +1128,9 @@ static func _furnish(
 					var frame := Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(at.x, elevation, at.y))
 					in_bay.append({"asset": car, "transform": frame, "size": Kit.SIZES[car], "id": StringName("%s_car" % room.room_id)})
 					continue
-			doors.append(_door_zone(middle - along * half, middle + along * half, inward, 0.6 if gate.has("back") else minf(GATE_DEPTH, sqrt(room.area) * 0.5), 0.0))
+			# From the wall on, or a shallow cupboard ends up against the door.
+			var sill := middle - inward * 0.95
+			doors.append(_door_zone(sill - along * half, sill + along * half, inward, 0.95 + (0.6 if gate.has("back") else minf(GATE_DEPTH, sqrt(room.area) * 0.5)), 0.0))
 			stops.append(middle)
 	# Every entry of `groups` is {"pieces": Array[Dictionary], "shapes": Array[PackedVector2Array]}.
 	var groups: Array[Dictionary] = []
