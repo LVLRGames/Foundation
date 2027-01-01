@@ -1,0 +1,36 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://demo/capsule_player.gd" id="1_player"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
+radius = 0.35
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial_player"]
+albedo_color = Color(0.18, 0.48, 0.72, 1)
+roughness = 0.8
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_player"]
+material = SubResource("StandardMaterial_player")
+radius = 0.35
+height = 1.8
+
+[node name="CapsulePlayer" type="CharacterBody3D"]
+collision_mask = 3
+floor_max_angle = 0.872665
+floor_snap_length = 0.4
+safe_margin = 0.02
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("CapsuleShape_player")
+
+[node name="BodyMesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("CapsuleMesh_player")
+
+[node name="Head" type="Node3D" parent="."]
+position = Vector3(0, 0.58, 0)
+
+[node name="Camera3D" type="Camera3D" parent="Head"]
+near = 0.05
+far = 1600.0

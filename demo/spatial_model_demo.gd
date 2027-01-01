@@ -3,10 +3,13 @@ extends Node3D
 @onready var world: FoundationWorld = $FoundationWorld
 @onready var debug_view: FoundationDebugView = $FoundationWorld/FoundationDebugView
 @onready var camera: Camera3D = $Camera3D
+@onready var city_runtime: FoundationCityRuntimeAdapter = $CityRuntime
+@onready var player: FoundationCapsulePlayer = $Player
 @onready var control_panel: Control = $UI/Margin
 @onready var panel_toggle_button: Button = %PanelToggleButton
 @onready var record_options: OptionButton = %RecordOptions
 @onready var status_label: Label = %StatusLabel
+@onready var mode_label: Label = %ModeLabel
 
 var terrain_data: FoundationTerrainData
 var terrain_origin_cell := Vector2i(-64, -64)
@@ -21,6 +24,7 @@ var site_feature_result: FoundationSiteFeatureGenerationResult
 var interior_result: FoundationInteriorGenerationResult
 var traffic_result: FoundationTrafficMetadataGenerationResult
 var authoring_session := FoundationAuthoringSession.new()
+var walk_mode := true
 
 
 func _ready() -> void:
@@ -61,16 +65,26 @@ func _ready() -> void:
 	debug_view.show_interiors = %InteriorToggle.button_pressed
 	debug_view.show_traffic_metadata = %TrafficToggle.button_pressed
 	debug_view.rebuild()
+	# Keep the expensive inspection buffers available for the existing demo and
+	# editor contracts, but start the playable view free of overlapping planning
+	# lines. The Debug rendering toggle restores them explicitly.
+	debug_view.visible = %DebugToggle.button_pressed
 	camera.look_at(Vector3.ZERO, Vector3.UP)
+	_rebuild_playable_city(true)
+	_set_walk_mode(true)
 	_update_status()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_event := event as InputEventKey
-		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_H:
-			_toggle_control_panel()
-			get_viewport().set_input_as_handled()
+		if key_event.pressed and not key_event.echo:
+			if key_event.keycode == KEY_H:
+				_toggle_control_panel()
+				get_viewport().set_input_as_handled()
+			elif key_event.keycode == KEY_F:
+				_set_walk_mode(not walk_mode)
+				get_viewport().set_input_as_handled()
 
 
 func _add_synthetic_records() -> void:
@@ -349,6 +363,8 @@ func _bind_controls() -> void:
 func _toggle_control_panel() -> void:
 	control_panel.visible = not control_panel.visible
 	panel_toggle_button.text = "Hide controls (H)" if control_panel.visible else "Show controls (H)"
+	if walk_mode:
+		player.set_control_enabled(not control_panel.visible, not control_panel.visible)
 
 
 func _populate_record_options() -> void:
@@ -362,6 +378,7 @@ func _populate_record_options() -> void:
 
 func _debug_toggled(enabled: bool) -> void:
 	debug_view.set_debug_enabled(enabled)
+	debug_view.visible = enabled
 	if enabled:
 		debug_view.rebuild()
 	_update_status()
@@ -496,6 +513,7 @@ func _regenerate_selected_stage() -> void:
 			traffic_result = FoundationTrafficMetadataGenerator.generate(world.world_data)
 	authoring_session.reapply_all(world.world_data)
 	_populate_record_options()
+	_rebuild_playable_city(true)
 	_rebuild_debug()
 
 
@@ -519,6 +537,7 @@ func _clear_road_data() -> void:
 		if block.authorship_state == FoundationSpatialRecord.AuthorshipState.GENERATED:
 			world.world_data.unregister_record(block.stable_id)
 	_populate_record_options()
+	_rebuild_playable_city(true)
 	_rebuild_debug()
 
 
@@ -579,6 +598,7 @@ func _selected_target_id() -> StringName:
 
 func _show_authoring_result(result: FoundationAuthoringResult) -> void:
 	_populate_record_options()
+	_rebuild_playable_city(true)
 	_rebuild_debug()
 	if result != null:
 		var impact := PackedStringArray()
@@ -587,6 +607,42 @@ func _show_authoring_result(result: FoundationAuthoringResult) -> void:
 		status_label.text = ("OK: " if result.success else "ERROR: ") + result.message
 		if not impact.is_empty():
 			status_label.text += " Impact: %s. No generators ran." % ", ".join(impact)
+
+
+func _rebuild_playable_city(respawn_player := false) -> void:
+	if terrain_data == null or world.world_data == null:
+		city_runtime.clear_runtime()
+		return
+	var result := city_runtime.rebuild(world.world_data, terrain_data, terrain_origin_cell)
+	if not result.success:
+		push_error("Playable-city projection failed: %s" % "; ".join(result.errors))
+		return
+	if respawn_player:
+		var spawn_position := FoundationPlayableSpawn.find_spawn(
+			world.world_data,
+			terrain_data,
+			terrain_origin_cell,
+			player.capsule_height,
+			player.capsule_radius
+		)
+		if spawn_position.is_finite():
+			player.global_position = spawn_position
+			player.velocity = Vector3.ZERO
+
+
+func _set_walk_mode(enabled: bool) -> void:
+	walk_mode = enabled
+	if walk_mode:
+		camera.current = false
+		player.get_view_camera().make_current()
+		player.set_control_enabled(not control_panel.visible, not control_panel.visible)
+		mode_label.text = "WALK  WASD / Shift / Space / mouse  |  F: fly  H: controls"
+	else:
+		camera.global_transform = player.get_view_camera().global_transform
+		player.set_control_enabled(false, false)
+		camera.make_current()
+		camera.call("set_look_active", false)
+		mode_label.text = "FLY  RMB + WASD / Q E / wheel  |  F: walk  H: controls"
 
 
 func _demo_interior_request() -> FoundationInteriorGenerationRequest:
