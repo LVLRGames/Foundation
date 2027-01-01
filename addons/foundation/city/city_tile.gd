@@ -45,7 +45,12 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 		Gen._add_road(result, street["key"], street["a"], street["b"], FoundationRoadEdge.CLASS_COLLECTOR if street["avenue"] else FoundationRoadEdge.CLASS_LOCAL)
 	if zone == Region.WILD:
 		return result
-	FoundationBlockExtractor.generate(result.world)
+	# Both streets round the point where they meet. Once in a while to different ones, and the blocks around it are lost.
+	var rounding := FoundationBlockGenerationProfile.new()
+	for step: float in [rounding.point_quantization, 0.013, 0.017, 0.023]:
+		rounding.point_quantization = step
+		if not FoundationBlockExtractor.generate(result.world, rounding).diagnostics.any(func(trouble: Dictionary) -> bool: return trouble["kind"] == &"non_simple_face"):
+			break
 	FoundationParcelSubdivider.generate(result.world, _parcels(zone, density, facts))
 	if region.has_river(tile):
 		# Nobody owns the river.

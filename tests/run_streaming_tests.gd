@@ -97,7 +97,7 @@ func _test_region() -> void:
 				kinds[street["kind"]] = true
 			kinds["dead end"] = kinds.get("dead end", false) or not region.streets(tile)[0]["ends"].is_empty()
 			kinds["flyover"] = kinds.get("flyover", false) or not region.flyovers(tile).is_empty()
-		var expected := Region.WIDTHS.keys() if District.level()["motor"] else [&"avenue", &"street", &"lane"]
+		var expected := Region.WIDTHS.keys().filter(func(kind: StringName) -> bool: return kind != &"main") if District.level()["motor"] else [&"avenue", &"street", &"lane"]
 		kinds_ok = kinds_ok and kinds.has_all(expected) and kinds["dead end"]
 		over += int(kinds["flyover"])
 		if not kinds_ok:

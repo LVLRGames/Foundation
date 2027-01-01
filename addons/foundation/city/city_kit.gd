@@ -62,6 +62,14 @@ const WIDE_FRONTS: PackedStringArray = ["mall_front", "station_front"]
 const GLAZED: PackedStringArray = ["tower_wall", "tower_base", "tower_entrance"]
 const VERSIONS: PackedStringArray = ["_amber", "_green", "_3x3", "_4x4"]
 
+## Concrete, gravel and stone are grey in the kit's plans, but violet in its palette. Ramps of five tones from
+## dark to light that stand in, by the middle tone they replace, and the warmer one for loose gravel.
+const NEUTRAL := {
+	"615f84": ["434549", "434549", "626871", "828b98", "828b98"],
+	"7a7799": ["626871", "626871", "828b98", "a6aeba", "a6aeba"], "8690b2": ["828b98", "828b98", "a6aeba", "cdd2da", "cdd2da"],
+}
+const GRAVEL := "9e8c79"
+
 static var period := &""
 static var _catalog: Dictionary
 static var _indoor: Dictionary
@@ -81,6 +89,8 @@ static var SOLID: Dictionary
 ## Looks of buildings by "<district>_<age>", and what each purpose of a building needs.
 static var STYLES: Dictionary
 static var PURPOSES: Dictionary
+## The colour that walls, roofs and families of towers have from afar.
+static var SEEN: Dictionary
 ## Walls that are nothing but ivy.
 static var LEAFY: Array
 ## Names of pieces by furniture style and type.
@@ -102,6 +112,9 @@ static func use(name: StringName) -> Dictionary:
 	PURPOSES = _catalog["purposes"]
 	FURNITURE = _catalog["furniture"]
 	TONES = _catalog["tones"]
+	for surface: String in TONES:
+		TONES[surface] = NEUTRAL[TONES[surface]][2] if NEUTRAL.has(TONES[surface]) else TONES[surface]
+	TONES["ground_gravel"] = GRAVEL
 	finishes = _catalog["finishes"]
 	PIECES = {}
 	TYPES = {}
@@ -110,6 +123,8 @@ static func use(name: StringName) -> Dictionary:
 		var piece: Dictionary = _catalog["pieces"][id]
 		if FOREIGN.get(period, []).any(func(start: String) -> bool: return id.begins_with(start)):
 			continue
+		if NEUTRAL.has(piece["color"]):
+			piece["color"] = NEUTRAL[piece["color"]][2]
 		PIECES[StringName(id)] = piece
 		TYPES[piece["type"]] = true
 		if piece.has("family") and not id.contains("@"):
@@ -120,6 +135,7 @@ static func use(name: StringName) -> Dictionary:
 		if PIECES.has(StringName(id)):
 			PIECES[StringName(id)]["faces"] = baked["faces"][id]
 	LEAFY = baked.get("leafy", [])
+	SEEN = baked.get("seen", {})
 	# Tower pieces have no twin without glass in the kit: mesh() makes it.
 	for id: StringName in PIECES.keys():
 		if PIECES[id]["type"] in GLAZED and PIECES[id].has("glass"):
@@ -239,6 +255,14 @@ static func _unglazed(source: Mesh, glass: Array) -> Mesh:
 func warm() -> void:
 	for asset: StringName in SIZES:
 		mesh(asset)
+
+## Takes the violet out of the greys of a palette.
+static func neutralise(palette: Image) -> void:
+	for row in palette.get_height():
+		var ramp: Array = NEUTRAL.get(palette.get_pixel(2, row).to_html(false), [])
+		for tone in ramp.size():
+			palette.set_pixel(tone, row, Color(ramp[tone]))
+
 
 ## Pattern and palette row of a wall, roof or ground.
 func surface(name: String) -> Vector2:

@@ -106,6 +106,7 @@ func _test_city(region: Region) -> void:
 	var missing := PackedStringArray()
 	var closed := PackedStringArray()
 	var empty := PackedStringArray()
+	var lost := PackedStringArray()
 	var crowded := PackedStringArray()
 	var living := 0.0
 	var buildings := 0
@@ -115,9 +116,11 @@ func _test_city(region: Region) -> void:
 	var nameless := PackedStringArray()
 	for tile in region.city_tiles():
 		var needs := region.needs(tile)
+		var result := Tile.generate(region, tile)
+		if region.zone(tile) != Region.WILD and result.world.get_blocks().reduce(func(sum: float, block: FoundationBlockRecord) -> float: return sum + block.area, 0.0) < 0.97 * Region.tile_rect(tile).get_area():
+			lost.append(str(tile))
 		if needs.is_empty() and Kit.period != Kit.MODERN:
 			continue
-		var result := Tile.generate(region, tile)
 		var plan := Planner.survey(result)
 		for item in plan.buildings:
 			buildings += 1
@@ -164,6 +167,7 @@ func _test_city(region: Region) -> void:
 	_check(closed.is_empty(), "every service is open %s" % closed)
 	_check(shut * 100 <= buildings, "%d of %d buildings have stairs to the door, and %d have no room for them" % [stairs, buildings, shut])
 	_check(empty.is_empty(), "they are furnished for what they do %s" % empty)
+	_check(lost.is_empty(), "every tile is divided into blocks without a gap %s" % lost)
 	_check(crowded.is_empty(), "nothing on their grounds stands in the way of anything else %s" % crowded)
 	if Kit.period == Kit.MODERN:
 		_check(absf(living / people - 1.0) < 0.25, "about %d people live there, and the plan reckoned with %d" % [living, people])

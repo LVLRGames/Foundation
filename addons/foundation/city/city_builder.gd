@@ -95,6 +95,8 @@ const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilast
 	"tower_band_corner_outer", "tower_band_corner_wide", "tower_band_corner_inner", "tower_ledge_corner_outer", "tower_ledge_corner_wide", "tower_ledge_corner_inner", "mansard", "sign", "corner", "entrance"]
 ## Nor are things lower than this.
 const LOW := 0.7
+## Lawns and squares larger than this, in square metres, are there in the distance too.
+const FAR_PATCH := 80.0
 
 
 ## Triangle buffers for one pattern and palette row of the shared material.
@@ -113,6 +115,7 @@ class Surface:
 	## Which colour of the palette is nearest to a colour, and the middle tone of every palette row.
 	static var _nearest := PackedByteArray()
 	static var _middle := PackedColorArray()
+	static var _rows: Dictionary = {}
 
 	func _init(p_look: Vector2) -> void:
 		look = p_look
@@ -122,11 +125,18 @@ class Surface:
 		for row in palette.get_height():
 			middle.append(palette.get_pixel(2, row))
 		_middle = middle
+		_rows = {}
+		for row in range(Pixel.LAYERS.size(), middle.size()):
+			if not _rows.has(middle[row]):
+				_rows[middle[row]] = row
 		_nearest = nearest.get_data()
 
 	static func row_for(row: int, tone: Color) -> int:
 		if tone == Color.WHITE:
 			return row
+		if row == Pixel.LAYERS.size() and _rows.has(tone):
+			# Paint in a colour of the palette is that colour, the table of the nearest ones is coarser.
+			return _rows[tone]
 		var want := (_middle[row] * tone).clamp()
 		return Pixel.LAYERS.size() + Pixel.FIXED.size() + _nearest[roundi(want.g * 31.0) * 1024 + roundi(want.b * 31.0) * 32 + roundi(want.r * 31.0)]
 
@@ -280,6 +290,7 @@ class Assets:
 		var box := load("res://addons/foundation/city/pixel/patterns.res") as Resource
 		var patterns := Texture2DArray.new()
 		patterns.create_from_images(Array(box.get_meta(&"images"), TYPE_OBJECT, &"Image", null))
+		Kit.neutralise(box.get_meta(&"palette"))
 		Surface.use_palette(box.get_meta(&"nearest"), box.get_meta(&"palette"))
 		door.albedo_color = Surface.snap(STEEL.darkened(0.2))
 		wire.albedo_color = Surface.snap(Color(0.09, 0.09, 0.1))
@@ -329,6 +340,7 @@ class Assets:
 		road.set_shader_parameter(&"bare", float(Pixel.LAYERS.find("asphalt")))
 		for name: String in Kit.TONES:
 			looks[name] = kit.surface(name)
+		looks["ground_gravel"].y = Surface.row_for(Pixel.LAYERS.size(), Color(Kit.GRAVEL))
 		var plain := Vector2(Pixel.LAYERS.find("plain"), Pixel.LAYERS.size())
 		for name: String in ["paint", "ground", "indoor"]:
 			looks[name] = plain
@@ -338,7 +350,9 @@ class Assets:
 		looks["indoor_floor"] = looks[District.level().get("floor", "")] if District.level().has("floor") else Vector2(Pixel.LAYERS.find("planks"), Pixel.LAYERS.size() + 1)
 		if District.level().has("road"):
 			road.set_shader_parameter(&"bare", looks[District.level()["road"]].x)
-			road.set_shader_parameter(&"dye", Color(Kit.TONES[District.level()["road"]]))
+			var dust := District.road_color()
+			# As numbers: what is called a colour would be turned into a linear one on the way.
+			road.set_shader_parameter(&"dye", Vector4(dust.r, dust.g, dust.b, 1.0))
 
 	func warm() -> void:
 		kit.warm()
@@ -499,6 +513,9 @@ static func build_waterside(context: Context, root: Node3D, region: Region) -> A
 ## everything else that covers the ground.
 static func build_roads(result: Gen.AreaResult, root: Node3D, assets: Assets, plan: Planner.CityPlan = null) -> void:
 	var paving: String = District.level().get("walk", WALK)
+	if District.level().has("boards") and result.has_meta(&"region") and result.get_meta(&"region").zone(Region.tile_at(result.rect.get_center())) == Region.COMMERCIAL:
+		# In front of shops in the Old West one walks on boards, above the mud.
+		paving = District.level()["boards"]
 	var surfaces := {"ground": assets.surface("ground"), paving: assets.surface(paving)}
 	var streets := Streets.lines(result)
 	var laying := Paving.new(result, surfaces["ground"], surfaces[paving])
@@ -1907,6 +1924,7 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 	var surfaces := {"far": assets.surface("far"), "paint": assets.surface("paint")}
 	for item in plan.buildings:
 		var look: Style.Look = item.look
+		var tone := Color(Kit.SEEN[look.family]) if not look.family.is_empty() else Color(Kit.SEEN[look.wall]) * look.wall_color
 		var base := item.building.base_elevation
 		var top := base + item.building.height
 		var footprint := item.building.footprint
@@ -1915,21 +1933,21 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 			var b := footprint[(index + 1) % footprint.size()]
 			if a.distance_to(b) > 0.01:
 				var out := -Planner._inward(footprint, a, b)
-				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), look.tone.lightened(0.1) if look.family.is_empty() else Style.tower_color(look))
+				surfaces["far"].quad(Vector3(a.x, base - 2.0, a.y), Vector3(b.x, base - 2.0, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y), Vector3(out.x, 0.0, out.y), tone)
 		var paint: Surface = surfaces["paint"]
-		var covering := Color(Kit.TONES[look.covering])
+		var covering := Color(Kit.SEEN[look.covering])
 		_flat_polygon(paint, footprint, top, Vector3.UP, covering)
 		if item.building.has_meta(&"church"):
 			var grand: bool = item.building.has_meta(&"cathedral")
 			for outline: PackedVector2Array in [item.building.get_meta(&"church")] + ([item.building.get_meta(&"cathedral")[1]] if grand else []):
 				var steeple := {"outline": outline, "from": 0.0, "to": 28.0 if grand else 13.5}
-				_stage_walls(surfaces["far"], steeple, base, 0.0, look.tone.lightened(0.1))
+				_stage_walls(surfaces["far"], steeple, base, 0.0, tone)
 				_flat_polygon(paint, outline, base + steeple["to"], Vector3.UP, covering)
 		for stage: Dictionary in look.stages:
 			if stage.has("mansard"):
 				_mansard(paint, paint, stage, base, 0.0, covering)
 				continue
-			_stage_walls(surfaces["far"], stage, base, 0.0, look.tone.lightened(0.1) if look.family.is_empty() else Style.tower_color(look))
+			_stage_walls(surfaces["far"], stage, base, 0.0, tone)
 			_flat_polygon(paint, stage["outline"], base + stage["to"], Vector3.UP, covering)
 		if look.roof != &"flat":
 			for shape: Dictionary in Style.roof_shapes(look, item.building):
@@ -1953,6 +1971,14 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 					return Vector3(at.x, Gen.terrain_height(plan.ground, at) + 0.35, at.y))
 				for triangle: Array in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
 					surfaces["paint"].triangle(triangle[0], triangle[1], triangle[2], Vector3.UP, patch["color"])
+		elif absf(FoundationBlockRecord._signed_area(patch["polygon"])) > FAR_PATCH:
+			_far_patch(surfaces["paint"], plan.ground, patch["polygon"], Color(Kit.TONES.get(patch["surface"], "ffffff")) * (patch["color"] as Color), 0.45)
+	for entry in plan.surfaces:
+		if not (entry[0] as PackedVector2Array).is_empty():
+			_far_patch(surfaces["paint"], plan.ground, entry[0], ground_tone(entry[1]), 0.3)
+	for piece in plan.street:
+		if Kit.type_of(piece["asset"]) in ["tree", "street_tree"] and Kit.SIZES[piece["asset"]].y > 2.5:
+			_far_tree(surfaces["paint"], piece)
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			var outline: PackedVector2Array = plot["outline"]
@@ -1969,6 +1995,33 @@ static func build_far(plan: Planner.CityPlan, assets: Assets) -> MeshInstance3D:
 	instance.name = "Skyline"
 	instance.mesh = mesh
 	return instance
+
+
+## The colour that a kind of ground has in the pattern of near tiles, see ground.gdshader.
+static func ground_tone(type: int) -> Color:
+	return {FoundationTerrainSurface.Type.GRASS: Color("667d54"), FoundationTerrainSurface.Type.CONCRETE: Color("a6aeba")}.get(type, FoundationTerrainSurface.color(type))
+
+
+## A lawn, a car park or a square in the distance.
+static func _far_patch(paint: Surface, ground: Gen.AreaResult, polygon: PackedVector2Array, color: Color, lift: float) -> void:
+	var order := Geometry2D.triangulate_polygon(polygon)
+	var high := func(at: Vector2) -> Vector3: return Vector3(at.x, Gen.terrain_height(ground, at) + lift, at.y)
+	for index in range(0, order.size(), 3):
+		paint.triangle(high.call(polygon[order[index]]), high.call(polygon[order[index + 1]]), high.call(polygon[order[index + 2]]), Vector3.UP, color)
+
+
+## Two pyramids, one on the other, as large as the crown of the tree: the upper one is the taller the more it is a fir.
+static func _far_tree(paint: Surface, piece: Dictionary) -> void:
+	var size: Vector3 = Kit.SIZES[piece["asset"]] * (piece.get("scale", Vector3.ONE) as Vector3)
+	var at: Vector3 = (piece["transform"] as Transform3D).origin
+	var color := Color(Kit.PIECES[piece["asset"]]["color"])
+	var middle := at + Vector3.UP * size.y * (0.35 if String(piece["asset"]).contains("pine") or String(piece["asset"]).contains("fir") else 0.6)
+	for k in 4:
+		var u := Vector2.from_angle(TAU * k / 4.0) * size.x * 0.5
+		var v := Vector2.from_angle(TAU * (k + 1) / 4.0) * size.x * 0.5
+		var out := Vector3(u.x + v.x, size.x * 0.5, u.y + v.y).normalized()
+		paint.triangle(middle + Vector3(u.x, 0.0, u.y), middle + Vector3(v.x, 0.0, v.y), at + Vector3.UP * size.y, out, color)
+		paint.triangle(middle + Vector3(u.x, 0.0, u.y), middle + Vector3(v.x, 0.0, v.y), at + Vector3.UP * size.y * 0.25, Vector3(out.x, -out.y, out.z), color)
 
 
 ## Invisible walls, so a walker cannot step off the generated terrain.
