@@ -16,8 +16,8 @@ const WORKS := District.INDUSTRIAL
 
 ## People living on a tile of each district, measured at 40 m² of housing each.
 const PEOPLE := {
-	&"commercial": 900, &"historic": 100, &"entertainment": 120, &"innercity": 1450, &"rundown": 620, &"projects": 1400, &"condo": 1400,
-	&"residential": 480, &"wealthy": 700, &"suburb": 380, &"gated": 350, &"seaside": 250, &"slum": 240, &"trailer": 220, &"country": 70, &"military": 200,
+	&"commercial": 550, &"historic": 140, &"entertainment": 80, &"innercity": 1000, &"rundown": 560, &"projects": 950, &"condo": 1030,
+	&"residential": 340, &"wealthy": 530, &"suburb": 250, &"gated": 210, &"seaside": 215, &"slum": 115, &"trailer": 170, &"country": 35, &"military": 160,
 }
 
 ## "per" people share one; every city has at least one. "where" are the kinds of districts it may be in.
@@ -26,39 +26,39 @@ const PEOPLE := {
 ## an open place instead of a building. "look" is the district whose style it is built in, and "yard" what
 ## stands beside it. "names" are those of each period in the order of Kit.PERIODS; "" where it has none.
 const NEEDS := {
-	&"town_hall": {"per": 100000, "where": [TOWN], "kind": Layout.OFFICE, "site": Vector2(44, 50), "hall": Vector2(32, 20), "floors": 3, "look": TOWN, "rooms": {&"open_office": &"council_chamber"},
+	&"town_hall": {"per": 74000, "where": [TOWN], "kind": Layout.OFFICE, "site": Vector2(44, 50), "hall": Vector2(32, 20), "floors": 3, "look": TOWN, "rooms": {&"open_office": &"council_chamber"},
 		"names": ["Town Hall", "Town Hall", "House of Elders", "Speakers' House", "The Overseer", "City Core", "City Hall", "Guild Hall"]},
-	&"court": {"per": 25000, "where": [TOWN], "kind": Layout.OFFICE, "area": 450.0, "floors": 2, "look": TOWN, "rooms": {&"open_office": &"courtroom", &"meeting": &"cells"},
+	&"court": {"per": 18500, "where": [TOWN], "kind": Layout.OFFICE, "area": 450.0, "floors": 2, "look": TOWN, "rooms": {&"open_office": &"courtroom", &"meeting": &"cells"},
 		"names": ["Court House", "Court House", "", "Judgement House", "The Tribunal", "Justice Core", "Court House", "Assize Court"]},
-	&"library": {"per": 12000, "where": [TOWN, SHOPS], "kind": Layout.SHOP, "area": 420.0, "floors": 1, "look": TOWN, "rooms": {&"shop": &"library"},
+	&"library": {"per": 8900, "where": [TOWN, SHOPS], "kind": Layout.SHOP, "area": 420.0, "floors": 1, "look": TOWN, "rooms": {&"shop": &"library"},
 		"names": ["Public Library", "Reading Room", "", "Story House", "The Archive", "Data Library", "Public Library", "Scriptorium"]},
-	&"college": {"per": 20000, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(52, 52), "hall": Vector2(40, 20), "floors": 4, "look": TOWN, "rooms": {&"open_office": &"lecture_hall", &"meeting": &"laboratory", &"break_room": &"canteen"},
+	&"college": {"per": 14800, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(52, 52), "hall": Vector2(40, 20), "floors": 4, "look": TOWN, "rooms": {&"open_office": &"lecture_hall", &"meeting": &"laboratory", &"break_room": &"canteen"},
 		"yard": ["park_bench", "park_bench", "tree", "tree", "monument"], "names": ["City College", "", "", "", "", "Neuro Academy", "City College", "Abbey School"]},
-	&"school": {"per": 3500, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(44, 52), "hall": Vector2(34, 16), "floors": 2, "look": TOWN, "rooms": {&"open_office": &"classroom", &"meeting": &"classroom", &"break_room": &"canteen"},
+	&"school": {"per": 2600, "where": [HOMES, SHOPS], "kind": Layout.OFFICE, "site": Vector2(44, 52), "hall": Vector2(34, 16), "floors": 2, "look": TOWN, "rooms": {&"open_office": &"classroom", &"meeting": &"classroom", &"break_room": &"canteen"},
 		"yard": ["basketball_hoop", "goalposts", "service_vehicle_school_bus", "picnic_table", "picnic_table", "park_bench"], "names": ["Elementary School", "School House", "", "Learning House", "The Schoolroom", "Learning Hub", "Public School", "Grammar School"]},
-	&"hospital": {"per": 18000, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "site": Vector2(48, 50), "hall": Vector2(36, 22), "floors": 4, "look": TOWN, "rooms": {&"lab": &"med_bay", &"open_office": &"med_bay"},
+	&"hospital": {"per": 13300, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "site": Vector2(48, 50), "hall": Vector2(36, 22), "floors": 4, "look": TOWN, "rooms": {&"lab": &"med_bay", &"open_office": &"med_bay"},
 		"yard": ["service_vehicle_ambulance", "service_vehicle_ambulance", "park_bench", "tree"], "names": ["City Hospital", "Infirmary", "", "House of Healing", "Field Hospital", "Med Tower", "City Hospital", "Almshouse"]},
-	&"clinic": {"per": 4000, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "area": 220.0, "floors": 1, "rooms": {},
+	&"clinic": {"per": 2950, "where": [HOMES, SHOPS], "kind": Layout.CLINIC, "area": 220.0, "floors": 1, "rooms": {},
 		"names": ["Health Centre", "Doctor", "Healer", "Healer's Hut", "Bone Saw", "Med Pod", "Dr. Lazlo", "Barber Surgeon"]},
-	&"police": {"per": 9000, "where": [SHOPS, HOMES, TOWN], "kind": Layout.OFFICE, "area": 380.0, "floors": 2, "rooms": {&"open_office": &"squad_room", &"meeting": &"cells"},
+	&"police": {"per": 6650, "where": [SHOPS, HOMES, TOWN], "kind": Layout.OFFICE, "area": 380.0, "floors": 2, "rooms": {&"open_office": &"squad_room", &"meeting": &"cells"},
 		"yard": ["service_vehicle_police_car", "service_vehicle_police_car"], "names": ["Police Station", "Sheriff", "", "Watch House", "The Wardens", "Peacekeepers", "Police Station", "City Watch"]},
-	&"fire": {"per": 6500, "where": [SHOPS, HOMES, WORKS], "kind": Layout.WAREHOUSE, "site": Vector2(34, 36), "hall": Vector2(24, 17), "floors": 1, "rooms": {&"warehouse": &"engine_hall", &"stock": &"bunk_room"},
+	&"fire": {"per": 4800, "where": [SHOPS, HOMES, WORKS], "kind": Layout.WAREHOUSE, "site": Vector2(34, 36), "hall": Vector2(24, 17), "floors": 1, "rooms": {&"warehouse": &"engine_hall", &"stock": &"bunk_room"},
 		"yard": ["service_vehicle_fire_engine", "service_vehicle_fire_engine"], "names": ["Fire Station", "Fire Company", "", "", "Fire Crew", "Fire Station", "Fire Department", "Fire Watch"]},
-	&"post": {"per": 9000, "where": [SHOPS, HOMES, TOWN], "kind": Layout.SHOP, "area": 250.0, "floors": 1, "rooms": {&"shop": &"post_office"},
+	&"post": {"per": 6650, "where": [SHOPS, HOMES, TOWN], "kind": Layout.SHOP, "area": 250.0, "floors": 1, "rooms": {&"shop": &"post_office"},
 		"names": ["Post Office", "Post & Telegraph", "", "", "Couriers", "Drone Post", "Post Office", "Messengers"]},
-	&"grocery": {"per": 1900, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 420.0, "floors": 1, "rooms": {&"shop": &"supermarket"},
+	&"grocery": {"per": 1400, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 420.0, "floors": 1, "rooms": {&"shop": &"supermarket"},
 		"names": ["Supermarket", "General Store", "Food Store", "Food Hall", "Tins & Water", "Food Mart", "Grocery", "Provisions"]},
-	&"bakery": {"per": 2800, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 180.0, "floors": 1, "rooms": {&"shop": &"bakery"},
+	&"bakery": {"per": 2050, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 180.0, "floors": 1, "rooms": {&"shop": &"bakery"},
 		"names": ["Bakery", "Bakery", "Flat Bread", "Bread Oven", "Bread Line", "Synth Bakery", "Bakery", "Bakehouse"]},
-	&"pharmacy": {"per": 4500, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 200.0, "floors": 1, "rooms": {&"shop": &"pharmacy"},
+	&"pharmacy": {"per": 3350, "where": [HOMES, SHOPS], "kind": Layout.SHOP, "area": 200.0, "floors": 1, "rooms": {&"shop": &"pharmacy"},
 		"names": ["Pharmacy", "Apothecary", "Roots", "Herbs", "Meds", "Pharma", "Drug Store", "Apothecary"]},
-	&"bank": {"per": 6000, "where": [SHOPS, TOWN], "kind": Layout.SHOP, "area": 380.0, "floors": 1, "rooms": {&"shop": &"bank"},
+	&"bank": {"per": 4450, "where": [SHOPS, TOWN], "kind": Layout.SHOP, "area": 380.0, "floors": 1, "rooms": {&"shop": &"bank"},
 		"names": ["Savings Bank", "Bank", "", "", "", "Credit Exchange", "Savings Bank", "Money Lender"]},
-	&"fuel": {"per": 2800, "where": [HOMES, SHOPS, WORKS], "site": Vector2(30, 26), "scene": &"forecourt",
+	&"fuel": {"per": 2050, "where": [HOMES, SHOPS, WORKS], "site": Vector2(30, 26), "scene": &"forecourt",
 		"names": ["Gas Station", "Livery Stable", "", "", "Fuel Stop", "Charging Station", "Gas Station", "Stables"]},
-	&"cemetery": {"per": 15000, "where": [HOMES], "site": Vector2(44, 44), "scene": &"cemetery",
+	&"cemetery": {"per": 11100, "where": [HOMES], "site": Vector2(44, 44), "scene": &"cemetery",
 		"names": ["Cemetery", "Boot Hill", "Burial Ground", "Burial Ground", "Graveyard", "Memorial Garden", "Cemetery", "Graveyard"]},
-	&"stadium": {"per": 30000, "where": [HOMES, SHOPS, WORKS], "site": Vector2(82, 58), "scene": &"stadium",
+	&"stadium": {"per": 22200, "where": [HOMES, SHOPS, WORKS], "site": Vector2(82, 58), "scene": &"stadium",
 		"names": ["City Stadium", "Rodeo", "Great Ring", "Great Ring", "The Arena", "Mega Arena", "City Stadium", "Tournament Ground"]},
 }
 

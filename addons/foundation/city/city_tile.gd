@@ -220,7 +220,9 @@ static func _buildings(zone: StringName, density: float, facts: Dictionary) -> F
 			profile.maximum_floor_count = 2 if density < 0.35 else 3
 		Region.COMMERCIAL:
 			# Room for the entrance and nothing more; the rest of the plot is built on.
-			profile.front_setback = 3.2
+			# Where streets are narrow, the steps to the door need some of the plot.
+			var street := Region.width(&"street")
+			profile.front_setback = 3.2 + maxf(0.0, 5.2 - street.x - street.y)
 			profile.corner_side_setback = 2.4
 			profile.side_setback = 1.0
 			profile.minimum_coverage_ratio = 0.62
