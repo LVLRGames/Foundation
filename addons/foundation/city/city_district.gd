@@ -66,7 +66,7 @@ const SCENES := {
 	&"ruins": "Empty lot", &"harbour": "Harbour", &"beach": "Beach", &"base": "Parade ground", &"pool": "Pool club", &"farm": "Farm", &"orchard": "Orchard", &"paddock": "Paddock", &"allotments": "Market garden",
 	&"trailers": "Trailer park", &"shanty": "Shacks", &"main_street": "Wagon yard", &"village": "Camp", &"camp": "Homestead", &"wastes": "Wreckage",
 	&"stable": "Stables", &"cemetery": "Cemetery", &"civic": "Civic square", &"churchyard": "Churchyard", &"sports": "Sports ground",
-	&"castle": "Castle yard", &"back_street": "Back street", &"skyport": "Landing pad",
+	&"castle": "Muster yard", &"back_street": "Back street", &"skyport": "Landing pad",
 }
 
 ## "age" is the age of modern buildings that those of the period resemble most, which decides on chimneys,
@@ -86,9 +86,12 @@ const LEVELS := {
 		"yard": ["drone", "holo_ad", "energy_tower", "garden_tower", "transit_pod"], "rooms": {&"studio": &"habitat", &"small_bedroom": &"pod_room", &"study": &"holo_room", &"laundry": &"core_room"}},
 	&"noir": {"label": "Noir", "age": &"old", "floors": 9, "rise": 30, "motor": true, "wires": true, "scene": &"back_street", "scenes": 2, "plaster": "ffffff",
 		"yard": ["street_steam", "noir_stand", "street_junk", "barrels"], "rooms": {&"living": &"parlour", &"arcade": &"saloon", &"control_room": &"tack_room"}},
-	&"medieval": {"rows": 1.2, "kerbs": false, "streets": {&"avenue": Vector2(3.4, 1.4), &"street": Vector2(2.4, 1.0), &"lane": Vector2(1.7, 0.8)}, "label": "Medieval", "age": &"old", "floors": 3, "rise": 5, "motor": false, "wires": false, "road": "ground_cobble", "walk": "ground_paving", "scene": &"castle", "scenes": 2, "camps": 0.25, "plaster": "ffffff",
+	&"medieval": {"town_wall": true, "rows": 1.2, "kerbs": false, "streets": {&"avenue": Vector2(3.4, 1.4), &"street": Vector2(2.4, 1.0), &"lane": Vector2(1.7, 0.8)}, "label": "Medieval", "age": &"old", "floors": 3, "rise": 5, "motor": false, "wires": false, "road": "ground_cobble", "walk": "ground_paving", "scene": &"castle", "scenes": 2, "camps": 0.25, "plaster": "ffffff",
 		"yard": ["barrels", "hay", "wagon", "banner_pole", "log_pile"], "rooms": {&"living": &"great_hall", &"studio": &"homestead", &"living_kitchen": &"homestead", &"small_bedroom": &"den", &"meeting": &"great_hall", &"lobby": &"great_hall", &"dining": &"great_hall", &"casino": &"saloon", &"arcade": &"saloon", &"control_room": &"great_hall", &"gym": &"great_hall", &"bank": &"great_hall", &"laboratory": &"den", &"med_bay": &"den", &"bunk_room": &"den"}},
 }
+
+## What lies outside the wall of a town that has one, where it is at the edge.
+const OUTSIDE: Array[StringName] = [&"country", &"slum", &"trailer"]
 
 ## Fences of districts that do not have the usual garden ones.
 const FENCES := {

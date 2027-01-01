@@ -204,10 +204,13 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
 		var style: Dictionary = Kit.STYLES[look.style]
 		look.letter = style["looks"].keys()[rng.randi_range(0, style["looks"].size() - 1)]
+		if item.need == &"castle":
+			# Of the same stone as its walls.
+			look.letter = "b" if region.castle["make"].begins_with("sandstone") else "c"
 		look.inside = style["inside"]
 		look.rooms = level.get("rooms", {}).duplicate()
 		var chosen: Dictionary = style["looks"][look.letter]
-		look.wall = chosen["walls"][rng.randi_range(0, chosen["walls"].size() - 1)]
+		look.wall = chosen["walls"][rng.randi_range(0, chosen["walls"].size() - 1) if item.need != &"castle" else 0]
 		look.cladding = chosen["cladding"]
 		look.covering = chosen["roof"]
 		look.windows = chosen["windows"]

@@ -27,8 +27,17 @@ const POSTS := {
 }
 ## One model to walk into: solid walls, an open door and no floor.
 const HOLLOW: PackedStringArray = ["home", "garage"]
+## Parts of castles that one walks through or on, see Builder._add_rampart().
+const CLIMBED: PackedStringArray = ["castle_wall", "castle_wall_stair", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "drawbridge_frame", "drawbridge_leaf"]
+## Large pieces to walk through that collide as they are drawn.
+const TRACED: PackedStringArray = ["great_arch", "stone_circle"]
 ## Roofs on posts, to walk under.
 const SHELTERS: PackedStringArray = ["gantry_sign", "pergola", "camo_net", "station_canopy", "hospital_canopy", "cemetery_gate", "plank_bridge"]
+## Pieces of a period's kit that do not belong there.
+const FOREIGN := {
+	&"western": ["smokestack_steel", "utility_pole_transformer", "utility_pole_lamp"], &"medieval": ["smokestack"],
+	&"tribal": ["flagpole_striped"], &"future": ["banner_pole_tall_banner"],
+}
 ## What stands in outdoors for a type that a period does not have. Types in neither list are left out.
 const SWAPS := {
 	"car": ["classic_vehicle", "hover_car", "wagon"], "container": ["barrels"], "dumpster": ["barrels"], "pallets": ["barrels"], "storage_tank": ["water_catcher"],
@@ -93,6 +102,8 @@ static func use(name: StringName) -> Dictionary:
 	FAMILIES = {}
 	for id: String in _catalog["pieces"]:
 		var piece: Dictionary = _catalog["pieces"][id]
+		if FOREIGN.get(period, []).any(func(start: String) -> bool: return id.begins_with(start)):
+			continue
 		PIECES[StringName(id)] = piece
 		TYPES[piece["type"]] = true
 		if piece.has("family") and not id.contains("@"):

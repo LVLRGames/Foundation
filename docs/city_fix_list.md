@@ -67,9 +67,9 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 6. Periods
 
-- [ ] Medieval: town wall with gates, one great castle on high ground with its own wall, crooked lanes
+- [x] Medieval: town wall with gates, one great castle on high ground with its own wall, crooked lanes
 - [ ] Western: one main street; tribal and primitive: huts along paths
-- [ ] Nothing from another age: medieval street lamps and factory chimneys, western power lines, sun banners in the future
+- [x] Nothing from another age: medieval street lamps and factory chimneys, western power lines, sun banners in the future
 - [ ] Three or four kinds of wall per district; worn buildings only where the district or their age explains it
 
 ## 7. Signs

@@ -5,6 +5,7 @@ extends Control
 
 const Planner = preload("res://addons/foundation/city/city_planner.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
+const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
 const SMALL := 230.0
@@ -26,6 +27,7 @@ const OPEN := Color("e6904e")
 const NEED := Color("f9c22b")
 const CLOSED := Color("966c6c")
 const INK := Color("2e222f")
+const WALLS := Color("c7dcd0")
 
 var large := false: set = set_large
 ## Names the districts on the large map; null for a single area.
@@ -159,6 +161,10 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 			add.call(part, AVENUE)
 		if ground.grow(-8.0).has_point(spot):
 			add.call(PackedVector2Array(range(16).map(func(step: int) -> Vector2: return spot + Vector2.from_angle(TAU * step / 16.0) * 6.0)), GROUND[&"park"])
+	for piece in plan.street:
+		# Town and castle walls with their towers and gates.
+		if Kit.type_of(piece["asset"]).begins_with("castle_") or Kit.type_of(piece["asset"]) == "keep_tower":
+			add.call(Planner.Gen.box_corners_2d(piece["transform"], piece["size"] + Vector3(0.0, 0.0, 1.5)), WALLS)
 	for item in plan.buildings:
 		add.call(item.building.footprint, CLOSED if not item.enterable else OPEN if item.need.is_empty() else NEED)
 	if points.is_empty():

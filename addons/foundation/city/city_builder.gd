@@ -461,7 +461,7 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	for piece in plan.street:
 		context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 	_build_instances(context, root, true)
-	_build_props_collision(root, plan.street + afloat)
+	_build_props_collision(root, plan.street + afloat, context.assets.kit)
 	_build_labels(root, plan)
 	_build_wires(root, plan.wires, assets)
 	return root
@@ -1336,6 +1336,9 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 		return
 	if Kit.type_of(asset) in Kit.HOLLOW and _add_home(body, piece):
 		return
+	if Kit.type_of(asset) in Kit.CLIMBED:
+		_add_rampart(body, piece)
+		return
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)
 	var solid: Array = Kit.SOLID.get(asset, [Vector3.UP * size.y * 0.5 / scale.y, size / scale])
@@ -1359,6 +1362,57 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var shape := _add_box(body, frame.translated_local(solid[0] * scale), solid[1] * scale)
 	shape.set_meta("foundation_id", String(piece["id"]))
 	shape.set_meta("asset", String(asset))
+
+
+## The parts of a castle that people walk through and on: the walk along a wall lies 6.2 m up, a stretch of it has
+## steps to it, and towers have doors to it.
+static func _add_rampart(body: StaticBody3D, piece: Dictionary) -> void:
+	var asset: StringName = piece["asset"]
+	var type := Kit.type_of(asset)
+	var scale: Vector3 = piece["scale"]
+	var frame: Transform3D = piece["transform"]
+	frame.basis = frame.basis.orthonormalized()
+	var low: Array = Kit.PIECES[asset]["min"]
+	var high: Array = Kit.PIECES[asset]["max"]
+	var block := func(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+		_add_box(body, frame.translated_local(Vector3((x0 + x1) * 0.5 * scale.x, (y0 + y1) * 0.5, (z0 + z1) * 0.5)), Vector3((x1 - x0) * scale.x, y1 - y0, z1 - z0))
+	match type:
+		"castle_wall", "castle_wall_stair":
+			block.call(-2.0, 2.0, -1.0, 6.2, -1.0, 1.0)
+			block.call(-2.0, 2.0, 6.2, high[1], 0.62, 1.0)
+			if type == "castle_wall_stair":
+				# Two flights along the wall. Feet walk on a smooth slope.
+				_add_slope(body, frame, [Vector3(-2.4, 0.0, 0), Vector3(0.84, 3.1, 0)], Vector2(-2.45, -1.69), scale.x)
+				block.call(0.84, 1.94, 0.0, 3.1, -2.4, -1.0)
+				_add_slope(body, frame, [Vector3(1.2, 3.1, 0), Vector3(-1.9, 6.2, 0)], Vector2(-1.69, -0.95), scale.x)
+		"castle_gate_frame":
+			var door := [Kit.anchor(asset, "door_left").x, Kit.anchor(asset, "door_right").x]
+			block.call(low[0], door[0], -1.0, high[1] - 1.5, low[2], high[2])
+			block.call(door[1], high[0], -1.0, high[1] - 1.5, low[2], high[2])
+			block.call(door[0], door[1], 4.1, high[1] - 1.5, low[2], high[2])
+		"castle_tower":
+			# A room at the height of the walk, with doors to both sides and to the back.
+			block.call(-2.9, 2.9, -1.0, 6.2, -2.9, 2.9)
+			block.call(-2.9, 2.9, 8.4, high[1] - 1.0, -2.9, 2.9)
+			block.call(-2.9, 2.9, 6.2, 8.4, 0.9, 2.9)
+			for side: float in [-1.0, 1.0]:
+				block.call(minf(side * 2.9, side * 0.55), maxf(side * 2.9, side * 0.55), 6.2, 8.4, -2.9, -0.9)
+		"drawbridge_leaf":
+			_add_box(body, frame.translated_local(Vector3(0.0, -0.2, 2.7)), Vector3(high[0] - low[0], 0.4, 6.2))
+
+
+## A solid slope between two points of a piece, from one z to another.
+static func _add_slope(body: StaticBody3D, frame: Transform3D, ends: Array, deep: Vector2, stretch: float) -> void:
+	var points := PackedVector3Array()
+	for end: Vector3 in ends:
+		for z: float in [deep.x, deep.y]:
+			for y: float in [end.y, -0.5]:
+				points.append(frame * Vector3(end.x * stretch, y, z))
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	var shape := CollisionShape3D.new()
+	shape.shape = hull
+	body.add_child(shape)
 
 
 ## Steps from the door down to the ground, between two low walls.
@@ -1629,7 +1683,7 @@ static func _add_panes(surfaces: Array, piece: Dictionary, transforms: Array) ->
 
 
 ## Collision for outdoor pieces, one body per cell of the area.
-static func _build_props_collision(root: Node3D, pieces: Array[Dictionary]) -> void:
+static func _build_props_collision(root: Node3D, pieces: Array[Dictionary], kit: Kit) -> void:
 	var parent := Node3D.new()
 	parent.name = "StreetProps"
 	root.add_child(parent)
@@ -1640,6 +1694,12 @@ static func _build_props_collision(root: Node3D, pieces: Array[Dictionary]) -> v
 		if not bodies.has(cell):
 			bodies[cell] = StaticBody3D.new()
 			parent.add_child(bodies[cell])
+		if Kit.type_of(piece["asset"]) in Kit.TRACED:
+			var shape := CollisionShape3D.new()
+			shape.shape = kit.mesh(piece["asset"]).create_trimesh_shape()
+			shape.transform = piece["transform"]
+			bodies[cell].add_child(shape)
+			continue
 		_add_piece(bodies[cell], piece)
 
 

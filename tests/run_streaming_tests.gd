@@ -13,6 +13,7 @@ const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
+const Ramparts = preload("res://addons/foundation/city/city_ramparts.gd")
 const Rows = preload("res://addons/foundation/city/city_rows.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
 const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
@@ -43,6 +44,8 @@ func _run() -> void:
 			_parts = int(argument.get_slice("/", 1))
 	if only in ["", "streets"]:
 		_test_region()
+		if _part == 1:
+			_test_ramparts()
 		_test_tiles()
 	if only in ["", "stream"]:
 		await _test_streaming()
@@ -105,6 +108,52 @@ func _test_region() -> void:
 	_check(borders.size() == 3, "mountains, cliffs and forest all occur as borders")
 	_check(Region.new(5, 0).zone(Vector2i(400, -300)) != Region.WILD, "a city of radius 0 never ends")
 	_check(not str(Planner.BuildingPlan.new().label()).trim_prefix("<null>").is_empty(), "a building without a floor plan has a name")
+
+
+## A medieval town has one castle on a hill, and a wall that only opens at gates and at the water. Nobody else has.
+func _test_ramparts() -> void:
+	var now := Kit.period
+	for period: StringName in Kit.PERIODS:
+		Kit.use(period)
+		for seed: int in [1337, 42, 7]:
+			var region := Region.new(seed)
+			if not District.level().get("town_wall", false):
+				_check(region.ramparts.is_empty() and region.castle.is_empty(), "%s: seed %d has no castle or town wall" % [period, seed])
+				continue
+			var at: Vector2 = region.castle["at"]
+			var low := INF
+			for step in 16:
+				var spot := Vector2.from_angle(TAU * step / 16.0)
+				low = minf(low, region.height_at(at + spot * 88.0 / maxf(absf(spot.x), absf(spot.y))))
+			_check(region.is_city(region.castle["tile"]) and region.height_at(at) > low + 12.0, "%s: seed %d has a castle, %.0f m above the streets round it" % [period, seed, region.height_at(at) - low])
+			_check_ring(region, region.castle["pieces"], "%s: the castle of seed %d" % [period, seed])
+			_check_ring(region, region.ramparts, "%s: the town of seed %d" % [period, seed])
+	Kit.use(now)
+
+
+func _check_ring(region: Region, pieces: Array[Dictionary], name: String) -> void:
+	var solid: Array = pieces.filter(func(piece: Dictionary) -> bool: return piece["type"] != "keep_tower")
+	var ends := func(piece: Dictionary) -> Array:
+		var half: float = {"castle_gate": Ramparts.GATE, "castle_tower": Ramparts.TOWER}.get(piece["type"], Ramparts.PIECE * piece.get("stretch", 1.0) * 0.5)
+		return [piece["at"] - piece["out"].orthogonal() * half, piece["at"] + piece["out"].orthogonal() * half]
+	var gaps := PackedStringArray()
+	var crossed := PackedStringArray()
+	var gates := 0
+	for piece: Dictionary in solid:
+		gates += int(piece["type"] == "castle_gate")
+		for end: Vector2 in ends.call(piece) if piece["type"] != "castle_tower" else []:
+			var joined := solid.any(func(other: Dictionary) -> bool: return other != piece and other["at"].distance_to(end) < {"castle_gate": Ramparts.GATE, "castle_tower": Ramparts.TOWER}.get(other["type"], Ramparts.PIECE * 0.7) + 0.2)
+			if not joined:
+				gaps.append("%s" % end)
+		if piece["type"] == "castle_gate":
+			continue
+		var line: Array = ends.call(piece)
+		for street in region.streets(Region.tile_at(piece["at"])):
+			if Geometry2D.segment_intersects_segment(line[0], line[1], street["a"], street["b"]) != null:
+				crossed.append("%s at %s" % [piece["type"], piece["at"]])
+	# Where it stops, there is water.
+	var dry := solid.filter(func(piece: Dictionary) -> bool: return piece["type"] == "castle_tower" and solid.filter(func(other: Dictionary) -> bool: return other != piece and other["at"].distance_to(piece["at"]) < 7.0).size() < 2 and absf(region.river_side(piece["at"])) > Region.BANK + 14.0 and not region.has_sea(Region.tile_at(piece["at"])) and not [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT].any(func(step: Vector2i) -> bool: return region.has_sea(Region.tile_at(piece["at"]) + step)))
+	_check(gates > 0 and gaps.is_empty() and crossed.is_empty() and dry.is_empty(), "%s has a closed wall of %d pieces with %d gates, open only at the water %s" % [name, solid.size(), gates, [gaps.slice(0, 3), crossed.slice(0, 3), dry.slice(0, 2).map(func(piece: Dictionary) -> Vector2: return piece["at"])]])
 
 
 ## One tile of every district, and its neighbours for the seams.

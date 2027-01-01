@@ -11,9 +11,13 @@ extends RefCounted
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
+const Ramparts = preload("res://addons/foundation/city/city_ramparts.gd")
 
 const TILE := 256.0
 const STEP := 64.0
+## The town wall stands this far from the middle of the street that runs along it, and the castle this high.
+const RAMPART := 7.8
+const HILL := 18.0
 
 const COMMERCIAL := District.COMMERCIAL
 const ADMINISTRATIVE := District.ADMINISTRATIVE
@@ -81,6 +85,14 @@ var border := MOUNTAINS
 var sea := Vector2i.ZERO
 var river := Vector2i.ZERO
 ## Ends of the city's sides that face the sea, and those near each tile.
+## The wall of a town that has one, see city_ramparts.gd, in one of the makes of its kit. The castle has the
+## "tile", the middle "at", the way "out" that its front faces, its own "pieces" and "make".
+var ramparts: Array[Dictionary] = []
+var make := ""
+var castle := {}
+
+## Tiles at the edge that lie outside the town wall.
+var _outside: Dictionary = {}
 var _shore: Array[PackedVector2Array] = []
 var _near_shore: Dictionary = {}
 var _bends := PackedFloat32Array()
@@ -131,10 +143,21 @@ func _init(p_seed := 1337, p_radius := 3, p_border: StringName = &"") -> void:
 			_outskirts[Vector2i(x, y)] = near
 	if radius >= 2:
 		_lay_water()
+	if radius > 0 and District.level().get("town_wall", false):
+		for tile in city_tiles():
+			if district(tile) in District.OUTSIDE and not has_river(tile) and [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT].any(func(way: Vector2i) -> bool: return not is_city(tile + way)):
+				_outside[tile] = true
 	if radius > 0:
 		_limit = _find_limit()
+		var walled: bool = District.level().get("town_wall", false)
+		if walled:
+			_find_castle()
 		_needs = Services.share_out(self)
+		if not castle.is_empty():
+			_needs.get_or_add(castle["tile"], []).push_front(&"castle")
 		_level.assign(_needs.keys().filter(func(tile: Vector2i) -> bool: return _has_large_site(tile)))
+		if walled:
+			_build_wall()
 
 
 func rng_for(key: String) -> RandomNumberGenerator:
@@ -309,14 +332,69 @@ func _crosses(tile: Vector2i) -> bool:
 	return posmod(roundi(river_start(tile) / TILE - 0.5), 2) == 0
 
 
-## How far one can go: through the woods to the foot of the mountains, and out onto the sea.
-func _find_limit() -> PackedVector2Array:
-	# Also finds the edge of the quays, which follows the same outline.
+func _outline(tiles: Array[Vector2i]) -> PackedVector2Array:
 	var outline := PackedVector2Array()
-	for tile in city_tiles():
+	for tile in tiles:
 		var rect := tile_rect(tile)
 		var square := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
 		outline = square if outline.is_empty() else Geometry2D.merge_polygons(outline, square)[0]
+	return outline
+
+
+## The castle stands on a hill of its own in the quarter of the rich, at the edge of the town, and looks at its middle.
+func _find_castle() -> void:
+	var best := INF
+	for tile in city_tiles():
+		if zone(tile) != RESIDENTIAL or not has_room(tile) or has_sea(tile) or District.DISTRICTS[district(tile)].has("wall") or district(tile) in District.OUTSIDE:
+			continue
+		var cost := (0.0 if district(tile) == &"wealthy" else 10.0) - Vector2(tile).length()
+		if cost < best:
+			best = cost
+			castle = {"tile": tile}
+	if castle.is_empty():
+		return
+	var tile: Vector2i = castle["tile"]
+	# Its block lies between two avenues and the two streets that _grid() puts on the sides away from the middle.
+	var middle := Vector2(159.3 if tile.x < 0 else 96.7, 159.3 if tile.y < 0 else 96.7)
+	castle["at"] = tile_rect(tile).position + middle
+	castle["out"] = Vector2(-signf(tile.x), 0.0) if absi(tile.x) > absi(tile.y) else Vector2(0.0, 1.0 if tile.y < 0 else -1.0)
+	var makes := Ramparts.MAKES.duplicate()
+	makes.remove_at(posmod(seed, makes.size()))
+	make = makes[0]
+	castle["make"] = makes[1]
+	castle["pieces"] = Ramparts.plan_castle(castle["at"], castle["out"])
+
+
+## The town wall runs along the outermost street, and leaves farms and hovels at the edge outside.
+func _build_wall() -> void:
+	if make.is_empty():
+		make = Ramparts.MAKES[posmod(seed, Ramparts.MAKES.size())]
+	var inside: Array[Vector2i] = []
+	inside.assign(city_tiles().filter(func(tile: Vector2i) -> bool: return not _outside.has(tile)))
+	var line := Geometry2D.offset_polygon(_outline(inside), RAMPART, Geometry2D.JOIN_MITER)[0]
+	var ways := PackedVector2Array()
+	var seen: Dictionary = {}
+	for index in line.size():
+		var a := line[index]
+		var b := line[(index + 1) % line.size()]
+		var steps := maxi(1, int(a.distance_to(b) / 64.0))
+		for step in steps + 1:
+			var tile := tile_at(a.lerp(b, float(step) / steps))
+			if seen.has([tile, index]):
+				continue
+			seen[[tile, index]] = true
+			for street in _streets_of(tile):
+				var crossing = Geometry2D.segment_intersects_segment(a, b, street["a"], street["b"])
+				if crossing != null and not street.get("shut", false) and not Array(ways).any(func(way: Vector2) -> bool: return way.distance_to(crossing) < 2.0):
+					ways.append(crossing)
+	# It is open to the harbour and the river.
+	ramparts = Ramparts.plan(line, ways, func(at: Vector2) -> bool: return absf(river_side(at)) < BANK + 4.0 or _to_shore(at) < 14.0 or (beyond(at) > 0.0 and _sea_share(at) > 0.0))
+
+
+## How far one can go: through the woods to the foot of the mountains, and out onto the sea.
+func _find_limit() -> PackedVector2Array:
+	# Also finds the edge of the quays, which follows the same outline.
+	var outline := _outline(city_tiles())
 	_foot = Geometry2D.offset_polygon(outline, WOODS, Geometry2D.JOIN_ROUND)[0]
 	var limit := Geometry2D.offset_polygon(outline, WALL, Geometry2D.JOIN_ROUND)[0]
 	if sea == Vector2i.ZERO:
@@ -429,7 +507,12 @@ func district(tile: Vector2i) -> StringName:
 
 
 func label(tile: Vector2i) -> String:
-	return District.label(district(tile)) if is_city(tile) else "City limits"
+	if not is_city(tile):
+		return "City limits"
+	if castle.get("tile") == tile:
+		return "Castle hill"
+	var title := District.label(district(tile))
+	return title if _outside.has(tile) else title.replace("outside the wall", "under the wall")
 
 
 ## The districts that suit a tile.
@@ -526,10 +609,30 @@ func _street_level(point: Vector2) -> float:
 		var off := (at - Vector2(tile)).abs()
 		hills *= smoothstep(0.5, 1.0, maxf(off.x, off.y))
 	var height := 6.0 + _noise.get_noise_2d(point.x, point.y) * lerpf(1.2, 7.0, hills)
+	if not castle.is_empty():
+		height += _hill(point)
 	if sea == Vector2i.ZERO:
 		return height
 	height = lerpf(QUAY, maxf(height, SEA + 1.2), smoothstep(BANK + 6.0, 110.0, absf(river_side(point))))
 	return lerpf(QUAY, height, smoothstep(12.0, 95.0, _to_shore(point)))
+
+
+## How far the castle's hill rises above the streets around it. A road climbs its front, see Places.castle(), and a dry
+## moat runs round the wall, except at the back, where one can walk out of it.
+func _hill(point: Vector2) -> float:
+	var off: Vector2 = point - castle["at"]
+	var out: Vector2 = castle["out"]
+	var u := off.dot(out)
+	var v := off.dot((-out).orthogonal())
+	if maxf(absf(u), absf(v)) > 87.0:
+		return 0.0
+	var high := HILL * (1.0 - clampf((Vector2(u, v).distance_to(Vector2(clampf(u, -50.0, 50.0), clampf(v, -50.0, 50.0))) - 6.0) / 28.0, 0.0, 1.0))
+	var climb := HILL * clampf((v + 76.0) / 70.0, 0.0, 1.0)
+	high = lerpf(climb, high, smoothstep(0.0, 1.0, maxf((absf(u - 70.0) - 3.8) / 9.0, (v - 4.0) / 26.0)))
+	if u > 40.0:
+		high = maxf(high, HILL * (1.0 - smoothstep(5.0, 30.0 if v > 0.0 else 12.0, absf(v))) * clampf((82.5 - u) / 9.0, 0.0, 1.0))
+	var ring := maxf(absf(u), absf(v))
+	return high - 3.4 * smoothstep(48.6, 49.8, ring) * (1.0 - smoothstep(51.8, 53.0, ring)) * smoothstep(-38.0, -24.0, u)
 
 
 func _rise(point: Vector2, distance: float) -> float:
@@ -573,6 +676,38 @@ func shut_streets(tile: Vector2i) -> Array[Dictionary]:
 	return _streets_of(tile).filter(func(street: Dictionary) -> bool: return street.get("shut", false))
 
 
+## Whether a tile lies outside the town wall.
+func is_outside(tile: Vector2i) -> bool:
+	return _outside.has(tile)
+
+
+## The sides of a tile outside the town wall along which the wall runs: 0 is north, 1 east, 2 south, 3 west.
+func wall_sides(tile: Vector2i) -> Array[int]:
+	var out: Array[int] = []
+	for side in 4 if _outside.has(tile) else 0:
+		var next: Vector2i = tile + [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][side]
+		if is_city(next) and not _outside.has(next):
+			out.append(side)
+	return out
+
+
+## Ground of a tile on which the town wall stands.
+func wall_strips(tile: Vector2i) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var rect := tile_rect(tile)
+	var wide := RAMPART + 4.4
+	for side in wall_sides(tile):
+		var strip: Rect2 = [Rect2(rect.position, Vector2(TILE, wide)), Rect2(rect.end.x - wide, rect.position.y, wide, TILE), Rect2(rect.position.x, rect.end.y - wide, TILE, wide), Rect2(rect.position, Vector2(wide, TILE))][side]
+		out.append(PackedVector2Array([strip.position, Vector2(strip.end.x, strip.position.y), strip.end, Vector2(strip.position.x, strip.end.y)]))
+	return out
+
+
+## The sides of a tile whose avenue lies behind a wall.
+func shut_sides(tile: Vector2i) -> Array[int]:
+	var all: Array[int] = [0, 1, 2, 3]
+	return all if is_walled(tile) else wall_sides(tile)
+
+
 ## Whether a fence or a wall stands all round a tile, with gates where its main street leaves.
 func is_walled(tile: Vector2i) -> bool:
 	return is_city(tile) and Kit.GROUPS.has(District.DISTRICTS[district(tile)].get("wall", &"")) and not has_river(tile) \
@@ -585,7 +720,8 @@ func _has_large_site(tile: Vector2i) -> bool:
 
 ## The streets that doors and places of a tile may open to.
 func open_streets(tile: Vector2i, among: Array[Dictionary]) -> Array[Dictionary]:
-	return among.filter(func(street: Dictionary) -> bool: return not street["avenue"]) if is_walled(tile) else among
+	var shut := shut_sides(tile).map(func(side: int) -> String: return "avenue_%d" % side)
+	return among.filter(func(street: Dictionary) -> bool: return not street["key"] in shut) if not shut.is_empty() else among
 
 
 ## Flyovers at the corners of a tile, where a highway crosses another great street: {"at", "along", "half"}, with
@@ -623,7 +759,7 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	var rect := tile_rect(tile)
 	var out: Array[Dictionary] = []
 	var inside := is_city(tile)
-	var walled := is_walled(tile)
+	var walled := not shut_sides(tile).is_empty()
 	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
 	var beside: Array[Vector2i] = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 	for side in 4:
@@ -640,7 +776,7 @@ func _streets_of(tile: Vector2i) -> Array[Dictionary]:
 	if has_river(tile):
 		return out + _bank_streets(tile)
 	var plan := _grid(tile)
-	if needs(tile).any(func(need: StringName) -> bool: return need != &"town_hall" and Services.NEEDS[need].get("site", Vector2.ZERO).x > 40.0):
+	if needs(tile).any(func(need: StringName) -> bool: return not need in [&"town_hall", &"castle"] and Services.NEEDS[need].get("site", Vector2.ZERO).x > 40.0):
 		# Blocks long and deep enough for a school or a stadium among the other plots.
 		plan = {"x": [STEP * 2.0], "y": [STEP * 1.5, STEP * 3.0], "angle": 0.0, "closes": district(tile) in CLOSES}
 	# Great diagonal avenues cut through the grid from corner to corner, and carry on in the next tile.
@@ -758,7 +894,7 @@ func _bank_streets(tile: Vector2i) -> Array[Dictionary]:
 ## Not between the fields, nor through a place with a wall round it.
 func _diagonal(tile: Vector2i, way: int) -> bool:
 	var line := tile.x - tile.y if way == 0 else tile.x + tile.y
-	return is_city(tile) and not has_river(tile) and district(tile) != &"country" and not District.DISTRICTS[district(tile)].has("wall") and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
+	return is_city(tile) and not has_river(tile) and not _outside.has(tile) and district(tile) != &"country" and not District.DISTRICTS[district(tile)].has("wall") and posmod(line - 1 - 2 * posmod(hash([seed, way, "diagonal"]), 2), 4) == 0
 
 
 ## Centres of the roundabouts in and at the corners of a tile, where diagonal avenues meet other streets.
@@ -780,7 +916,7 @@ func _is_round(spot: Vector2) -> bool:
 	if posmod(half.x, 2) == 1:
 		return _diagonal(tile, 0) or _diagonal(tile, 1)
 	var around: Array[Vector2i] = [tile, tile - Vector2i.RIGHT, tile - Vector2i.ONE, tile - Vector2i.DOWN]
-	return around.all(is_city) and (_diagonal(tile, 0) or _diagonal(tile - Vector2i.ONE, 0) or _diagonal(tile - Vector2i.RIGHT, 1) or _diagonal(tile - Vector2i.DOWN, 1))
+	return around.all(func(near: Vector2i) -> bool: return is_city(near) and not _outside.has(near)) and (_diagonal(tile, 0) or _diagonal(tile - Vector2i.ONE, 0) or _diagonal(tile - Vector2i.RIGHT, 1) or _diagonal(tile - Vector2i.DOWN, 1))
 
 
 ## The outline of a circle, for the parts of a roundabout.
@@ -792,20 +928,24 @@ static func circle(spot: Vector2, distance: float) -> PackedVector2Array:
 
 
 func _grid(tile: Vector2i) -> Dictionary:
+	if tile == castle.get("tile"):
+		return {"angle": 0.0, "x": [STEP if tile.x < 0 else STEP * 3.0], "y": [STEP if tile.y < 0 else STEP * 3.0]}
 	if _diagonal(tile, 0) or _diagonal(tile, 1) or district(tile) == &"country":
 		return {"angle": 0.0, "x": [STEP * 2.0], "y": [STEP * 2.0]}
 	var pick := posmod(hash([seed, tile.x, tile.y, "grid"]), 12)
 	var half := [STEP * 2.0]
 	var quarters := [STEP, STEP * 2.0, STEP * 3.0]
-	if is_walled(tile):
+	if not shut_sides(tile).is_empty():
 		return {"angle": 0.0, "x": half, "y": quarters, "side": &"lane"}
+	# Nobody planned a medieval town: most of its lanes run askew or wind.
+	var crooked: bool = District.level().get("town_wall", false)
 	match zone(tile):
 		INDUSTRIAL, ADMINISTRATIVE:
 			return {"angle": 0.0, "x": half, "y": half}
-		RESIDENTIAL:
-			if pick < 4:
-				return {"angle": deg_to_rad([12.0, 17.0, -14.0, 22.0][pick]), "x": [], "y": []}
-	var bend: float = [0.0, 22.0, -22.0][posmod(hash([seed, tile.x, tile.y, "bend"]), 3)]
+		RESIDENTIAL, COMMERCIAL:
+			if pick < (7 if crooked else 4 if zone(tile) == RESIDENTIAL else 0):
+				return {"angle": deg_to_rad([12.0, 17.0, -14.0, 22.0][pick % 4]), "x": [], "y": []}
+	var bend: float = [18.0 if crooked else 0.0, 22.0, -22.0][posmod(hash([seed, tile.x, tile.y, "bend"]), 3)]
 	# Shops and flats have narrow one-way streets behind the main ones, and quiet quarters dead ends.
 	var plan := {"angle": 0.0, "x": half if pick % 2 == 0 else quarters, "y": quarters if pick % 2 == 0 else half, "bend": bend, "side": &"lane" if zone(tile) == COMMERCIAL else &"street"}
 	if district(tile) in CLOSES:

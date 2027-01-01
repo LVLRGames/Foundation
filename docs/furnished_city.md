@@ -130,7 +130,8 @@ One period is in use at a time, for the whole program. Call `await streamer.leav
 - **Modern** mixes three ages in every district: before 1940, 1940 to 1979 and since 1980, each with its own facades, street furniture and furniture inside.
 - Every other period has four to seven looks per district. The Old West, Stone Age, Tribal and Medieval cities have dirt roads and no motor traffic; wagons stand at the kerb.
 - A tile is one of 21 districts. All of them occur in a city of radius 3.
-- What a period does not have is replaced (`Kit.SWAPS`), or left out.
+- What a period does not have is replaced (`Kit.SWAPS`), or left out. `Kit.FOREIGN` lists pieces of a period's kit that do not belong in it, such as factory chimneys in a medieval town.
+- **The medieval town** (`"town_wall"` in `District.LEVELS`) has a wall with towers and a gatehouse for every street that leads out; only the harbour and the river open it. Farms, hovels and tents at the edge of the city lie outside. One castle stands on a hill 18 m high: a road up its front, a moat with a drawbridge, two wards, a hall to enter and three keeps. `Region.ramparts` and `Region.castle` hold both, `city_ramparts.gd` plans and places them. Stairs lead up to the walks on the walls.
 - Furniture is chosen by type and by the style of the building; `city_furniture.gd` never names a model.
 
 A room in `THEMES` takes `wall`, `some`, `center` and `fill`. `fill` is a list of zones from the entrance to the far end, `most` limits how often one group repeats. `near` and `far` pull wall groups towards the door or away from it. `desk` faces the door, `hatch` stands at a serving window. The first `must` entries of `wall` are what makes the room that room: they get their place before everything else, and a small room tries up to eight arrangements to hold them all. `focus` is for rooms where everybody looks one way: a `stage` across from the entrance, a `lead` before it and `rows` that face it, with an aisle.
@@ -209,6 +210,8 @@ The city ends in woods, and behind them ground too steep to climb or a thicket, 
 Run `--import` once so the kit models exist, then `tests/run_city_tests.gd`. Add `-- --seed=42` to plan and walk only that city, and `--part=1/4` to split the walk over processes. The suite checks 200 made-up footprints, walks a physics capsule from the street through every room to the top floor of every open building, and rides every elevator. `--tile=0,0` does the same for one tile of the streamed city, climbs its parking garage and walks into every hut and tent.
 
 `tests/run_streaming_tests.gd` checks the placement rules, street names and tile seams in every district, that every place has a free way in and that walls have a gate for each street and no gaps, then streams: it crosses the city at sprint speed, travels away and back, and tries to walk out of it. Then it changes the period and the city while they are still being built. `-- --only=streets`, `--only=stream` and `--only=periods` run one part.
+
+The same suite checks in three cities of every period that only medieval towns have a wall and a castle, and that no street runs into the wall. `tests/run_city_tests.gd -- --period=medieval --tile=-2,-2` walks up to the castle, into its wards and along its wall.
 
 `tests/run_water_tests.gd` checks the depth of the river and the sea, the bridges and piers, and lets a player fall into the river and climb out.
 

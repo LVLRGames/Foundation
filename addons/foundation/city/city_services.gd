@@ -62,6 +62,9 @@ const NEEDS := {
 		"names": ["City Stadium", "Rodeo", "Great Ring", "Great Ring", "The Arena", "Mega Arena", "City Stadium", "Tournament Ground"]},
 	&"arena": {"per": 22200, "where": [SHOPS, HOMES], "site": Vector2(56, 52), "scene": &"arena",
 		"names": ["Sports Arena", "Bull Ring", "Fighting Ring", "Fighting Ring", "Thunder Pit", "Laser Arena", "Boxing Arena", "Jousting Yard"]},
+	# Region finds the place for it: one in a city with a town wall.
+	&"castle": {"where": [HOMES], "site": Vector2(176, 176), "set": 96.0, "kind": Layout.OFFICE, "hall": Vector2(34, 20), "floors": 3, "look": TOWN, "rooms": {&"open_office": &"great_hall", &"meeting": &"great_hall", &"office": &"den"},
+		"names": ["", "", "", "", "", "", "", "Castle"]},
 }
 
 
@@ -89,6 +92,7 @@ static func share_out(region: RefCounted) -> Dictionary:
 	var total := population(region)
 	# The largest site first, since not every tile has room for it.
 	var order := NEEDS.keys()
+	order.erase(&"castle")
 	order.sort_custom(func(a: StringName, b: StringName) -> bool: return NEEDS[a].get("site", Vector2.ZERO).x > NEEDS[b].get("site", Vector2.ZERO).x)
 	var sites: Dictionary = {}
 	for need: StringName in order:
@@ -100,7 +104,7 @@ static func share_out(region: RefCounted) -> Dictionary:
 		for plain: bool in [true, false]:
 			if fitting.size() < wanted:
 				fitting = tiles.filter(func(tile: Vector2i) -> bool:
-					return region.zone(tile) in facts["where"] and region.district(tile) != &"military" and not (site.x > 0.0 and site.x < 40.0 and District.DISTRICTS[region.district(tile)].has("wall")) and (site == Vector2.ZERO or sites.get(tile, 0.0) + site.x < 90.0 and region.has_room(tile, plain)))
+					return not (site.x > 0.0 and tile == region.castle.get("tile")) and region.zone(tile) in facts["where"] and region.district(tile) != &"military" and not (site.x > 0.0 and site.x < 40.0 and District.DISTRICTS[region.district(tile)].has("wall")) and (site == Vector2.ZERO or sites.get(tile, 0.0) + site.x < 90.0 and region.has_room(tile, plain)))
 		if fitting.is_empty():
 			fitting = tiles.filter(func(tile: Vector2i) -> bool: return region.zone(tile) in facts["where"])
 		if fitting.is_empty():

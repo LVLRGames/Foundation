@@ -441,6 +441,9 @@ static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String
 		for point: Vector2 in [Vector2(end.x, bottom.y), Vector2(bottom.x, end.y)]:
 			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < minf(30.0, item.street.distance_to(bottom)) and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
 				item.street = point - out * 0.05
+	if item.building.get_meta(&"need", &"") == &"castle":
+		# Its door opens to the ward, and the road comes up to that.
+		item.street = Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z) + item.building.frontage_direction * 3.0
 	if not item.street.is_finite():
 		return "no clear approach from the street"
 	return ""
