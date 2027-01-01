@@ -16,7 +16,7 @@ const LEAVE := 0.1
 ## A foot can stand still under the body over this much ground, in metres.
 const STANCE := 0.62
 ## The camera sees nothing of a head nearer than the first, and all of it from the second.
-const HIDE := Vector2(0.5, 1.2)
+const HIDE := Vector2(1.05, 1.35)
 
 ## Level of the water around the player, or -INF.
 var water_level := -INF
