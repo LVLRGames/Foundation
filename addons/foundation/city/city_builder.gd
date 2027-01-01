@@ -89,7 +89,7 @@ const DETAIL_RANGE := {"crop_field": 240.0,
 ## because the two are measured from the middles of different groups.
 const FAR_WINDOW := 60.0
 ## Trim too shallow for its shadow to be missed.
-const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle",
+const NO_SHADOW: Array[String] = ["window", "cornice", "band", "plinth", "pilaster", "wall_fitting", "door", "grass_tuft", "street_plate", "parking_bays", "shop_sign", "flower_bed", "wall_growth", "cable_tangle", "wainscot", "room_cornice", "door_casing",
 	# The plain walls behind these throw the shadow.
 	"storefront", "tower_wall", "tower_base", "tower_entrance", "tower_ledge", "tower_pier", "tower_band", "tower_corner_outer", "tower_corner_wide", "tower_corner_inner",
 	"tower_band_corner_outer", "tower_band_corner_wide", "tower_band_corner_inner", "tower_ledge_corner_outer", "tower_ledge_corner_wide", "tower_ledge_corner_inner", "mansard", "sign", "corner", "entrance"]
@@ -1371,8 +1371,12 @@ static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor
 		for segment in level.hatches:
 			_partition(context, item, level, body, segment, 0.0, Planner.HATCH_SILL)
 			_partition(context, item, level, body, segment, Planner.HATCH_TOP, ceiling)
+			if level.trim.any(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == "hatch"):
+				continue
 			var middle := (segment[0] + segment[1]) * 0.5
 			indoor.box(Transform3D(Basis(Vector3.UP, -(segment[1] - segment[0]).angle()), Vector3(middle.x, level.elevation + Planner.HATCH_SILL + 0.03, middle.y)), Vector3(segment[0].distance_to(segment[1]), 0.06, 0.45), _woodwork(item))
+		for piece in level.trim:
+			context.place(piece["asset"], piece["transform"], piece["scale"])
 		for room in level.rooms:
 			if room.theme not in [&"stairs", &"elevator"] or level.index == 0:
 				_flat_polygon(_lining(context, item, room, "floors"), room.room.boundary, level.elevation + 0.01, Vector3.UP, Color.WHITE)
@@ -1707,7 +1711,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			instance.visibility_range_end = INDOOR_RANGE
 		elif key[0] != Vector2i.ZERO:
 			instance.visibility_range_end = Context._range(asset)
-		if outdoors and Kit.PIECES.has(asset) and (Kit.PIECES[asset]["type"] in NO_SHADOW or Kit.SIZES[asset].y < LOW):
+		if Kit.PIECES.has(asset) and (Kit.PIECES[asset]["type"] in NO_SHADOW or outdoors and Kit.SIZES[asset].y < LOW):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		kit.add_child(instance)
 	for glow: Array in [["LampLight", pools, context.assets.pool_mesh, 160.0], ["Flames", flames, context.assets.flame_mesh, 140.0 if outdoors else INDOOR_RANGE]]:

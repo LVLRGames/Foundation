@@ -11,6 +11,7 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Layout = preload("res://addons/foundation/city/city_layout.gd")
+const Trim = preload("res://addons/foundation/city/city_trim.gd")
 const Plans = preload("res://addons/foundation/city/city_plans.gd")
 const Streets = preload("res://addons/foundation/city/city_streets.gd")
 const Style = preload("res://addons/foundation/city/city_style.gd")
@@ -107,6 +108,8 @@ class LevelPlan:
 	var index := 0
 	var elevation := 0.0
 	var rooms: Array[RoomPlan] = []
+	## Panelling, cornices, casings and wall lamps from Trim: {"asset", "transform", "scale"}.
+	var trim: Array[Dictionary] = []
 	## Interior doors. The ids name the two rooms each door joins.
 	var portals: Array[FoundationInteriorPortal] = []
 	## Interior wall segments (start, end) with door gaps already removed.
@@ -330,6 +333,8 @@ static func outline(result: Gen.AreaResult, item: BuildingPlan) -> void:
 static func furnish(result: Gen.AreaResult, item: BuildingPlan) -> void:
 	for arguments in item.pending:
 		_furnish.callv([result, item] + arguments)
+	if not item.pending.is_empty():
+		Trim.finish(item, walls(item), holes, item.building.floor_height - CEILING, WALL, PARTITION * 0.5)
 	item.pending.clear()
 
 
@@ -1106,9 +1111,13 @@ static func _furnish(
 	var skipped: Array = []
 	for hatch in level.hatches:
 		var middle := (hatch[0] + hatch[1]) * 0.5
-		if _distance_to_outline(middle, room.boundary) > 0.05 or not theme.has("hatch"):
+		if _distance_to_outline(middle, room.boundary) > 0.05:
 			continue
 		var inward := _inward(room.boundary, hatch[0], hatch[1])
+		if not theme.has("hatch"):
+			# Guests fetch their food here.
+			doors.append(_door_zone(hatch[0], hatch[1], inward, 0.8, 0.0))
+			continue
 		windows = windows + ([_door_zone(hatch[0], hatch[1], inward, 0.6, 0.0)] as Array[PackedVector2Array])
 		var at := middle + inward * WALL_GAP
 		var group := _make_group(wall_group.call(theme["hatch"]), Transform3D(Basis(Vector3.UP, atan2(inward.x, inward.y)), Vector3(at.x, elevation, at.y)))

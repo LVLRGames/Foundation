@@ -13,6 +13,8 @@ const District = preload("res://addons/foundation/city/city_district.gd")
 const PAVED := 4.5
 const PAVED_SHORE := 2.6
 const BLOCK := 4.0
+## Height of the deck of a jetty above its feet.
+const DECK := 1.88
 const STONE := Color(0.62, 0.6, 0.57)
 
 
@@ -164,7 +166,7 @@ static func furnish(region: Region, tile: Vector2i, paving: RefCounted, body: St
 	if region.has_river(tile):
 		_river_life(pieces, region, tile, rng)
 	if region.has_sea(tile):
-		_shore_life(pieces, region, tile, rng)
+		_shore_life(pieces, region, tile, rng, body)
 	return pieces
 
 
@@ -352,8 +354,26 @@ static func _river_life(pieces: Array[Dictionary], region: Region, tile: Vector2
 		at += rng.randf_range(10.0, 22.0)
 
 
+## A low railed jetty from the sand into the water, with boats at its end.
+static func _jetty(pieces: Array[Dictionary], region: Region, at: Vector2, out: Vector2, body: StaticBody3D, rng: RandomNumberGenerator) -> void:
+	var asset := Kit.one_of(&"pier", region.seed)
+	if asset.is_empty():
+		return
+	var size: Vector3 = Kit.SIZES[asset]
+	# It starts where the sand is as high as its deck.
+	var from := Region.FOOT
+	while region.height_at(at + out * from) > Region.SEA + 0.6:
+		from += 0.5
+	for part in 4:
+		_add(pieces, asset, 0, at + out * (from + (part + 0.5) * size.z), Region.SEA + 0.6 - DECK, out, Vector3.ONE)
+	_block(body, at + out * (from + size.z * 2.0), out, Vector3(size.x, DECK, size.z * 4.0), Region.SEA + 0.6)
+	for side: float in [-1.0, 1.0]:
+		if rng.randf() < 0.7:
+			_add(pieces, &"boat", rng.randi(), at + out * (from + size.z * 3.2) + out.orthogonal() * side * (size.x * 0.5 + 1.3), Region.SEA - 0.35, out, Vector3.ONE, &"", true)
+
+
 ## What stands on the quay by the sea and lies on the beach.
-static func _shore_life(pieces: Array[Dictionary], region: Region, tile: Vector2i, rng: RandomNumberGenerator) -> void:
+static func _shore_life(pieces: Array[Dictionary], region: Region, tile: Vector2i, rng: RandomNumberGenerator, body: StaticBody3D) -> void:
 	var rect := Region.tile_rect(tile)
 	var piers := docks(region)
 	for line in region.shore():
@@ -368,6 +388,9 @@ static func _shore_life(pieces: Array[Dictionary], region: Region, tile: Vector2
 			if not rect.has_point(at + out * 2.0) or region._sea_share(at) < 0.98 or absf(region.river_side(at)) < 20.0 or piers.any(func(dock: Dictionary) -> bool: return (dock["at"] as Vector2).distance_to(at) < 7.0):
 				continue
 			if sand > 0.98:
+				if int(t / 8.0) % 16 == 8:
+					_jetty(pieces, region, at, out, body, rng)
+					continue
 				if int(t / 8.0) % 3 == 0:
 					_add(pieces, &"tree_palm", rng.randi(), at + out * rng.randf_range(6.5, 10.0), region.height_at(at + out * 8.0) - 0.2, out, Vector3.ONE, &"", true)
 				var spot := at + out * rng.randf_range(12.0, 24.0) + along * rng.randf_range(-2.0, 2.0)
