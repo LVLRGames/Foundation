@@ -101,28 +101,28 @@ const FENCES := {
 }
 
 ## Places of their own kind that take over the main room of some buildings of a district.
-## [district or "" for any, kind of building, names, {room of the floor plan: room it becomes}, share]
+## [district or "" for any, kind of building, {room of the floor plan: room it becomes}, share]
 const VENUES := [
-	[&"entertainment", Layout.SHOP, ["Lucky Star Casino", "The Golden Dice", "Silver Spade"], {&"shop": &"casino"}, 0.34],
-	[&"entertainment", Layout.SHOP, ["Pixel Palace", "Joystick Hall"], {&"shop": &"arcade"}, 0.33],
-	[&"entertainment", Layout.SHOP, ["The Orpheum", "Grand Theatre", "Playhouse"], {&"shop": &"theatre"}, 1.0],
-	[&"entertainment", Layout.CAFE, ["The Velvet Room", "Blue Note", "Last Call"], {&"cafe": &"saloon"}, 0.8],
-	[&"innercity", Layout.CAFE, ["The Corner Tap", "Rosie's Bar"], {&"cafe": &"saloon"}, 0.6],
-	[&"docks", Layout.CAFE, ["The Anchor", "The Old Mooring"], {&"cafe": &"saloon"}, 1.0],
-	[&"business", Layout.OFFICE, ["First City Bank", "Merchants Bank", "Trust & Savings"], {&"reception": &"bank", &"lobby": &"bank"}, 0.35],
-	[&"business", Layout.OFFICE, ["Iron Gym", "Pulse Fitness"], {&"open_office": &"gym"}, 0.15],
-	[&"commercial", Layout.SHOP, ["Savings Bank", "City Bank"], {&"shop": &"bank"}, 0.15],
-	[&"commercial", Layout.SHOP, ["Uptown Gym", "The Boxing Club"], {&"shop": &"gym"}, 0.15],
-	[&"shopping", Layout.SHOP, ["Fitness Barn", "Game Station"], {&"shop": &"gym"}, 0.12],
-	[&"historic", Layout.SHOP, ["St Anne's Chapel", "The Old Shrine"], {&"shop": &"shrine"}, 0.3],
-	[&"historic", Layout.SHOP, ["The Little Theatre", "Opera House"], {&"shop": &"theatre"}, 0.3],
-	[&"rundown", Layout.SHOP, ["Mission Chapel", "Pawn & Loan"], {&"shop": &"shrine"}, 0.3],
-	[&"seaside", Layout.SHOP, ["Pier Amusements", "Seaside Arcade"], {&"shop": &"arcade"}, 0.5],
-	[&"military", Layout.WAREHOUSE, ["Command Post", "Signals Hall"], {&"warehouse": &"control_room"}, 0.5],
-	[&"military", Layout.APARTMENTS, ["Barracks"], {&"living": &"bunk_room", &"living_kitchen": &"mess", &"studio": &"bunk_room", &"bedroom": &"bunk_room", &"small_bedroom": &"bunk_room"}, 1.0],
-	[&"industrial", Layout.OFFICE, ["Research Laboratory", "Testing House"], {&"open_office": &"laboratory", &"office": &"laboratory"}, 0.5],
-	[&"industrial", Layout.WAREHOUSE, ["Power House", "Control Works"], {&"warehouse": &"control_room"}, 0.2],
-	[&"", Layout.CLINIC, ["City Hospital", "Medical Centre"], {&"lab": &"med_bay"}, 0.5],
+	[&"entertainment", Layout.SHOP, {&"shop": &"casino"}, 0.34],
+	[&"entertainment", Layout.SHOP, {&"shop": &"arcade"}, 0.33],
+	[&"entertainment", Layout.SHOP, {&"shop": &"theatre"}, 1.0],
+	[&"entertainment", Layout.CAFE, {&"cafe": &"saloon"}, 0.8],
+	[&"innercity", Layout.CAFE, {&"cafe": &"saloon"}, 0.6],
+	[&"docks", Layout.CAFE, {&"cafe": &"saloon"}, 1.0],
+	[&"business", Layout.OFFICE, {&"reception": &"bank", &"lobby": &"bank"}, 0.35],
+	[&"business", Layout.OFFICE, {&"open_office": &"gym"}, 0.15],
+	[&"commercial", Layout.SHOP, {&"shop": &"bank"}, 0.15],
+	[&"commercial", Layout.SHOP, {&"shop": &"gym"}, 0.15],
+	[&"shopping", Layout.SHOP, {&"shop": &"gym"}, 0.12],
+	[&"historic", Layout.SHOP, {&"shop": &"shrine"}, 0.3],
+	[&"historic", Layout.SHOP, {&"shop": &"theatre"}, 0.3],
+	[&"rundown", Layout.SHOP, {&"shop": &"shrine"}, 0.3],
+	[&"seaside", Layout.SHOP, {&"shop": &"arcade"}, 0.5],
+	[&"military", Layout.WAREHOUSE, {&"warehouse": &"control_room"}, 0.5],
+	[&"military", Layout.APARTMENTS, {&"living": &"bunk_room", &"living_kitchen": &"mess", &"studio": &"bunk_room", &"bedroom": &"bunk_room", &"small_bedroom": &"bunk_room"}, 1.0],
+	[&"industrial", Layout.OFFICE, {&"open_office": &"laboratory", &"office": &"laboratory"}, 0.5],
+	[&"industrial", Layout.WAREHOUSE, {&"warehouse": &"control_room"}, 0.2],
+	[&"", Layout.CLINIC, {&"lab": &"med_bay"}, 0.5],
 ]
 
 

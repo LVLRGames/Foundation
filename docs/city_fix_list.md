@@ -42,7 +42,7 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] Farms by the sea move inland; docks stay at the water
 - [x] Military base: two-storey fence with gates, no public avenue through it; gated community: wall and gate
 - [x] Landmarks once per city or district, not on every plot (10 lighthouses, 30 floodlights, 10 pools)
-- [ ] Names are not repeated (Copper Kettle 22 times); a tower is not called Flower Shop
+- [x] Names are not repeated (Copper Kettle 22 times); a tower is not called Flower Shop
 - [x] River stairs end on a landing at the end of a street
 - [x] Woods between the last street and the cliffs; no logs on the road
 
@@ -74,8 +74,8 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 7. Signs
 
-- [ ] Many fonts, a brand for every business with a logo
-- [ ] Large signs above doors, on roofs and in front yards
+- [x] Many fonts, a brand for every business with a logo
+- [x] Large signs above doors, on roofs and in front yards
 
 ## 8. Speed
 

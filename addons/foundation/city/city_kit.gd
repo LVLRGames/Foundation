@@ -108,6 +108,11 @@ static func use(name: StringName) -> Dictionary:
 		TYPES[piece["type"]] = true
 		if piece.has("family") and not id.contains("@"):
 			(FAMILIES.get_or_add(piece["family"], {}).get_or_add(piece["type"], []) as Array).append(StringName(id))
+	# What colour the boards of signs have, see kit/boards.gd.
+	var faces: Dictionary = (load(FOLDER + "boards.json") as JSON).data[String(period)] if ResourceLoader.exists(FOLDER + "boards.json") else {}
+	for id: String in faces:
+		if PIECES.has(StringName(id)):
+			PIECES[StringName(id)]["faces"] = faces[id]
 	# Tower pieces have no twin without glass in the kit: mesh() makes it.
 	for id: StringName in PIECES.keys():
 		if PIECES[id]["type"] in GLAZED and PIECES[id].has("glass"):

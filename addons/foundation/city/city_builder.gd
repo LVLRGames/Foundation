@@ -21,7 +21,7 @@ const Grounds = preload("res://addons/foundation/city/city_grounds.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
 const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
 const Lights = preload("res://addons/foundation/city/city_lights.gd")
-const FONT := preload("res://addons/foundation/city/pixel/Silkscreen-Regular.ttf")
+const Letters := preload("res://addons/foundation/city/city_letters.gd")
 
 const WALL := Planner.WALL
 const PARTITION := Planner.PARTITION
@@ -264,6 +264,7 @@ class Assets:
 	var door := StandardMaterial3D.new()
 	var wire := StandardMaterial3D.new()
 	var terrain := ShaderMaterial.new()
+	var letters := ShaderMaterial.new()
 	var road := ShaderMaterial.new()
 	var water := ShaderMaterial.new()
 
@@ -309,6 +310,8 @@ class Assets:
 		kit.skins = [outdoors, furniture, sprites, glazed]
 		water.shader = load("res://addons/foundation/city/pixel/water.gdshader")
 		pool.shader = load("res://addons/foundation/city/pixel/light_pool.gdshader")
+		letters.shader = load("res://addons/foundation/city/pixel/letters.gdshader")
+		letters.set_shader_parameter(&"sheet", load("res://addons/foundation/city/pixel/letters.png"))
 		pool_mesh.size = Vector2(9.0, 9.0)
 		pool_mesh.material = pool
 		var flame := ShaderMaterial.new()
@@ -339,6 +342,7 @@ class Assets:
 	## How bright lamps, signs and lit windows are, how much light lamps throw on the ground, how many rooms
 	## have a light on, and the sky that glass mirrors.
 	func set_lights(shine: float, pools: float, lit := 0.1, low := Color("8fd3ff"), top := Color("4d65b4")) -> void:
+		letters.set_shader_parameter(&"shine", shine)
 		for material: ShaderMaterial in [outdoors, furniture, rooms, sprites, glazed, windows]:
 			material.set_shader_parameter(&"shine", shine)
 		pool.set_shader_parameter(&"strength", pools)
@@ -462,7 +466,7 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 		context.place(piece["asset"], piece["transform"], piece.get("scale", Vector3.ONE))
 	_build_instances(context, root, true)
 	_build_props_collision(root, plan.street + afloat, context.assets.kit)
-	_build_labels(root, plan)
+	_build_labels(root, plan, assets)
 	_build_wires(root, plan.wires, assets)
 	return root
 
@@ -1703,32 +1707,22 @@ static func _build_props_collision(root: Node3D, pieces: Array[Dictionary], kit:
 		_add_piece(bodies[cell], piece)
 
 
-static func _build_labels(root: Node3D, plan: Planner.CityPlan) -> void:
+static func _build_labels(root: Node3D, plan: Planner.CityPlan, assets: Assets) -> void:
 	var parent := Node3D.new()
 	parent.name = "Labels"
 	root.add_child(parent)
 	var labels := plan.labels.duplicate()
 	for item in plan.buildings:
 		labels.append_array(item.look.labels)
-	for entry in labels:
-		var label := Label3D.new()
-		label.text = entry["text"]
-		pixel_text(label, entry["height"], ThemeDB.fallback_font.get_string_size(entry["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x * entry["height"] / 34.0)
-		label.outline_size = 0
-		label.modulate = Surface.snap(entry["color"])
-		label.double_sided = false
-		label.shaded = true
-		label.transform = entry["transform"]
-		label.visibility_range_end = clampf(entry["height"] * 200.0, 26.0, 130.0)
-		parent.add_child(label)
-
-
-## Letters of the pixel font, `height` metres tall and no wider than `width`.
-static func pixel_text(label: Label3D, height: float, width: float) -> void:
-	label.font = FONT
-	label.font_size = 16
-	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	label.pixel_size = minf(height / 10.0, width / maxf(FONT.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x, 1.0))
+	var mesh := Letters.build(labels, Surface.snap)
+	if mesh == null:
+		return
+	var words := MeshInstance3D.new()
+	words.name = "Words"
+	words.mesh = mesh
+	words.material_override = assets.letters
+	words.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(words)
 
 
 static func _build_wires(root: Node3D, points: PackedVector3Array, assets: Assets) -> void:
@@ -1837,15 +1831,11 @@ static func _build_garage(context: Context, parent: Node3D, plot: Dictionary) ->
 		context.place(car["asset"], car["transform"])
 		_add_piece(body, car)
 	block.call(deck.x * 0.5 - 1.9, deck.x * 0.5 + 1.9, storey - 0.15, storey + 0.6, -0.42, -0.34, Color("f1f0ea"), false)
-	var label := Label3D.new()
-	label.text = "PARKING"
-	pixel_text(label, 0.5, 4.0)
-	label.double_sided = false
-	label.modulate = Surface.snap(Color("2f5f9e"))
-	label.outline_size = 0
 	var out := -frame.basis.z
-	label.transform = Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), frame * Vector3(deck.x * 0.5, storey + 0.22, -0.44))
-	body.add_child(label)
+	var words := MeshInstance3D.new()
+	words.mesh = Letters.build([{"text": "PARKING", "height": 0.5, "color": Color("2f5f9e"), "transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), frame * Vector3(deck.x * 0.5, storey + 0.22, -0.44))}], Surface.snap)
+	words.material_override = context.assets.letters
+	body.add_child(words)
 
 
 # --- Far view: plain boxes with painted windows.

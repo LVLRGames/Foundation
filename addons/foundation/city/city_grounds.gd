@@ -35,6 +35,7 @@ const GATE_SLOPE := 0.2
 ## Garage: decks one parking module wide with a straight ramp beside them.
 const Services = preload("res://addons/foundation/city/city_services.gd")
 const Shapes = preload("res://addons/foundation/city/city_shapes.gd")
+const Brands = preload("res://addons/foundation/city/city_brands.gd")
 const DECK := Vector2(16.2, 28.0)
 const RAMP := 4.2
 const RAMP_FROM := 5.0
@@ -181,6 +182,10 @@ static func _front(boundary: PackedVector2Array, streets: Array[Dictionary]) -> 
 static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 	var zone := StringName(result.inputs.get("zone", String(Region.RESIDENTIAL)))
 	var site := Site.new(city)
+	var tile := Region.tile_at(result.rect.get_center())
+	var tiles: Array = result.get_meta(&"region").city_tiles() if result.has_meta(&"region") else [tile]
+	var number := maxi(0, tiles.find(tile))
+	var named: Dictionary = {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = FoundationSeed.derive(result.world.metadata.seed, &"city_grounds")
 	for road in Roads.carriageways(city.lines, 0.1):
@@ -228,7 +233,13 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		match plot["kind"]:
 			LOT: _lot(site, plot, zone, rng)
 			GARAGE: _garage(site, plot, rng)
-			_: _scene(site, plot, rng)
+			_:
+				var from: int = city.street.size()
+				_scene(site, plot, rng)
+				if plot.has("need"):
+					var brand := Brands.serving(plot["need"], plot["name"], number, tiles.size(), {}, hash(plot["polygon"][0]))
+					plot["name"] = brand["name"]
+					named = _name(city, from, brand, named)
 		# Only what belongs to the plot may stand on it.
 		site.block(plot["polygon"])
 	for index in range(first, city.street.size()):
@@ -256,14 +267,19 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 			var ground: Transform2D = mall["frame"]
 			var park := {"a": ground.origin, "along": ground.x, "in": ground.y, "width": mall["wide"], "depth": Rows.LOT, "gap": front["gap"]}
 			_lot(site, {"front": park, "polygon": _quad(park, 0.0, park["width"], 0.0, park["depth"]), "open": true}, zone, rng)
-			site.put(&"pylon_sign", _at(park, 1.6, 1.2), -park["in"], Vector3.ONE, 0.0)
+			var brand := Brands.serving(&"mall", "Market", number, tiles.size(), {}, hash(ground.origin))
+			var signs := Brands.makes(brand, "pole_sign", site.age)
+			site.put(signs[0] if not signs.is_empty() else &"pylon_sign", _at(park, 1.6, 1.2), -park["in"], Vector3.ONE, 0.0)
+			named = _name(city, city.street.size() - 1, brand, named)
 	Streets.plan(result, city, site)
 	var own := [site.age, site.style]
 	for yard: Array in yards:
 		site.age = yard[0].look.era
 		site.style = _street_style(district, site.age)
 		if yard[0].building.get_meta(&"need", &"") == &"fuel":
-			Places.forecourt(site, yard[2], yard[0].fronts[0]["asset"] if not yard[0].fronts.is_empty() else Kit.one_of(&"station_front", hash(String(yard[0].building.stable_id)), site.age), rng)
+			var from: int = city.street.size()
+			Places.forecourt(site, yard[2], Style.station(yard[0]), rng)
+			named = _name(city, from, yard[0].look.brand, named)
 			continue
 		if yard[0].building.get_meta(&"need", &"") == &"castle":
 			Places.castle(site, result.get_meta(&"region"), rng)
@@ -276,12 +292,16 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 			Region.ADMINISTRATIVE: _civic(site, yard[0], yard[1], yard[2], rng)
 			Region.COMMERCIAL: _back_lane(site, yard[0], yard[1], yard[2], rng)
 			_: _garden(site, yard[0], yard[1], yard[2], rng)
+		named = _stand_sign(site, yard[0], yard[2], named)
 		var ground := Places.Yard.new(site, yard[2], rng, yard[1])
 		var back := _back(yard[0].building.footprint, yard[2])
 		_belongings(ground, Services.NEEDS.get(yard[0].need, {}).get("yard", []), back, 1.0, rng)
 		_belongings(ground, District.DISTRICTS[yard[0].look.district]["yard"] + District.level()["yard"], back, 0.4, rng)
 	site.age = own[0]
 	site.style = own[1]
+	# What is left are the gates of bases and estates.
+	var wide := "Camp %p" if zone != Region.RESIDENTIAL or district == &"military" else "%p Estate"
+	_name(city, 0, Brands.serving(&"gate", wide, number, tiles.size(), {}, number), named)
 	if result.has_meta(&"region"):
 		return
 	# A tile of the city has given its open ground a use; an area on its own has not.
@@ -290,6 +310,38 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		if not front.is_empty():
 			var roomy: bool = front["width"] > 15.0 and front["depth"] > 14.0
 			_scene(site, {"kind": &"storage" if zone == Region.INDUSTRIAL and roomy else &"garden" if zone == Region.COMMERCIAL and front["depth"] > 8.0 else &"grove", "polygon": vacant[id], "front": front}, rng)
+
+
+## Writes on the signs, gates and price boards put down since `from`. `named` holds which pieces have been.
+static func _name(city: RefCounted, from: int, brand: Dictionary, named: Dictionary) -> Dictionary:
+	for index in range(from, city.street.size()):
+		var piece: Dictionary = city.street[index]
+		if not named.has(index) and Kit.PIECES.has(piece["asset"]) and Kit.PIECES[piece["asset"]].has("boards"):
+			named[index] = true
+			Brands.label(city.labels, brand, piece["asset"], piece["transform"])
+	return named
+
+
+## Where a house stands back from the street, its name stands on the lawn, or on a pole where cars come by.
+static func _stand_sign(site: Site, item: RefCounted, front: Dictionary, named: Dictionary) -> Dictionary:
+	if item.look.brand.is_empty() or front["gap"] > NO_ROAD:
+		return named
+	var back := INF
+	for point: Vector2 in item.building.footprint:
+		back = minf(back, (point - front["a"]).dot(front["in"]))
+	var signs := Brands.makes(item.look.brand, "pole_sign" if back > 9.0 and District.level()["motor"] and item.look.zone != Region.ADMINISTRATIVE else "lawn_sign", site.age)
+	# A shop front close to the pavement says it all.
+	if back < (4.5 if item.fronts.is_empty() else 8.0) or signs.is_empty():
+		return named
+	for share: float in [0.36, 0.64, 0.22, 0.78, 0.1, 0.9]:
+		var first: int = site.city.street.size()
+		# Not behind a fence, where nobody can read it.
+		var x: float = front["width"] * share
+		if Kit.type_of(signs[0]) == "lawn_sign" and not site.is_free(_quad(front, x - 1.0, x + 1.0, 0.0, 0.5)):
+			continue
+		if site.put(signs[0], _at(front, x, 1.1), -front["in"], Vector3.ONE, 0.2):
+			return _name(site.city, first, item.look.brand, named)
+	return named
 
 
 ## Furniture style of the benches and lamps of a district.

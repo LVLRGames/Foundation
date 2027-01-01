@@ -12,6 +12,8 @@ const Layout = preload("res://addons/foundation/city/city_layout.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
+const Brands = preload("res://addons/foundation/city/city_brands.gd")
+const Letters = preload("res://addons/foundation/city/city_letters.gd")
 
 ## What one must find inside, where the period has it.
 const INSIDE := {&"school": "pupil_desk", &"court": "judge_bench", &"library": "library_shelf", &"police": "evidence_board", &"grocery": "produce_stand", &"bakery": "bakery_case", &"pharmacy": "potion_shelf", &"college": "blackboard", &"town_hall": "public_benches"}
@@ -35,6 +37,7 @@ func _initialize() -> void:
 				if Services.NEEDS[need].has("per"):
 					kinds[need] = true
 		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return Services.NEEDS[need].has("per") and not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
+	_test_lettering()
 	_test_city(Region.new(seed, 3))
 	_test_outskirts(Region.new(seed, 3))
 	_test_rooms(Region.new(seed, 3))
@@ -49,6 +52,54 @@ func _check(condition: bool, message: String) -> void:
 		_failures.append(message)
 
 
+## Whatever a business is called, its name and logo stay on its board, whatever the shape of that.
+func _test_lettering() -> void:
+	var over := PackedStringArray()
+	var signs := 0
+	var faces: Dictionary = {}
+	for trade: Array in Brands.TRADES[Kit.period]:
+		for name: String in trade[4]:
+			for pick in range(0, 400, 23):
+				var brand := Brands.named(name.replace("%s", "Featherstone").replace("%p", "Hillside"), trade[1], trade[2], pick)
+				faces[brand["face"]] = true
+				for size: Vector2 in [Vector2(1.9, 0.5), Vector2(5.8, 0.7), Vector2(0.7, 0.7), Vector2(2.4, 1.2)]:
+					var labels: Array[Dictionary] = []
+					Brands.write(labels, brand, Transform3D.IDENTITY, size, Color.BLACK)
+					signs += 1
+					var mesh := Letters.build(labels, func(color: Color) -> Color: return color)
+					var drawn := mesh.get_aabb() if mesh != null else AABB(Vector3.ONE * 100.0, Vector3.ZERO)
+					if drawn.position.x < -size.x * 0.5 - 0.02 or drawn.end.x > size.x * 0.5 + 0.02 or drawn.position.y < -size.y * 0.5 - 0.02 or drawn.end.y > size.y * 0.5 + 0.02:
+						over.append("%s on %s: %s" % [brand["name"], size, drawn])
+	_check(over.is_empty(), "%d signs in %d typefaces keep to their board %s" % [signs, faces.size(), over.slice(0, 4)])
+	# Everything written on a board of the kit stands off from it, three to one or better.
+	var pale := PackedStringArray()
+	var boards := 0
+	for asset: StringName in Kit.PIECES:
+		for board: String in Kit.PIECES[asset].get("boards", {}) if not Kit.PIECES[asset].has("glazed") else {}:
+			if not board.begins_with("sign") and not board.begins_with("price"):
+				continue
+			boards += 1
+			if not Kit.PIECES[asset].get("faces", {}).has(board):
+				pale.append("%s %s has no colour" % [asset, board])
+				continue
+			var back := Color(Kit.PIECES[asset]["faces"][board]).srgb_to_linear().get_luminance()
+			var extent: Array = Kit.PIECES[asset]["boards"][board]
+			var frame := Transform3D(Basis(Vector3.UP, deg_to_rad(extent[2]) if extent.size() > 2 else 0.0), Kit.anchor(asset, board))
+			for pick in range(0, 140, 7):
+				var labels: Array[Dictionary] = []
+				Brands.label(labels, Brands.named("Hillside", "star", "bold", pick), asset, Transform3D.IDENTITY)
+				for label in labels:
+					# A piece can have several boards: only what is written on this one.
+					var at := frame.affine_inverse() * (label["transform"] as Transform3D).origin
+					if absf(at.x) > extent[0] * 0.5 or absf(at.y) > extent[1] * 0.5 or absf(at.z) > 0.05:
+						continue
+					var ink := (label["color"] as Color).srgb_to_linear().get_luminance()
+					if (maxf(ink, back) + 0.05) / (minf(ink, back) + 0.05) < 3.0:
+						pale.append("%s %s in %s on %s" % [asset, board, label["color"].to_html(false), Kit.PIECES[asset]["faces"][board]])
+						break
+	_check(pale.is_empty(), "%d boards can be read %s" % [boards, pale.slice(0, 6)])
+
+
 func _test_city(region: Region) -> void:
 	var people := Services.population(region)
 	var where: Dictionary = {}
@@ -60,6 +111,8 @@ func _test_city(region: Region) -> void:
 	var buildings := 0
 	var shut := 0
 	var stairs := 0
+	var names: Dictionary = {}
+	var nameless := PackedStringArray()
 	for tile in region.city_tiles():
 		var needs := region.needs(tile)
 		if needs.is_empty() and Kit.period != Kit.MODERN:
@@ -68,6 +121,11 @@ func _test_city(region: Region) -> void:
 		var plan := Planner.survey(result)
 		for item in plan.buildings:
 			buildings += 1
+			if item.kind in Brands.KINDS and item.look.title.is_empty():
+				nameless.append("%s in %s" % [item.kind, tile])
+			elif not item.look.title.is_empty() and item.need != &"fuel" and item.look.title != (Services.title(item.need) if not item.need.is_empty() else ""):
+				# Gas stations are chains, and a police station is just that.
+				names[item.look.title] = names.get(item.look.title, 0) + 1
 			shut += int(item.closed_reason == Planner.NO_ENTRANCE)
 			stairs += int(item.enterable and item.ramp.has("steps"))
 			var floors: int = item.building.floor_count
@@ -94,6 +152,8 @@ func _test_city(region: Region) -> void:
 						pieces += room.furniture.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == INSIDE[need]).size()
 				if pieces == 0:
 					empty.append("%s at %s has no %s" % [need, tile, INSIDE[need]])
+	var twice := names.keys().filter(func(name: String) -> bool: return names[name] > 1)
+	_check(nameless.is_empty() and twice.is_empty(), "%d businesses, no two of one name %s %s" % [names.size(), twice, nameless.slice(0, 4)])
 	_check(missing.is_empty(), "every service has its building or its place %s" % missing)
 	_check(closed.is_empty(), "every service is open %s" % closed)
 	_check(shut * 100 <= buildings, "%d of %d buildings have stairs to the door, and %d have no room for them" % [stairs, buildings, shut])

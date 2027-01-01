@@ -13,6 +13,9 @@ const FAR := 34.0
 ## Within this distance a lamp also throws shadows.
 const SHADOWS := 13.0
 const EVERY := 0.1
+## How fast light fades with distance. Real light fades with the square of it, which burns out a wall next to a lamp
+## before the ground below has any.
+const FADE := 0.5
 
 ## Whether street lamps are lit: 0 by day, 1 at night.
 var streets := 0.0
@@ -29,7 +32,7 @@ func _ready() -> void:
 	for index in COUNT:
 		var light := OmniLight3D.new()
 		light.visible = false
-		light.omni_attenuation = 1.4
+		light.omni_attenuation = FADE
 		light.shadow_enabled = true
 		light.shadow_blur = 0.8
 		light.shadow_normal_bias = 1.0
@@ -77,6 +80,7 @@ func _process(delta: float) -> void:
 		var light: OmniLight3D = free.pop_back()
 		light.position = at
 		light.light_color = lamp[1]
-		light.light_energy = lamp[2] * (1.0 if lamp[4] else streets)
+		# The strengths are measured with a fade of 1.4, at the floor below the lamp.
+		light.light_energy = lamp[2] * (1.0 if lamp[4] else streets) * pow(lamp[3] * 0.3, FADE - 1.4)
 		light.omni_range = lamp[3]
 		light.visible = true
