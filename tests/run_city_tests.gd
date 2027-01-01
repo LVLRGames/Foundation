@@ -214,10 +214,19 @@ func _test_catalog() -> void:
 		for style: String in Kit.FURNITURE:
 			for theme: StringName in themes:
 				var groups: Array = Furniture.THEMES[theme].get("wall", []) + Furniture.THEMES[theme].get("some", [])
-				var fitting := groups.filter(func(entry: Variant) -> bool: return (entry if entry is Array else [entry]).any(func(group: StringName) -> bool: return not Furniture.arrange(Furniture.WALL_GROUPS[group], style, 0, 2.9).is_empty()))
+				var fitting := groups.filter(func(entry: Variant) -> bool: return (entry if entry is Array else [entry]).any(func(group: StringName) -> bool: return not Furniture.arrange(Furniture.WALL_GROUPS[group], style, 0, 2.9, theme).is_empty()))
 				if not groups.is_empty() and fitting.size() < 2:
 					bare.append("%s in %s" % [theme, style])
 		_check(bare.is_empty(), "%s: every room can be furnished in all %d styles %s" % [period, Kit.FURNITURE.size(), bare])
+		var armed := PackedStringArray()
+		for theme: StringName in themes:
+			for style: String in Kit.FURNITURE:
+				for group: Array in [Furniture.WALL_GROUPS[&"case"], Furniture.CENTER_GROUPS[&"shelving"]]:
+					for piece: Array in Furniture.arrange(group, style, 0, 2.9, theme):
+						var stock: String = Kit.PIECES[piece[0]].get("stock", "") if Kit.PIECES.has(piece[0]) else ""
+						if stock in Kit.ARMS and theme != &"armoury" or period == Kit.MODERN and theme == &"toy_shop" and group == Furniture.CENTER_GROUPS[&"shelving"] and stock != "toy":
+							armed.append("%s in the %s in %s" % [stock, theme, style])
+		_check(armed.is_empty(), "%s: toy shops sell toys and nobody but an armoury shows weapons %s" % [period, armed.slice(0, 5)])
 		var missing: Array = District.DISTRICTS.keys().filter(func(district: StringName) -> bool: return not Kit.STYLES.keys().any(func(style: String) -> bool: return style.begins_with(String(district) + "_")))
 		_check(missing.is_empty(), "%s: all %d districts have their own style of building %s" % [period, District.DISTRICTS.size(), missing])
 	Kit.use(_period)

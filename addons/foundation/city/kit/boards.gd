@@ -13,7 +13,6 @@ const REACH := 0.3
 func _init() -> void:
 	var box: Resource = load("res://addons/foundation/city/pixel/patterns.res")
 	var palette: Image = box.get_meta(&"palette")
-	Kit.neutralise(palette)
 	var out := {}
 	var missing := PackedStringArray()
 	for period: StringName in Kit.PERIODS:

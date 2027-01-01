@@ -366,13 +366,23 @@ const THEMES := {
 }
 
 
+## What lies on the shelves and in the cases of a shop.
+const GOODS := {
+	&"shop": ["jar", "jug", "bottle", "cooking_pot", "basket", "small_box"], &"supermarket": ["jar", "jug", "bottle", "food_board", "basket", "small_box"],
+	&"greengrocer": ["jar", "jug", "bottle", "basket", "food_board"], &"butcher": ["jar", "bottle", "food_board", "cutlery"],
+	&"toy_shop": ["toy", "doll", "figurine"], &"bookshop": ["book", "book_stack"], &"pharmacy": ["potion"], &"boutique": ["hat", "shoes", "folded_cloth"],
+	&"tool_shop": ["hand_lantern", "oil_lamp", "hand_torch", "cooking_pot"], &"jeweller": ["desk_clock", "figurine", "picture_stand", "vase", "candle"],
+	&"music_shop": ["figurine", "book"], &"armoury": Kit.ARMS,
+}
+
+
 ## Places a group in its own frame, z = 0 at the wall or the middle: [asset, x, z, yaw, y, scale, solid].
 ## Pieces taller than `room` are shrunk to it. Empty when the style lacks what the group is about.
 static func label(theme: StringName) -> String:
 	return NAMES.get(Kit.period, {}).get(theme, THEMES[theme]["label"])
 
 
-static func arrange(group: Array, style: String, pick: int, room: float) -> Array[Array]:
+static func arrange(group: Array, style: String, pick: int, room: float, theme := &"") -> Array[Array]:
 	var out: Array[Array] = []
 	var sizes: Array[Vector3] = []
 	var depth := 0.0
@@ -383,7 +393,7 @@ static func arrange(group: Array, style: String, pick: int, room: float) -> Arra
 		age = &""
 	var family := ""
 	for entry: Array in group:
-		var asset := Kit.furniture(entry[0], style, pick)
+		var asset := Kit.stocked(entry[0], GOODS.get(theme, []), style, pick) if entry[0] in ["shop_shelving", "display_case"] else Kit.furniture(entry[0], style, pick)
 		if asset.is_empty():
 			# The pieces of one group are of one make.
 			asset = Kit.member(family, entry[0], pick, age)

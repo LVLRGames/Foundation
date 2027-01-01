@@ -9,8 +9,8 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const GROUP := &"foundation_doors"
 ## How far from the middle of a door somebody can reach for it, by kind.
-const REACH := {&"street": 2.0, &"room": 1.7, &"gate": 3.4, &"cell": 1.7}
-const SECONDS := {&"street": 0.45, &"room": 0.4, &"gate": 1.6, &"cell": 0.7}
+const REACH := {&"street": 2.0, &"room": 1.7, &"gate": 3.4, &"cell": 1.7, &"garage": 3.0}
+const SECONDS := {&"street": 0.45, &"room": 0.4, &"gate": 1.6, &"cell": 0.7, &"garage": 1.6}
 const ANGLE := deg_to_rad(96.0)
 var doors: Array[Dictionary] = []
 ## Per door: how far it is open, its leaves as [multimesh, number, box, hinge, side], and its shape.
@@ -27,19 +27,17 @@ func setup(plan: Array[Dictionary], kit: RefCounted, outdoors: Material, indoors
 		var door := doors[index]
 		var asset: StringName = door["asset"]
 		var frame := Kit.door_part(asset, "_frame")
-		# That of a cell stands among the furniture.
-		if door["kind"] != &"cell":
+		# That of a cell stands among the furniture, and that of a garage in the yard.
+		if not door["kind"] in [&"cell", &"garage"]:
 			(batches.get_or_add([frame, door["kind"]], []) as Array).append([hung(door), -1])
 		_leaves.append([])
 		var whole := AABB()
-		for side: String in ["", "_right"]:
-			var leaf := Kit.door_part(asset, "_leaf" + side)
-			if leaf.is_empty():
-				continue
+		for side: String in leaves(door):
+			var leaf: StringName = leaves(door)[side][0]
 			var low: Array = Kit.PIECES[leaf]["min"]
 			var high: Array = Kit.PIECES[leaf]["max"]
 			var box := AABB(Vector3(low[0], low[1], low[2]), Kit.SIZES[leaf])
-			var hinge := Kit.anchor(frame, "hinge" + side)
+			var hinge: Vector3 = leaves(door)[side][1]
 			(batches.get_or_add([leaf, door["kind"]], []) as Array).append([hung(door), index])
 			_leaves[index].append([null, 0, box, hinge, 1.0 if side.is_empty() else -1.0])
 			whole = AABB(box.position + hinge, box.size) if side.is_empty() else whole.merge(AABB(box.position + hinge, box.size))
@@ -71,6 +69,18 @@ func setup(plan: Array[Dictionary], kit: RefCounted, outdoors: Material, indoors
 	for index in doors.size():
 		_show(index)
 	set_process(doors.any(func(door: Dictionary) -> bool: return door["kind"] == &"gate" and door["open"]))
+
+
+## The moving parts of a door and where each hangs, by side ("" or "_right").
+static func leaves(door: Dictionary) -> Dictionary:
+	var out := {}
+	for side: String in ["", "_right"]:
+		var leaf := Kit.door_part(door["asset"], "_leaf" + side)
+		if not leaf.is_empty():
+			var hinge := Kit.anchor(Kit.door_part(door["asset"], "_frame"), "hinge" + side)
+			# A garage has its middle behind its door.
+			out[side] = [leaf, Vector3(hinge.x, hinge.y, 0.0) if door["kind"] == &"garage" else hinge]
+	return out
 
 
 static func hung(door: Dictionary) -> Transform3D:
@@ -121,19 +131,25 @@ func _show(index: int) -> void:
 	var far := smoothstep(0.0, 1.0, _far[index])
 	shape_owner_set_disabled(_shapes[index], _far[index] > 0.35)
 	for leaf: Array in _leaves[index]:
-		var box: AABB = leaf[2]
-		var side: float = leaf[4]
-		var move := Transform3D.IDENTITY
-		match Kit.opens(door["asset"]):
-			"slide":
-				move.origin.x = side * door.get("slide", -1.0) * box.size.x * 0.96 * far
-			"lift":
-				# The curtain hangs from its origin.
-				move.basis = Basis.from_scale(Vector3(1.0, 1.0 - 0.94 * far, 1.0))
-			"curtain":
-				move.basis = Basis.from_scale(Vector3(1.0 - 0.75 * far, 1.0, 1.0))
-			"vanish":
-				move = Transform3D(Basis.from_scale(Vector3.ONE * (1.0 - 0.98 * far)), box.get_center() * 0.98 * far)
-			_:
-				move.basis = Basis(Vector3.UP, -ANGLE * far * side * door["into"])
-		(leaf[0] as MultiMesh).set_instance_transform(leaf[1], hung(door) * Transform3D(Basis.IDENTITY, leaf[3]) * move)
+		(leaf[0] as MultiMesh).set_instance_transform(leaf[1], hung(door) * Transform3D(Basis.IDENTITY, leaf[3]) * swung(door, far, leaf[4], leaf[2]))
+
+
+## How a leaf has moved from where it hangs when the door is that `far` open. `side` is -1 for a right leaf.
+static func swung(door: Dictionary, far: float, side: float, box: AABB) -> Transform3D:
+	var move := Transform3D.IDENTITY
+	match Kit.opens(door["asset"]):
+		"slide":
+			move.origin.x = side * door.get("slide", -1.0) * box.size.x * 0.96 * far
+		"lift":
+			# The curtain hangs from its origin.
+			move.basis = Basis.from_scale(Vector3(1.0, 1.0 - 0.94 * far, 1.0))
+		"tilt":
+			# Out at the foot would hit a car on the drive: it swings in and up under the ceiling.
+			move = Transform3D(Basis(Vector3.RIGHT, PI * 0.5 * far), Vector3(0.0, 0.03 * far, -0.19 * minf(far * 2.0, 1.0)))
+		"curtain":
+			move.basis = Basis.from_scale(Vector3(1.0 - 0.75 * far, 1.0, 1.0))
+		"vanish":
+			move = Transform3D(Basis.from_scale(Vector3.ONE * (1.0 - 0.98 * far)), box.get_center() * 0.98 * far)
+		_:
+			move.basis = Basis(Vector3.UP, -ANGLE * far * side * door["into"])
+	return move

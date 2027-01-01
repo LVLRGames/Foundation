@@ -75,6 +75,10 @@ const GUARD := 0.1
 const RAIL_HEIGHT := 1.0
 ## Furniture cannot be seen from outside, so it is only drawn from this close to its building.
 const INDOOR_RANGE := 35.0
+## Full racks and shelves have thousands of triangles. From this far on a plain twin with the same look stands in,
+## for all those within the same few metres together.
+const FULL_RANGE := 7.0
+const FULL_CELL := 3.0
 ## Small outdoor pieces are grouped by cells of this size and drawn from closer by.
 const DETAIL_CELL := 64.0
 const DETAIL_RANGE := {"crop_field": 240.0, 
@@ -292,7 +296,6 @@ class Assets:
 		var box := load("res://addons/foundation/city/pixel/patterns.res") as Resource
 		var patterns := Texture2DArray.new()
 		patterns.create_from_images(Array(box.get_meta(&"images"), TYPE_OBJECT, &"Image", null))
-		Kit.neutralise(box.get_meta(&"palette"))
 		Surface.use_palette(box.get_meta(&"nearest"), box.get_meta(&"palette"))
 		door.albedo_color = Surface.snap(STEEL.darkened(0.2))
 		wire.albedo_color = Surface.snap(Color(0.09, 0.09, 0.1))
@@ -408,6 +411,8 @@ class Context:
 		var cell := Vector2i.ZERO
 		if by_floor:
 			cell = Vector2i(0, floori(transform.origin.y / 3.0))
+			if Kit.PIECES.has(asset) and Kit.PIECES[asset].has("far"):
+				cell.x = hash((Vector2(transform.origin.x, transform.origin.z) / FULL_CELL).floor())
 		elif _range(asset) > 0.0:
 			cell = Vector2i.ONE + Vector2i(((Vector2(transform.origin.x, transform.origin.z) - result.rect.position) / DETAIL_CELL).floor())
 		instances.get_or_add([cell, asset], []).append(transform * Transform3D(Basis.from_scale(scale), Vector3.ZERO))
@@ -909,12 +914,17 @@ static func _make_shut(item: Planner.BuildingPlan, assets: Assets) -> StaticBody
 			return Vector3(xz.x, base + height, xz.y)
 		_glaze(surface, wall, point, wall["glass"])
 	for door in item.doors:
-		if door["kind"] != &"room":
+		var parts: Array = [[door["asset"], Vector3.ZERO]]
+		if door["kind"] == &"garage":
+			parts = [] if door["open"] else Doors.leaves(door).values()
+		elif door["kind"] == &"room":
+			continue
+		for part: Array in parts:
 			var leaf := MeshInstance3D.new()
-			leaf.mesh = assets.kit.mesh(door["asset"])
+			leaf.mesh = assets.kit.mesh(part[0])
 			if leaf.mesh.get_surface_count() == 1:
 				leaf.material_override = assets.outdoors
-			leaf.transform = Doors.hung(door)
+			leaf.transform = Doors.hung(door).translated_local(part[1])
 			shut.add_child(leaf)
 	var mesh := ArrayMesh.new()
 	Surface.add_glass(mesh, surface, assets.windows)
@@ -1743,6 +1753,15 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		if not outdoors:
 			instance.layers = INDOOR_LAYER
 			instance.visibility_range_end = INDOOR_RANGE
+			if Kit.PIECES.has(asset) and Kit.PIECES[asset].has("far"):
+				var twin := instance.duplicate() as MultiMeshInstance3D
+				twin.name = "%s_far" % instance.name
+				twin.multimesh = multimesh.duplicate()
+				twin.multimesh.mesh = context.assets.kit.mesh(StringName(Kit.PIECES[asset]["far"]))
+				twin.material_override = context.assets.piece_material(asset, outdoors) if twin.multimesh.mesh.get_surface_count() == 1 else null
+				twin.visibility_range_begin = FULL_RANGE
+				kit.add_child(twin)
+				instance.visibility_range_end = FULL_RANGE
 		elif key[0] != Vector2i.ZERO:
 			instance.visibility_range_end = Context._range(asset)
 		if Kit.PIECES.has(asset) and (Kit.PIECES[asset]["type"] in NO_SHADOW or outdoors and Kit.SIZES[asset].y < LOW):

@@ -29,7 +29,7 @@ const PER_METRE := 64.0
 const ACCENTS := {leather = "f9c22b", plaid = "fdcbb0", stone = "547e64", block = "547e64", cobble = "547e64", stripe = "ffffff", leaf = "e83b3b", grass = "f9c22b", rust = "cd683d",
 	circuit = "30e1b9", zigzag = "fbb954", peeling = "ab947a", tarp = "fdcbb0", marble = "fbb954", hull = "f79617", facade = "f9c22b", pane = "4d65b4", pane_lit = "ffbc4e", turf = "d5e04b", hide = "fdcbb0",
 	mudbrick = "fbb954", rockslab = "547e64", ashlar = "676633", fieldstone = "ab947a", daub = "9e4539", timbered = "9e4539", stitched = "ab947a", stretched = "6e2727", fur = "fdcbb0", mossbrick = "676633", bared = "9e4539",
-	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "4d9be6", wet = "3a4568", oldboards = "2e222f", cracked = "547e64",
+	ivy = "239063", rustplate = "9e4539", graffiti = "c32454", cyber = "0b8a8f", deco = "fbb954", tiles = "9e8c79", wet = "3a4568", oldboards = "2e222f", cracked = "547e64",
 	wallpaper = "fdcbb0", damask = "fbb954", carpet = "fbb954", checker = "ffffff", furrow = "676633", stalks = "f79617",
 	lamp = "fdf786", neon = "f85d80", screen = "00bfa3", neonpanel = "ff7daf", lamp_red = "e45c5f", lamp_amber = "e98627", lamp_green = "55b67d"}
 ## Rows run level and leaves hang down however long the face is. The grain of the rest follows the piece.
@@ -712,6 +712,16 @@ static func wood_for(color: Color) -> String:
 		return "wood"
 	return "walnut" if c.x < 0.4 else ("wood" if c.x < 0.5 else ("oak" if c.x < 0.62 else ("pine" if c.x < 0.78 else "birch")))
 
+## The colour of a building material: weathered straw for thatch, and no purple in what is meant to be grey.
+const THATCH := {"fbb954": "b29062", "a2a947": "ab947a", "e6904e": "9e8c79", "cd683d": "b29062", "676633": "b29062"}
+const GREYS := {"615f84": "626871", "7a7799": "828b98", "8690b2": "a6aeba"}
+const NOT_GREYED := ["weave", "leather", "plaid", "stripe", "tarp", "hide", "fur", "zigzag", "stitched", "stretched", "wallpaper", "damask",
+	"glass", "neon", "screen", "neonpanel", "lamp", "lamp_red", "lamp_amber", "lamp_green"]
+static func material_color(pattern: String, color: String) -> String:
+	if pattern == "thatch":
+		return THATCH.get(color, color)
+	return color if pattern in NOT_GREYED else GREYS.get(ramp(Color(color))[2].to_html(false), color)
+
 static func ramp(color: Color) -> Array:
 	var id: String = EARTH.get(color.to_html(false), color.to_html(false))
 	return _ramps[_nearest(Color(id), not id in COLORS)]
@@ -931,6 +941,18 @@ static func arrays(pos: PackedVector3Array, uvs: PackedVector2Array, looks: Arra
 	put_rims(out, out_rim)
 	out[Mesh.ARRAY_INDEX] = order
 	return out
+
+## Adds the mesh arrays of another piece, moved to its place.
+static func join(to: Array, more: Array, at: Transform3D) -> void:
+	var first: int = to[Mesh.ARRAY_VERTEX].size()
+	to[Mesh.ARRAY_VERTEX].append_array(at * (more[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+	to[Mesh.ARRAY_NORMAL].append_array(Transform3D(at.basis, Vector3.ZERO) * (more[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+	for i in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_CUSTOM0]:
+		to[i].append_array(more[i])
+	var order: PackedInt32Array = more[Mesh.ARRAY_INDEX]
+	for i in order.size():
+		order[i] += first
+	to[Mesh.ARRAY_INDEX].append_array(order)
 
 const FORMAT := Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 

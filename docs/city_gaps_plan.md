@@ -35,7 +35,6 @@ Entries marked **ask first** touch the generators of phases 0 to 13, stable IDs 
 | Towers that can be entered above their lower floors | Rooms exist up to the floors of the building record, the shaft above is a shell | Let the lift go to a few furnished floors up the shaft, built only when someone rides there | M |
 | Courtyard blocks (a ring of buildings in one) | Outlines have no holes | Two or four wings that share walls already come close. A true ring needs polygons with holes. **Ask first** | L |
 | Basements and underground parking | The ground is one height everywhere | Cut the terrain below a building (holes in the height map exist in the collision shape), ramp from the street, concrete kit | L |
-| Garage doors of suburban homes that move | The garages are open and can be walked into, but their rolled-up door is part of the model | A frame and a `_leaf` from ArtBench, as the workshop gates have. `city_doors.gd` moves it then without a change | S |
 | Roof doors that lead out | Stairs end under the roof. The stair heads stand above them | One more flight, a hole in the roof, and a railing | M |
 
 ## Ground and streets
@@ -51,10 +50,9 @@ Entries marked **ask first** touch the generators of phases 0 to 13, stable IDs 
 
 - People of every period as sprites: walking, sitting, standing at a counter.
 - Cars with wheels as separate parts and a far version, for traffic.
-- Far versions of filled racks and shelves, which are the most costly thing in a shop.
+- Shelves with groceries, tools and gifts, and display cases with toys, books, food and jewellery. Only some styles have fitting goods now.
 - More tower styles for the years before 1940, where there are five.
 - Trusses for spans of 30 to 40 m, balcony fronts for theatres, seats in tiers.
-- The door of suburban garages as a separate part.
 - Concrete columns, ramps and signs for underground parking; subway stairs and platforms.
 - Sprites for rain, snow and splashes.
 

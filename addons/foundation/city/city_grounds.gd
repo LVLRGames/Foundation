@@ -492,7 +492,11 @@ static func _pave(site: Site, item: RefCounted, boundary: PackedVector2Array, fr
 			# Houses of one plan share a make of garage. It has no floor of its own.
 			var makes: Array = Kit.GROUPS.get(&"garage", []).filter(func(id: StringName) -> bool: return String(id).ends_with("_single") and String(site.age) in Kit.PIECES[id].get("ages", [String(site.age)]))
 			if not makes.is_empty():
-				site.put(makes[int(item.building.get_meta(&"plan")) % makes.size()], _at(front, x, y), -front["in"])
+				var make: StringName = makes[int(item.building.get_meta(&"plan")) % makes.size()]
+				# Its door belongs to the house, which has to be open itself. Without one it stands open.
+				var frame := Kit.door_part(make, "_frame") if item.enterable else &""
+				if site.put(make if frame.is_empty() else frame, _at(front, x, y), -front["in"]) and not frame.is_empty():
+					item.doors.append({"level": 0, "kind": &"garage", "asset": make, "scale": Vector3.ONE, "into": -0.92, "open": hash(String(item.building.stable_id)) % 5 == 0, "frame": (site.city.street[-1]["transform"] as Transform3D).translated_local(Vector3(0.0, 0.0, Kit.anchor(frame, "hinge").z))})
 			site.paint(_quad(front, x - 1.6, x + 1.6, Places._mouth(site, front, x, 3.2), y + 2.8), Color.WHITE, 0.1, CONCRETE)
 			if rng.randf() < 0.6:
 				site.put(_car(rng), _at(front, x, 3.2), front["in"], Vector3.ONE, 0.0, 0.1)

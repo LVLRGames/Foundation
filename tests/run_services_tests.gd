@@ -14,6 +14,7 @@ const Furniture = preload("res://addons/foundation/city/city_furniture.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Brands = preload("res://addons/foundation/city/city_brands.gd")
 const Letters = preload("res://addons/foundation/city/city_letters.gd")
+const Doors = preload("res://addons/foundation/city/city_doors.gd")
 
 ## What one must find inside, where the period has it.
 const INSIDE := {&"school": "pupil_desk", &"court": "judge_bench", &"library": "library_shelf", &"police": "evidence_board", &"grocery": "produce_stand", &"bakery": "bakery_case", &"pharmacy": "potion_shelf", &"college": "blackboard", &"town_hall": "public_benches"}
@@ -188,6 +189,26 @@ func _test_city(region: Region) -> void:
 		_check(far < rule[1], "people live %.1f tiles from a %s on average" % [far, rule[0]])
 
 
+## Shut, the leaves of a garage door fill its opening. Open, there is room to walk through.
+static func _garage_problem(door: Dictionary) -> String:
+	var frame := Kit.door_part(door["asset"], "_frame")
+	var low := Kit.anchor(frame, "door_left")
+	var high := Kit.anchor(frame, "door_right")
+	for far: float in [0.0, 1.0]:
+		var shut := AABB()
+		for side: String in Doors.leaves(door):
+			var leaf: StringName = Doors.leaves(door)[side][0]
+			var least: Array = Kit.PIECES[leaf]["min"]
+			var own := AABB(Vector3(least[0], least[1], least[2]), Kit.SIZES[leaf])
+			var box: AABB = Transform3D(Basis.IDENTITY, Doors.leaves(door)[side][1]) * Doors.swung(door, far, 1.0 if side.is_empty() else -1.0, own) * own
+			shut = box if shut.size == Vector3.ZERO else shut.merge(box)
+			if far == 1.0 and box.intersects(AABB(Vector3(low.x + 0.25, 0.1, -2.5), Vector3(high.x - low.x - 0.5, 1.9, 4.0))):
+				return "the open leaf is in the way at %s" % box
+		if far == 0.0 and (absf(shut.position.x - low.x) > 0.05 or absf(shut.end.x - high.x) > 0.05 or absf(shut.position.y) > 0.05 or absf(shut.end.y - high.y) > 0.05 or absf(shut.get_center().z) > 0.2 or absf(low.z - Kit.anchor(frame, "hinge").z) > 0.05):
+			return "the leaf at %s does not fill its opening" % shut
+	return ""
+
+
 ## The front of a gas station is one model: its door is the door of the shop, and behind its open bay is a workshop.
 static func _station_problem(item: Planner.BuildingPlan) -> String:
 	for piece: Dictionary in item.look.parts:
@@ -235,7 +256,17 @@ func _test_outskirts(region: Region) -> void:
 			shapes.get_or_add(item.building.get_meta(&"plan"), []).append(snappedf(item.building.footprint_area, 0.5))
 		var houses: int = shapes.values().reduce(func(sum: int, areas: Array) -> int: return sum + areas.size(), 0)
 		_check(shapes.size() in [3, 4] and shapes.values().all(func(areas: Array) -> bool: return areas.max() - areas.min() <= 1.0), "%s: %d houses of %d plans" % [tile, houses, shapes.size()])
-		_check(not Kit.TYPES.has("garage") or count.call("garage") > houses / 10, "%s: %d garages" % [tile, count.call("garage")])
+		var garages: int = count.call("garage") + count.call("garage_frame")
+		_check(not Kit.TYPES.has("garage") or garages > houses / 10, "%s: %d garages" % [tile, garages])
+		var doors: Array[Dictionary] = []
+		for item in plan.enterable():
+			doors.append_array(item.doors.filter(func(door: Dictionary) -> bool: return door["kind"] == &"garage"))
+		var stuck := PackedStringArray()
+		for door in doors:
+			var problem := _garage_problem(door)
+			if not problem.is_empty():
+				stuck.append("%s: %s" % [door["asset"], problem])
+		_check(doors.size() == count.call("garage_frame") and stuck.is_empty(), "%s: %d garage doors that open and shut %s" % [tile, doors.size(), stuck.slice(0, 3)])
 		_check(not Kit.TYPES.has("privacy_fence") or count.call("privacy_fence") > houses * 4, "%s: %d pieces of fence round the yards" % [tile, count.call("privacy_fence")])
 
 

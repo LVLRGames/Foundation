@@ -1100,8 +1100,8 @@ static func _furnish(
 	# One number for the whole building, so that its pieces match.
 	var pick := hash(String(item.building.stable_id))
 	var room_height := item.building.floor_height - CEILING - 0.03
-	var wall_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.WALL_GROUPS[name], style, pick, room_height)
-	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height)
+	var wall_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.WALL_GROUPS[name], style, pick, room_height, plan.theme)
+	var center_group := func(name: StringName) -> Array[Array]: return Furniture.arrange(Furniture.CENTER_GROUPS[name], style, pick, room_height, plan.theme)
 	var grid: AStarGrid2D
 	if not stops.is_empty() and (theme.has("center") or theme.has("wall")):
 		grid = _walk_grid(room.boundary, WALK_RADIUS if room.area >= SMALL_ROOM * 1.5 and plan.theme != &"workshop" else WALK_RADIUS_SMALL)

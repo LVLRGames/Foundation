@@ -20,7 +20,7 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] 154 shop fronts show 2,922 m of glass, with 821 small windows behind them: one list of openings for both sides
 - [x] 300 roller doors on 49 buildings, none with an opening: only where a garage, workshop, depot or fire station needs one, with a real gap and room for the vehicle
 - [x] No doors: street doors and room doors that open and close; street, wet, store and flat doors start shut, public rooms open
-- [x] House garages stand open, with shelves inside
+- [x] House garages have shelves inside and a door that opens
 - [x] Theatre seats face a side wall (136 of 216), as in courts, lecture halls and councils: the stage goes opposite the entrance and the rows face it
 - [x] Rooms without what makes them that room: 425 of 1,290 offices have no desk, 179 of 1,283 main bedrooms no bed, 502 of 1,370 bathrooms no bath
 - [x] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them

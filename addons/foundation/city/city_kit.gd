@@ -26,7 +26,7 @@ const POSTS := {
 	"street_lamp": 0.2, "banner_pole": 0.3, "walk_signal": 0.2,
 }
 ## One model to walk into: solid walls, an open door and no floor.
-const HOLLOW: PackedStringArray = ["home", "garage"]
+const HOLLOW: PackedStringArray = ["home", "garage", "garage_frame"]
 ## Parts of castles that one walks through or on, see Builder._add_rampart().
 const CLIMBED: PackedStringArray = ["castle_wall", "castle_wall_stair", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "drawbridge_frame", "drawbridge_leaf"]
 ## Pieces for rooms whose origin lies at their back, and not in the middle.
@@ -56,18 +56,15 @@ const SWAPS := {
 }
 
 ## Parts of a piece and versions of it, which are asked for by their full name and never chosen from a group.
-const PARTS: PackedStringArray = ["door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain", "cell_gate_frame", "cell_gate_leaf", "cubicle_frame", "cubicle_leaf", "storefront_open", "mall_front_open", "station_front_open"]
+const PARTS: PackedStringArray = ["far_twin", "door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain", "cell_gate_frame", "cell_gate_leaf", "cubicle_frame", "cubicle_leaf", "garage_frame", "garage_leaf", "storefront_open", "mall_front_open", "station_front_open"]
 ## Fronts as wide as a shop, with the door in them.
 const WIDE_FRONTS: PackedStringArray = ["mall_front", "station_front"]
 const GLAZED: PackedStringArray = ["tower_wall", "tower_base", "tower_entrance"]
 const VERSIONS: PackedStringArray = ["_amber", "_green", "_3x3", "_4x4"]
 
-## Concrete, gravel and stone are grey in the kit's plans, but violet in its palette. Ramps of five tones from
-## dark to light that stand in, by the middle tone they replace, and the warmer one for loose gravel.
-const NEUTRAL := {
-	"615f84": ["434549", "434549", "626871", "828b98", "828b98"],
-	"7a7799": ["626871", "626871", "828b98", "a6aeba", "a6aeba"], "8690b2": ["828b98", "828b98", "a6aeba", "cdd2da", "cdd2da"],
-}
+const ARMS: PackedStringArray = ["dagger", "sword", "wand", "rune_gun", "rune_sword", "pistol", "smg", "rifle", "shotgun", "launcher"]
+
+## Loose gravel is warmer than the stone of the kit.
 const GRAVEL := "9e8c79"
 
 static var period := &""
@@ -112,8 +109,6 @@ static func use(name: StringName) -> Dictionary:
 	PURPOSES = _catalog["purposes"]
 	FURNITURE = _catalog["furniture"]
 	TONES = _catalog["tones"]
-	for surface: String in TONES:
-		TONES[surface] = NEUTRAL[TONES[surface]][2] if NEUTRAL.has(TONES[surface]) else TONES[surface]
 	TONES["ground_gravel"] = GRAVEL
 	finishes = _catalog["finishes"]
 	PIECES = {}
@@ -123,8 +118,9 @@ static func use(name: StringName) -> Dictionary:
 		var piece: Dictionary = _catalog["pieces"][id]
 		if FOREIGN.get(period, []).any(func(start: String) -> bool: return id.begins_with(start)):
 			continue
-		if NEUTRAL.has(piece["color"]):
-			piece["color"] = NEUTRAL[piece["color"]][2]
+		if piece.has("holds"):
+			piece["stock"] = _most(piece["holds"])
+			piece.erase("holds")
 		PIECES[StringName(id)] = piece
 		TYPES[piece["type"]] = true
 		if piece.has("family") and not id.contains("@"):
@@ -218,7 +214,7 @@ static func door_part(asset: StringName, part: String) -> StringName:
 	return StringName("@".join(name)) if PIECES.has(StringName("@".join(name))) else &""
 
 
-## How a door opens: swing, slide, lift, curtain, turn, vanish, or fixed when it does not.
+## How a door opens: swing, slide, lift, tilt, curtain, turn, vanish, or fixed when it does not.
 static func opens(asset: StringName) -> String:
 	var leaf := door_part(asset, "_leaf")
 	return PIECES[leaf].get("opens", "swing") if not leaf.is_empty() else "fixed"
@@ -256,13 +252,6 @@ func warm() -> void:
 	for asset: StringName in SIZES:
 		mesh(asset)
 
-## Takes the violet out of the greys of a palette.
-static func neutralise(palette: Image) -> void:
-	for row in palette.get_height():
-		var ramp: Array = NEUTRAL.get(palette.get_pixel(2, row).to_html(false), [])
-		for tone in ramp.size():
-			palette.set_pixel(tone, row, Color(ramp[tone]))
-
 
 ## Pattern and palette row of a wall, roof or ground.
 func surface(name: String) -> Vector2:
@@ -279,7 +268,7 @@ static func one_of(name: StringName, pick: int, age: StringName = &"", style := 
 	var group: Array = [name] if SIZES.has(name) else GROUPS.get(name, [])
 	if not style.is_empty():
 		# A clock for a room is no clock tower.
-		group = group.filter(func(id: StringName) -> bool: return not PIECES.has(id) or String(name).begins_with(type_of(id)))
+		group = group.filter(func(id: StringName) -> bool: return not PIECES.has(id) or id == name or String(name).begins_with(type_of(id)))
 	if group.is_empty():
 		# Another make of the same thing, or else what this period had in its place.
 		var type := String(name)
@@ -308,6 +297,38 @@ static func furniture(type: String, style: String, pick: int) -> StringName:
 		if FURNITURE[style].has(name):
 			return StringName(FURNITURE[style][name][posmod(pick, FURNITURE[style][name].size())])
 	return &""
+
+
+## A shelf or case with any of these goods on it, if possible of the same style or else the same time. Failing
+## that one with all sorts of things, but never one with weapons. A shop has no case rather than a wrong one.
+static func stocked(type: String, goods: Array, style: String, pick: int) -> StringName:
+	var best: Array = []
+	var least := 100
+	var any := false
+	for other: String in FURNITURE:
+		var strange := 0 if other == style else (1 if other.get_slice("_", 1) == style.get_slice("_", 1) else 2)
+		for id: String in FURNITURE[other].get(type, []):
+			any = true
+			var stock: String = PIECES[StringName(id)].get("stock", "")
+			if not stock in goods and (stock in ARMS or type == "display_case" and not goods.is_empty() and not stock.is_empty()):
+				continue
+			var cost := strange + (0 if stock in goods else (10 if stock.is_empty() else 20))
+			if cost < least:
+				least = cost
+				best = []
+			if cost == least:
+				best.append(StringName(id))
+	if not any:
+		return furniture(type, style, pick)
+	return best[posmod(pick, best.size())] if not best.is_empty() else &""
+
+
+## What there is most of in a list of [type, style, number, place].
+static func _most(holds: Array) -> String:
+	var counts := {}
+	for thing: Array in holds:
+		counts[thing[0]] = counts.get(thing[0], 0) + 1
+	return counts.keys().reduce(func(most: String, kind: String) -> String: return kind if most.is_empty() or counts[kind] > counts[most] else most, "")
 
 
 ## Where the middle of a piece lies on the floor, as seen from its origin.
