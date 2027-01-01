@@ -32,8 +32,9 @@ func _initialize() -> void:
 		var kinds: Dictionary = {}
 		for tile in other.city_tiles():
 			for need: StringName in other.needs(tile):
-				kinds[need] = true
-		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
+				if Services.NEEDS[need].has("per"):
+					kinds[need] = true
+		_check(kinds.size() == Services.NEEDS.keys().filter(func(need: StringName) -> bool: return Services.NEEDS[need].has("per") and not Services.title(need).is_empty()).size(), "a city of radius %d has all %d services" % [radius, kinds.size()])
 	_test_city(Region.new(seed, 3))
 	_test_outskirts(Region.new(seed, 3))
 	_test_rooms(Region.new(seed, 3))
@@ -101,6 +102,9 @@ func _test_city(region: Region) -> void:
 	if Kit.period == Kit.MODERN:
 		_check(absf(living / people - 1.0) < 0.25, "about %d people live there, and the plan reckoned with %d" % [living, people])
 	for need: StringName in where:
+		if not Services.NEEDS[need].has("per"):
+			# The castle: there is one, however many live in the town.
+			continue
 		var wanted := maxi(1, roundi(float(people) / Services.NEEDS[need]["per"]))
 		if where[need].size() != wanted:
 			_check(false, "%d of %s, %d wanted" % [where[need].size(), need, wanted])

@@ -166,6 +166,9 @@ static func build(result: Gen.AreaResult, rows: Array[Dictionary]) -> void:
 				if next >= 0 and next < units.size() and houses.has(units[next][0].stable_id):
 					ends[side] = wide * side + 0.02 * (1 - side * 2)
 					party.append(frame * PackedVector2Array([Vector2(ends[side], front), Vector2(ends[side], front + row["deep"])]))
+					# A plot with a street on two sides may look at the one its neighbour hides.
+					if house.frontage_direction.dot(frame.x) * (side * 2 - 1) > 0.7:
+						house.frontage_direction = -frame.y
 			house.set_footprint(FoundationBuildingGenerator.canonicalize_boundary(frame * PackedVector2Array([Vector2(ends[0], front), Vector2(ends[1], front), Vector2(ends[1], front + row["deep"]), Vector2(ends[0], front + row["deep"])]), FoundationBuildingGenerationProfile.new()))
 			# It was judged as the narrow box that left room on both sides.
 			house.validation_state = FoundationBuildingRecord.VALID

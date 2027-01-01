@@ -221,6 +221,8 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		city.plots = result.get_meta(&"plots").duplicate(true)
 	if result.has_meta(&"region") and result.get_meta(&"region").is_walled(Region.tile_at(result.rect.get_center())):
 		Places.enclose(site, District.DISTRICTS[district]["wall"])
+	if result.has_meta(&"region"):
+		Places.raise_wall(site, result.get_meta(&"region"))
 	var first: int = city.street.size()
 	for plot in city.plots:
 		match plot["kind"]:
@@ -247,7 +249,7 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		if boundary.is_empty() or front.is_empty():
 			continue
 		yards.append([item, boundary, front])
-		if item.building.get_meta(&"need", &"") != &"fuel":
+		if not item.building.get_meta(&"need", &"") in [&"fuel", &"castle"]:
 			_pave(site, item, boundary, front, rng)
 		if item.building.has_meta(&"mall"):
 			var mall: Dictionary = item.building.get_meta(&"mall")
@@ -262,6 +264,9 @@ static func plan(result: Gen.AreaResult, city: RefCounted) -> void:
 		site.style = _street_style(district, site.age)
 		if yard[0].building.get_meta(&"need", &"") == &"fuel":
 			Places.forecourt(site, yard[2], yard[0].fronts[0]["asset"] if not yard[0].fronts.is_empty() else Kit.one_of(&"station_front", hash(String(yard[0].building.stable_id)), site.age), rng)
+			continue
+		if yard[0].building.get_meta(&"need", &"") == &"castle":
+			Places.castle(site, result.get_meta(&"region"), rng)
 			continue
 		if yard[0].building.has_meta(&"farm"):
 			_farm(site, yard[1], yard[2], rng)

@@ -30,10 +30,9 @@ const WAITING: Array[String] = [
 	# Places.
 	"pier", "plank_bridge", "quay_steps",
 	# Periods.
-	"castle_gate", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "castle_wall", "castle_wall_inner", "castle_wall_stair",
-	"drawbridge", "drawbridge_frame", "drawbridge_leaf", "giant_totem", "great_arch", "keep_tower", "stone_circle", "tall_idol",
+	"drawbridge",
 	# Rooms.
-	"hatch", "observatory", "swing_door", "tower_lobby", "wall_sconce",
+	"hatch", "swing_door", "tower_lobby", "wall_sconce",
 ]
 
 var _failures := PackedStringArray()
@@ -355,8 +354,9 @@ func _test_plan(seed: int) -> void:
 					ids[piece["id"]] = true
 					var frame: Transform3D = piece["transform"]
 					var shape := Gen.box_corners_2d(frame, piece["size"])
-					var raised := frame.origin.y - level.elevation
-					if raised > 0.001 and Kit.type_of(piece["asset"]) != "wall_decor" and not room.furniture.any(func(below: Dictionary) -> bool: return below["transform"].origin.y < frame.origin.y - 0.001 and below["size"].y >= raised - 0.25 and Geometry2D.is_point_in_polygon(Vector2(frame.origin.x, frame.origin.z), Gen.box_corners_2d(below["transform"], below["size"]))):
+					# A banner hangs down from its rod.
+					var raised := frame.origin.y - level.elevation + (float(Kit.PIECES[piece["asset"]]["min"][1]) if Kit.type_of(piece["asset"]) == "tapestry" else 0.0)
+					if raised > 0.001 and Kit.type_of(piece["asset"]) not in ["wall_decor", "tapestry"] and not room.furniture.any(func(below: Dictionary) -> bool: return below["transform"].origin.y < frame.origin.y - 0.001 and below["size"].y >= raised - 0.25 and Geometry2D.is_point_in_polygon(Vector2(frame.origin.x, frame.origin.z), Gen.box_corners_2d(below["transform"], below["size"]))):
 						problems.append("%s floats" % piece["id"])
 					if raised < -0.001 or raised + piece["size"].y > item.building.floor_height - Planner.CEILING + 0.001:
 						problems.append("%s sticks through floor or ceiling" % piece["id"])
@@ -563,7 +563,8 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		if type in Kit.SHELTERS:
 			# One walks under it.
 			others.assign(plan.buildings.map(func(item: Planner.BuildingPlan) -> PackedVector2Array: return item.building.footprint))
-		if not type.contains("_gate_") and not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
+		# A town wall stands close to the streets that pass through its gates; the streaming suite checks that no street runs into it.
+		if not type.contains("_gate_") and not type.begins_with("castle_") and not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
 			others.append_array(roads)
 		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
 		for y in range(-1, 2):
@@ -571,7 +572,8 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 				for other: Array in [] if type.contains("_gate_") else grid.get(cell + Vector2i(x, y), []):
 					# The pumps stand under the canopy, and the stands of a stadium join and carry each other.
 					# The lengths and corners of a wall join too. A corner of the stands is open towards the field.
-					if not (type in Kit.SHELTERS and other[1] in ["fuel_pump", "pump_pair", "car", "hover_car", "classic_vehicle", "wagon"] or type == "floodlight" and other[1].begins_with("stands") or ["stands", "stadium_", "estate_", "base_"].any(func(kind: String) -> bool: return type.begins_with(kind) and other[1].begins_with(kind))):
+					if not (type in Kit.SHELTERS and other[1] in ["fuel_pump", "pump_pair", "car", "hover_car", "classic_vehicle", "wagon"] or type == "floodlight" and other[1].begins_with("stands") or ["stands", "stadium_", "estate_", "base_"].any(func(kind: String) -> bool: return type.begins_with(kind) and other[1].begins_with(kind)) \
+							or [type, other[1]].all(func(piece_type: String) -> bool: return ["castle_", "drawbridge", "keep_tower"].any(func(kind: String) -> bool: return piece_type.begins_with(kind)))):
 						others.append(other[0])
 						names[other[0]] = other[2]
 		for polygon in others:
@@ -579,7 +581,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 				bad.append("%s at %s%s" % [piece["id"], frame.origin.round(), " in a street" if roads.has(polygon) else " at a building or its door" if blocked.has(polygon) else " in %s" % names.get(polygon, "")])
 				break
 		grid.get_or_add(cell, []).append([shape, type, piece["id"]])
-		if not type.begins_with("stands_upper") and absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
+		if not type.begins_with("stands_upper") and type != "castle_gate_leaf" and absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
 			bad.append("%s is off the ground" % piece["id"])
 	return bad
 
@@ -678,6 +680,9 @@ func _test_demo(seed: int) -> void:
 	_check(rides == lifts, "seed %d: every elevator carries a player up and down (%d of %d)" % [seed, rides, lifts])
 
 	if _part == 1:
+		var region := Region.new(seed)
+		if not _tile.is_empty() and region.castle.get("tile") == Vector2i(int(_tile.get_slice(",", 0)), int(_tile.get_slice(",", 1))):
+			await _test_castle(plan, player, region)
 		for plot in plan.plots:
 			if plot["kind"] == &"garage":
 				var stuck := await _walk_garage(player, plot)
@@ -1063,6 +1068,38 @@ func _walk(player: CharacterBody3D, route: PackedVector3Array) -> String:
 			break
 	_key(KEY_W, false)
 	return problem
+
+
+## On foot from the street up the hill, over the bridge and through both gates to the hall, and up onto the wall and
+## round its corner.
+func _test_castle(plan: Planner.CityPlan, player: CharacterBody3D, region: Region) -> void:
+	var at: Vector2 = region.castle["at"]
+	var out: Vector2 = region.castle["out"]
+	var side := (-out).orthogonal()
+	var route := PackedVector3Array()
+	for spot: Vector2 in [Vector2(-79, 91), Vector2(-79, 70), Vector2(-40, 70), Vector2(0, 70), Vector2(0, 56), Vector2(0, 44), Vector2(0, 20), Vector2(0, 2), Vector2(0, -4)]:
+		var point := at + side * spot.x + out * spot.y
+		route.append(Vector3(point.x, maxf(region.height_at(point), region.height_at(at) if spot.y < 57.0 else -INF), point.y))
+	player.global_position = route[0] + Vector3.UP
+	await physics_frame
+	var stuck := await _walk(player, route)
+	_check(stuck.is_empty() and route[-1].y > route[0].y + 10.0, "a road leads %.0f m up to the castle and through its gates %s" % [route[-1].y - route[0].y, stuck])
+	# The stairs nearest to the gate, on the inside of the front.
+	var steps: Dictionary = plan.street.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) == "castle_wall_stair" and (Vector2(piece["transform"].origin.x, piece["transform"].origin.z) - at).dot(out) > 40.0)[0]
+	var frame: Transform3D = steps["transform"]
+	var stretch: float = steps["scale"].x
+	# To the corner of the castle, through the tower there and out along the next wall.
+	var half := signf((Vector2(frame.origin.x, frame.origin.z) - at).dot(side))
+	var climb := PackedVector3Array()
+	for spot: Vector3 in [Vector3(-3.4, 0, -2.1), Vector3(-2.6, 0, -2.1), Vector3(1.2, 3.1, -2.1), Vector3(1.5, 3.1, -1.36), Vector3(-1.9, 6.2, -1.36), Vector3(-1.9, 6.2, 0.0)]:
+		climb.append(frame * Vector3(spot.x * stretch, spot.y, spot.z))
+	for spot: Vector2 in [Vector2(44, 44), Vector2(44, 30)]:
+		var point := at + side * spot.x * half + out * spot.y
+		climb.append(Vector3(point.x, climb[-1].y, point.y))
+	player.global_position = climb[0] + Vector3.UP
+	await physics_frame
+	stuck = await _walk(player, climb)
+	_check(stuck.is_empty(), "stairs lead up to the walk on the castle wall, and round the corner through a tower %s" % stuck)
 
 
 ## Puts the player at the top floor's elevator, rides to the ground, steps out, and rides up again.

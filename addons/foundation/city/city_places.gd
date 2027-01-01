@@ -10,6 +10,7 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 const Region = preload("res://addons/foundation/city/city_region.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Site = preload("res://addons/foundation/city/city_site.gd")
+const Ramparts = preload("res://addons/foundation/city/city_ramparts.gd")
 const Surface := FoundationTerrainSurface.Type
 
 const PAVING := "ground_paving"
@@ -179,6 +180,7 @@ class Yard:
 static func find(result: Gen.AreaResult, streets: Array[Dictionary], inner: Array[Dictionary], plots: Array[Dictionary], zone: StringName, district: StringName) -> void:
 	var uses: Array = District.level().get("open", District.DISTRICTS[district]["open"])
 	var taken: Array[PackedVector2Array] = Roads.corridors(streets)
+	taken.append_array(result.get_meta(&"walls", []))
 	for plot in plots:
 		taken.append(plot["polygon"])
 	taken.append_array(_waters(result))
@@ -464,11 +466,16 @@ static func _reached(rooms: Array[Dictionary], streets: Array[Dictionary]) -> Ar
 				var straight: bool = other["front"]["in"].dot(front["in"]) > 0.9
 				if not straight:
 					continue
-				# Along the edge of the other, which keeps the rest.
-				var at_start: bool = shared.x - span.x < span.y - shared.y
-				var x := shared.x + 2.75 if at_start else shared.y - 2.75
-				var from: Vector2 = front["a"] + front["along"] * x
+				# Along the edge of the other, which keeps the rest, where the street has not ended yet.
 				var way: Dictionary = other["front"]
+				var edges := [shared.x + 2.75, shared.y - 2.75]
+				if shared.x - span.x >= span.y - shared.y:
+					edges.reverse()
+				edges = edges.filter(func(at: float) -> bool: return not other["road"] or Roads.reach(streets, front["a"] + front["along"] * at - front["in"] * (way["depth"] + near), -front["in"]) < 8.0)
+				if edges.is_empty():
+					continue
+				var x: float = edges[0]
+				var from: Vector2 = front["a"] + front["along"] * x
 				var lane := {"a": from - front["along"] * 2.75 - front["in"] * (way["depth"] + near), "along": front["along"], "in": front["in"], "width": 5.5, "depth": way["depth"] + near, "gap": way["gap"]}
 				var place: float = (from - way["a"] as Vector2).dot(way["along"])
 				other["through"] = true
@@ -580,6 +587,12 @@ static func enclose(site: Site, type: StringName) -> void:
 				_leaning(site, asset, from, to, out, length / count / wide)
 				if not pier.is_empty():
 					_leaning(site, pier, from - along * 0.01, from + along * 0.01, out, 1.0)
+
+
+## The part of the town wall that runs through a tile.
+static func raise_wall(site: Site, region: Region) -> void:
+	for piece in Ramparts.stand(region.ramparts, region.make, site.ground.rect, func(spot: Vector2) -> float: return site.height(spot)):
+		_raise(site, piece)
 
 
 ## A piece of wall between two points that follows the slope of the ground.
@@ -734,6 +747,12 @@ static func _garden(y: Yard) -> void:
 	y.fence(&"hedge", 2.0)
 
 
+## One of the large things that the period has for the middle of an open place this wide, seen from far away.
+static func _landmark(y: Yard, types: Array[StringName], wide: float) -> StringName:
+	var fit := types.filter(func(type: StringName) -> bool: return Kit.GROUPS.has(type) and Kit.GROUPS[type].all(func(asset: StringName) -> bool: return maxf(Kit.SIZES[asset].x, Kit.SIZES[asset].z) < wide * 0.4))
+	return &"monument" if fit.is_empty() else fit[y.rng.randi_range(0, fit.size() - 1)]
+
+
 ## Paths to a middle, trees along the sides, and something to do on each of the four lawns.
 static func _park(y: Yard, plot: Dictionary) -> void:
 	var tile := Region.tile_at(y.at(0.0, 0.0))
@@ -744,7 +763,7 @@ static func _park(y: Yard, plot: Dictionary) -> void:
 	y.paint(c.x - 1.2, c.x + 1.2, -0.1, y.d - 3.0, path)
 	y.paint(3.0, y.w - 3.0, c.y - 1.0, c.y + 1.0, path)
 	y.disc(c.x, c.y, round, path)
-	y.put([&"fountain", &"monument"][y.rng.randi_range(0, 1)] if y.w < 44.0 else &"great_statue", c.x, c.y, OUT, 0.3)
+	y.put([&"fountain", &"monument"][y.rng.randi_range(0, 1)] if y.w < 44.0 else _landmark(y, [&"great_statue", &"observatory", &"tall_idol", &"giant_totem", &"stone_circle"], minf(y.w, y.d)), c.x, c.y, OUT, 0.3)
 	y.keep(c.x - 1.2, c.x + 1.2, 0.0, c.y - round)
 	y.ring(&"park_bench", c.x, c.y, round - 0.5, 4, 0.5, true, 0.0)
 	y.ring(&"litter_bin", c.x, c.y, round - 0.3, 2, 0.35, true, 0.0)
@@ -1021,7 +1040,7 @@ static func _square(y: Yard, name: StringName) -> void:
 	var c := Vector2(y.w * 0.5, y.d * 0.46)
 	var round := clampf(minf(y.w, y.d) * 0.2, 3.6, 9.0)
 	y.disc(c.x, c.y, round, BRICK if name != &"old_square" else PAVING)
-	y.put(&"great_statue" if name == &"civic" and minf(y.w, y.d) > 34.0 else [&"fountain", &"monument"][posmod(int(y.w), 2)], c.x, c.y, OUT, 0.4)
+	y.put(_landmark(y, [&"great_statue", &"great_arch", &"stone_circle", &"tall_idol", &"giant_totem"], minf(y.w, y.d)) if minf(y.w, y.d) > 30.0 else [&"fountain", &"monument"][posmod(int(y.w), 2)], c.x, c.y, OUT, 0.4)
 	y.keep(y.entry - 1.6, y.entry + 1.6, 0.0, c.y - round * 0.6)
 	y.ring(&"park_bench", c.x, c.y, round - 0.5, 6 if round > 5.0 else 4, 0.5, true, 0.0)
 	if y.d > 24.0:
@@ -1369,6 +1388,93 @@ static func _farmstead(y: Yard, plot: Dictionary) -> void:
 		line += 2.7
 	y.put(&"scarecrow", y.entry + 2.4, y.d * 0.5, LEFT, 0.0)
 	y.fence(&"fence_rail", 3.8)
+
+
+# --- The castle. Coordinates inside its wall: x along the front, y inwards from the gate.
+
+## What stands and lies inside the wall, the bridge over the moat and the road down the hill.
+static func castle(site: Site, region: Region, rng: RandomNumberGenerator) -> void:
+	var at: Vector2 = region.castle["at"]
+	var out: Vector2 = region.castle["out"]
+	var pieces: Array[Dictionary] = region.castle["pieces"]
+	var make: String = region.castle["make"]
+	var height := func(spot: Vector2) -> float: return site.height(spot)
+	var inner := Ramparts.CASTLE - 2.0
+	# Right-handed seen from the front, like the front of a plot.
+	var along := (-out).orthogonal()
+	var front := {"a": at + out * inner - along * inner, "along": along, "in": -out, "width": inner * 2.0, "depth": inner * 2.0, "gap": 20.0}
+	var y := Yard.new(site, front, rng)
+	y.cover(COBBLE)
+	var c := y.w * 0.5
+	_castle_road(y, c)
+	for piece in Ramparts.stand(pieces, make, site.ground.rect, height):
+		_raise(site, piece)
+	var bridge := Kit.member(make, "drawbridge_frame", 0)
+	var turned := Basis(Vector3.UP, atan2(out.x, out.y))
+	if not bridge.is_empty():
+		var spot := at + out * (Ramparts.CASTLE + 3.7)
+		var deck := Transform3D(turned, Vector3(spot.x, height.call(at + out * Ramparts.CASTLE) + 0.02, spot.y))
+		_raise(site, Ramparts.piece(bridge, deck, 1.0))
+		var leaf := Kit.member(make, "drawbridge_leaf", 0)
+		if not leaf.is_empty():
+			_raise(site, Ramparts.piece(leaf, deck.translated_local(Kit.anchor(bridge, "hinge")), 1.0))
+	var keeps: Array = Kit.GROUPS.get(&"keep_tower", []).filter(func(id: StringName) -> bool: return not String(id).contains("ruined"))
+	for piece in pieces:
+		if piece["type"] == "keep_tower" and not keeps.is_empty():
+			var spot: Vector2 = piece["at"]
+			_raise(site, Ramparts.piece(keeps[posmod(piece["keep"] + 2, keeps.size())], Transform3D(turned, Vector3(spot.x, height.call(spot) - 0.08, spot.y)), 1.0, Ramparts.KEEP))
+	# A wall between the two wards.
+	var ward := 40.0
+	var low := Kit.member(make, "castle_wall_inner", 0)
+	for half: float in [-1.0, 1.0] if not low.is_empty() else []:
+		for step in 10:
+			var spot := y.at(c + half * (4.0 + (c - 4.0) / 10.0 * (step + 0.5)), ward)
+			_raise(site, Ramparts.piece(low, Transform3D(turned, Vector3(spot.x, height.call(spot) - 0.08, spot.y)), (c - 4.0) / 10.0 / Ramparts.PIECE))
+	for piece in Ramparts.stand([{"type": "castle_gate", "at": y.at(c, ward), "out": out}] as Array[Dictionary], make, site.ground.rect, height):
+		_raise(site, piece)
+	# The way from the gate to the hall stays free.
+	y.keep(c - 2.2, c + 2.2, -1.0, 50.0)
+	# The outer ward works: the smith and the stables on one side, the soldiers and their engines on the other.
+	y.put(&"forge", y.w - 9.0, 9.0, LEFT)
+	y.row(&"market_stall", Vector2(c + 6.0, 16.0), Vector2(c + 6.0, 34.0), 4.6, LEFT)
+	y.row(&"hay", Vector2(y.w - 5.0, 18.0), Vector2(y.w - 5.0, 34.0), 3.2, LEFT)
+	y.row(&"wagon", Vector2(y.w - 12.0, 20.0), Vector2(y.w - 12.0, 32.0), 6.0, LEFT)
+	y.row(&"trough", Vector2(y.w - 20.0, 22.0), Vector2(y.w - 20.0, 30.0), 4.0, LEFT)
+	y.put(&"great_hall", 11.0, 28.0, RIGHT)
+	y.row(&"siege", Vector2(8.0, 9.0), Vector2(26.0, 9.0), 6.0, IN)
+	y.row(&"stocks", Vector2(c - 8.0, 30.0), Vector2(c - 8.0, 34.0), 3.0, RIGHT)
+	y.row(&"barrels", Vector2(22.0, 37.5), Vector2(32.0, 37.5), 2.4)
+	y.put(&"well", c - 10.0, 18.0, OUT, 0.8)
+	# The inner ward is for the lord: his garden, his kitchen and his stores.
+	for half: float in [-1.0, 1.0]:
+		y.row(&"banner_pole", Vector2(c + half * 4.0, 5.0), Vector2(c + half * 4.0, 33.0), 9.0)
+		y.row(&"banner_pole", Vector2(c + half * 5.0, 43.0), Vector2(c + half * 11.0, 43.0), 6.0)
+	y.put(&"great_hall", y.w - 10.0, 62.0, LEFT)
+	y.paint(5.0, 19.0, 46.0, 78.0, GRASS, 0.06)
+	y.put(&"fountain", 12.0, 62.0, RIGHT, 1.0)
+	for spot: Vector2 in [Vector2(7.5, 50), Vector2(16.5, 50), Vector2(7.5, 74), Vector2(16.5, 74)]:
+		y.put(&"tree", spot.x, spot.y)
+	y.row(&"topiary", Vector2(7.0, 56.0), Vector2(7.0, 68.0), 3.0, RIGHT)
+	y.row(&"barrels", Vector2(y.w - 16.0, 79.0), Vector2(y.w - 6.0, 79.0), 2.4)
+	# The slopes are kept clear of trees, as in any castle that means it.
+	for index in 46:
+		var turn := Vector2.from_angle(TAU * index / 46.0 + rng.randf() * 0.1)
+		var spot := at + turn * (rng.randf_range(62.0, 76.0) / maxf(absf(turn.x), absf(turn.y)))
+		site.put([&"rock", &"shrub_loose", &"rock_group", &"grass_tuft_grass"][index % 4], spot, turn, Vector3.ONE, 0.3)
+
+
+## The road from the corner of the site up the hill to the bridge, as Region._hill lays it.
+static func _castle_road(y: Yard, c: float) -> void:
+	for part in Ramparts.ROAD:
+		y.path(c + part.position.x, c + part.end.x, Ramparts.CASTLE - 2.0 - part.end.y, Ramparts.CASTLE - 2.0 - part.position.y, COBBLE)
+	# Flags at its foot, at the bend and before the bridge.
+	for spot: Vector2 in [Vector2(-84.0, -48.0), Vector2(-74.0, -48.0), Vector2(-84.0, -23.0), Vector2(-4.4, -22.5), Vector2(4.4, -22.5)]:
+		y.put(&"banner_pole", c + spot.x, spot.y, OUT)
+
+
+static func _raise(site: Site, piece: Dictionary) -> void:
+	site.city.street.append(piece)
+	site.block(Gen.box_corners_2d(piece["transform"], piece["size"], -0.02))
 
 
 ## The yard of a castle: a well in the middle, the smith and the stocks before it, engines of war in line.

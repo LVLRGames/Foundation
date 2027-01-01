@@ -12,10 +12,13 @@ const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Water = preload("res://addons/foundation/city/city_water.gd")
 const District = preload("res://addons/foundation/city/city_district.gd")
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Ramparts = preload("res://addons/foundation/city/city_ramparts.gd")
 
 const STEP := 16.0
 const SKIRT := 5.0
 const WALL_HEIGHT := 260.0
+## Grass seen from afar: the green that ground.gdshader gives the terrain.
+const GREEN := Color("667d54")
 
 
 # --- Coarse ground of one tile, with its streets, seen from far away.
@@ -31,7 +34,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 	for y in range(count + 1):
 		for x in range(count + 1):
 			heights.append(region.bed_at(rect.position + Vector2(x, y) * step) - 0.15)
-	var color: Color = {Region.COMMERCIAL: Color("a7a7a2"), Region.INDUSTRIAL: Color("77756e"), Region.WILD: Color("5f8a3e")}.get(zone, Color("6f9b45"))
+	var color: Color = {Region.COMMERCIAL: Color("a7a7a2"), Region.INDUSTRIAL: Color("77756e"), Region.WILD: GREEN}.get(zone, GREEN)
 	for y in range(count):
 		for x in range(count):
 			var p: Array[Vector3] = []
@@ -82,6 +85,11 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 				var v := Vector2.from_angle(TAU * float(k + 1) / 4.0) * 2.7
 				var out := (u + v).normalized()
 				surface.triangle(Vector3(spot.x + u.x, ground + 0.5, spot.y + u.y), Vector3(spot.x + v.x, ground + 0.5, spot.y + v.y), Vector3(spot.x, ground + high, spot.y), Vector3(out.x, 0.4, out.y).normalized(), tone)
+	var high := func(at: Vector2) -> float: return region.height_at(at)
+	Ramparts.draw_far(surface, region.ramparts, rect, high, Color("8f8a86"))
+	if region.castle.get("tile") == tile:
+		Ramparts.draw_far(surface, region.castle["pieces"], rect, high, Color("a39c94"))
+		Ramparts.draw_far_road(surface, region.castle["at"], region.castle["out"], high, tarmac)
 	var mesh := ArrayMesh.new()
 	Builder.Surface.add_all(mesh, [surface], assets.outdoors)
 	var instance := MeshInstance3D.new()
@@ -96,7 +104,7 @@ static func _wild_color(region: Region, at: Vector3, normal: Vector3) -> Color:
 		return FoundationTerrainSurface.COLORS[FoundationTerrainSurface.Type.SAND]
 	if at.y > 95.0 and normal.y > 0.55:
 		return Color("e3e7e8")
-	return Color("70757a").lightened(fposmod(at.x * 0.13 + at.z * 0.07, 0.12)) if normal.y < 0.8 else Color("5f8a3e")
+	return Color("70757a").lightened(fposmod(at.x * 0.13 + at.z * 0.07, 0.12)) if normal.y < 0.8 else GREEN
 
 
 ## Where trees stand in the woods between the last street and the cliffs, `gap` metres apart. They leave
@@ -163,10 +171,13 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 	root.add_child(body)
 	_wall(body, region.limit(), result.rect)
 	_close(region, result, context)
-	var afloat := Builder.build_waterside(context, root, region)
+	var solid := Ramparts.stand(region.ramparts, region.make, result.rect, func(at: Vector2) -> float: return Gen.terrain_height(result, at))
+	for piece in solid:
+		context.place(piece["asset"], piece["transform"], piece["scale"])
+	solid.append_array(Builder.build_waterside(context, root, region))
 	context.add_surfaces(root, "Paving")
 	Builder._build_instances(context, root, true)
-	Builder._build_props_collision(root, afloat)
+	Builder._build_props_collision(root, solid, context.assets.kit)
 	return root
 
 

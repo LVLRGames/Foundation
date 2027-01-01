@@ -43,7 +43,7 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 			continue
 		if StringName(result.inputs.get("district", "")) in PLANNED and _repeat_plan(result, building, parcel):
 			continue
-		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") == &"fuel":
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") in [&"fuel", &"castle"]:
 			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.get_meta(&"row", building.stable_id)))
@@ -366,12 +366,15 @@ static func claim_cathedral(result: Gen.AreaResult, streets: Array[Dictionary]) 
 
 ## Room for a school, a stadium and so on, see Services.NEEDS.
 static func claim_site(result: Gen.AreaResult, streets: Array[Dictionary], need: StringName) -> void:
-	var claim := _claim(result, streets, Services.NEEDS[need]["site"])
+	var size: Vector2 = Services.NEEDS[need]["site"]
+	var hill: Dictionary = result.get_meta(&"region").castle if need == &"castle" else {}
+	var claim := _claim(result, streets, size, front_frame(Roads.box(Rect2(hill["at"] - size * 0.5, size)), hill["out"]) if not hill.is_empty() else Transform2D())
 	if not claim.is_empty():
 		var sites: Dictionary = result.get_meta(&"sites", {})
 		sites[claim["parcel"]] = {"need": need, "frame": claim["frame"]}
 		result.set_meta(&"sites", sites)
-		_level(result, streets, claim["frame"], Services.NEEDS[need]["site"])
+		if need != &"castle":
+			_level(result, streets, claim["frame"], size)
 
 
 static func claim_farms(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
@@ -405,8 +408,8 @@ static func _level(result: Gen.AreaResult, streets: Array[Dictionary], frame: Tr
 
 
 ## Joins plots, and the open middle of their block, into one of the given size: {"parcel", "frame"}, or
-## empty where nothing is that large.
-static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Vector2) -> Dictionary:
+## empty where nothing is that large. `fixed` says where it has to be.
+static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Vector2, fixed := Transform2D()) -> Dictionary:
 	var sites: Dictionary = result.get_meta(&"sites", {})
 	var blocks: Dictionary = {}
 	for block in result.world.get_blocks():
@@ -415,6 +418,7 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 				blocks[block.stable_id] = part
 	var parcels: Array = Gen._sorted(result.world.get_parcels())
 	var corridors := Roads.corridors(streets)
+	corridors.append_array(result.get_meta(&"walls", []))
 	var best := {}
 	for parcel: FoundationParcelRecord in parcels:
 		if parcel.frontage_references.is_empty() or sites.has(parcel.stable_id):
@@ -428,6 +432,10 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 			out = -out
 		var frame := front_frame(PackedVector2Array([middle]), out)
 		frame.origin -= frame.x * close.x * 0.5
+		if fixed != Transform2D():
+			if out.dot(-fixed.y) < 0.9 or not Rect2(-2.0, -8.0, close.x + 4.0, 16.0).has_point(fixed.affine_inverse() * middle):
+				continue
+			frame = fixed
 		var plot := frame * _box(Rect2(Vector2.ZERO, close))
 		var covered := 0.0
 		for other: FoundationParcelRecord in parcels:
@@ -482,7 +490,7 @@ static func _add_halls(result: Gen.AreaResult) -> void:
 			continue
 		var site: Dictionary = sites[building.parent_id]
 		var facts: Dictionary = Services.NEEDS.get(site["need"], {"site": site.get("size"), "hall": FARMHOUSE.size, "floors": 2})
-		var at := Vector2((facts["site"].x - facts.get("hall", Vector2.ZERO).x) * 0.5, 8.0)
+		var at := Vector2((facts["site"].x - facts.get("hall", Vector2.ZERO).x) * 0.5, facts.get("set", 8.0))
 		if facts.get("back", false):
 			at.y = facts["site"].y - facts["hall"].y - 1.2
 		if site["need"] == &"":

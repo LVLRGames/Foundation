@@ -52,10 +52,11 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 		for parcel in result.world.get_parcels():
 			if absf(region.river_side(parcel.centroid)) < Region.BANK:
 				result.world.unregister_record(parcel.stable_id)
+	result.set_meta(&"walls", region.wall_strips(tile))
 	_clear_streets(result, streets)
 	_clear_circles(result, Roads.circles(streets))
-	if region.is_walled(tile):
-		_turn_inward(result, streets)
+	if not region.shut_sides(tile).is_empty():
+		_turn_inward(result, region.open_streets(tile, streets))
 	if region.radius > 0 and tile == region.cathedral_tile():
 		Shapes.claim_cathedral(result, streets)
 	for need: StringName in region.needs(tile):
@@ -78,7 +79,7 @@ static func generate(region: Region, tile: Vector2i) -> Gen.AreaResult:
 	return result
 
 
-## Behind a wall nobody has a door to the avenue: plots turn to a street inside, or stay open ground.
+## Behind a wall nobody has a door to the avenue: plots turn to one of `streets`, or stay open ground.
 static func _turn_inward(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
 	for parcel in result.world.get_parcels():
 		var found := -1
@@ -88,7 +89,7 @@ static func _turn_inward(result: Gen.AreaResult, streets: Array[Dictionary]) -> 
 			var b := parcel.boundary[(side + 1) % parcel.boundary.size()]
 			for street in streets:
 				var along: bool = absf((street["b"] - street["a"] as Vector2).normalized().cross((b - a).normalized())) < 0.1
-				if along and not street["avenue"] and Geometry2D.get_closest_point_to_segment((a + b) * 0.5, street["a"], street["b"]).distance_to((a + b) * 0.5) < Roads.corridor(street) + 2.0:
+				if along and Geometry2D.get_closest_point_to_segment((a + b) * 0.5, street["a"], street["b"]).distance_to((a + b) * 0.5) < Roads.corridor(street) + 2.0:
 					found = index
 		if found < 0:
 			result.world.unregister_record(parcel.stable_id)
@@ -101,6 +102,7 @@ static func _clear_streets(result: Gen.AreaResult, streets: Array[Dictionary]) -
 	var corridors: Array[PackedVector2Array] = []
 	for street in streets:
 		corridors.append(Roads.strip(street, Roads.corridor(street)))
+	corridors.append_array(result.get_meta(&"walls"))
 	for parcel in result.world.get_parcels():
 		if Gen.overlaps_road(parcel.boundary, corridors):
 			_fit(result, parcel, Roads.without([parcel.boundary], corridors))
