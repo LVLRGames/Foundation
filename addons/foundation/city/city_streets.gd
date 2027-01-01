@@ -328,7 +328,7 @@ static func _junction_signs(result: Gen.AreaResult, city: RefCounted, site: Site
 			elif other.line["avenue"]:
 				if site.put(&"road_sign_stop", way.at(before, side), -run, Vector3.ONE, 0.05, Roads.TOP):
 					var plate: Dictionary = city.street[-1]
-					city.labels.append({"text": "STOP", "height": 0.2, "color": SIGN_TEXT, "transform": (plate["transform"] as Transform3D).translated_local(Vector3(0.0, 2.19, 0.08))})
+					city.labels.append({"text": "STOP", "height": 0.2, "room": 0.56, "color": SIGN_TEXT, "transform": (plate["transform"] as Transform3D).translated_local(Vector3(0.0, 2.19, 0.08))})
 			elif not way.line["avenue"] and index > int(junction["other"]):
 				site.put(&"road_sign_yield", way.at(before, side), -run, Vector3.ONE, 0.05, Roads.TOP)
 		if int(junction["other"]) > index:
@@ -347,7 +347,7 @@ static func _name_sign(result: Gen.AreaResult, city: RefCounted, site: Site, way
 			for side: float in [-1.0, 1.0]:
 				var out: Vector2 = entry[1].orthogonal() * side
 				city.labels.append({
-					"text": entry[0], "height": minf(0.13, 1.5 / float(String(entry[0]).length())), "color": SIGN_TEXT,
+					"text": entry[0], "height": 0.12, "room": 0.98, "color": SIGN_TEXT,
 					"transform": Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), Vector3(at.x + out.x * 0.04, base + Kit.anchor(city.street[-1]["asset"], entry[2]).y * 1.1, at.y + out.y * 0.04)),
 				})
 		return
@@ -557,7 +557,7 @@ static func _gantries(result: Gen.AreaResult, site: Site, region: Region, ways: 
 			var words := [String(other.line["name"]), String(District.DISTRICTS.get(region.district(beyond), {}).get("label", "City limit"))]
 			for number in 2:
 				var tip := Kit.anchor(piece["asset"], "name_%d" % (number + 1))
-				site.city.labels.append({"text": words[number], "height": minf(0.5, 7.5 / float(words[number].length())), "color": SIGN_TEXT, "transform": (piece["transform"] as Transform3D).translated_local(Vector3(tip.x * wide, tip.y, tip.z + 0.02))})
+				site.city.labels.append({"text": words[number], "height": 0.5, "room": 5.8 * wide, "color": SIGN_TEXT, "transform": (piece["transform"] as Transform3D).translated_local(Vector3(tip.x * wide, tip.y, tip.z + 0.02))})
 
 
 static func _furnish_stretch(
@@ -597,7 +597,7 @@ static func _furnish_stretch(
 		var at := from + 5.0 if sign > 0 else to - 5.0
 		if walk.call(&"road_sign_round", at, way.along(at) * -float(sign)):
 			var sign_piece: Dictionary = site.city.street[-1]
-			site.city.labels.append({"text": "70" if way.line.get("kind") == &"highway" else "50", "height": 0.3, "color": Color("22262a"), "transform": (sign_piece["transform"] as Transform3D).translated_local(Kit.anchor(&"road_sign_round", "sign_text") + Vector3(0.0, 0.0, 0.012))})
+			site.city.labels.append({"text": "70" if way.line.get("kind") == &"highway" else "50", "height": 0.3, "room": 0.46, "color": Color("22262a"), "transform": (sign_piece["transform"] as Transform3D).translated_local(Kit.anchor(&"road_sign_round", "sign_text") + Vector3(0.0, 0.0, 0.012))})
 	if not urban and number % 2 == 0 and sign < 0:
 		site.put(&"utility_box", way.at(from + 5.0, sign * (way.half + way.walk + 0.9)), -out.call(from + 5.0), Vector3.ONE * 0.8, 0.1)
 	# Street trees in the strip along the kerb where the pavement is wide, garden trees behind it elsewhere.

@@ -20,6 +20,7 @@ const Region = preload("res://addons/foundation/city/city_region.gd")
 const Tile = preload("res://addons/foundation/city/city_tile.gd")
 const Roads = preload("res://addons/foundation/city/city_roads.gd")
 const Elevator = preload("res://addons/foundation/city/city_elevator.gd")
+const Brands = preload("res://addons/foundation/city/city_brands.gd")
 
 const STATE_PATH := "user://city_tests/area_state.json"
 
@@ -33,6 +34,11 @@ const WAITING: Array[String] = [
 	"drawbridge",
 	# Rooms.
 	"hatch", "swing_door", "tower_lobby", "wall_sconce",
+	# Public rooms.
+	"cinema_screen", "stage_unit", "stage_unit_middle", "stage_unit_corner", "stage_unit_steps", "ticket_counter", "snack_counter",
+	"teller_line", "vault_door", "vault_frame", "vault_leaf", "court_rail", "court_rail_post", "cell_wall", "cell_wall_corner",
+	"cell_gate", "cell_gate_frame", "cell_gate_leaf", "nurse_station", "operating_table", "toilet_cubicle", "cubicle_frame",
+	"cubicle_leaf", "cubicle_end", "urinal", "column", "column_tall", "ceiling_beam", "roof_truss", "door_casing", "room_cornice", "wainscot",
 ]
 
 var _failures := PackedStringArray()
@@ -174,7 +180,8 @@ func _test_catalog() -> void:
 		_check(idle.is_empty(), "%s: all %d models are of a type the city places or that waits for its place %s" % [period, Kit.PIECES.size(), idle.keys()])
 		var bare := PackedStringArray()
 		var themes: Dictionary = {}
-		for theme: StringName in Furniture.THEMES.keys().slice(0, Furniture.THEMES.keys().find(&"casino")) + District.VENUES.reduce(func(all: Array, venue: Array) -> Array: return all + venue[3].values(), []):
+		for theme: StringName in Furniture.THEMES.keys().slice(0, Furniture.THEMES.keys().find(&"casino")) + District.VENUES.reduce(func(all: Array, venue: Array) -> Array: return all + venue[2].values(), []) \
+				+ Brands.TRADES[period].map(func(trade: Array) -> StringName: return trade[3]).filter(func(theme: StringName) -> bool: return not theme.is_empty()):
 			themes[District.level().get("rooms", {}).get(theme, theme)] = true
 		for style: String in Kit.FURNITURE:
 			for theme: StringName in themes:

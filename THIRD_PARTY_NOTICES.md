@@ -8,6 +8,10 @@ The models in `addons/foundation/city/kit/` come from the project's ArtBench wor
 
 Signs and on-screen text use `addons/foundation/city/pixel/Silkscreen-Regular.ttf`, Copyright 2001 The Silkscreen Project Authors, under the SIL Open Font License 1.1 (`OFL.txt` beside it).
 
+## Typefaces of the signs
+
+The words on signs are drawn from the typefaces in `addons/foundation/city/fonts/` into `addons/foundation/city/pixel/letters.png`. `LICENSES.md` in that folder names the copyright holder and licence of each: the SIL Open Font License 1.1 (`OFL.txt`) or the Apache License 2.0 (`APACHE.txt`).
+
 ## gd-retroterrain
 
 Foundation Phase 0 was visually and conceptually informed by [NickToony/gd-retroterrain](https://github.com/NickToony/gd-retroterrain), Copyright (c) 2025 Nick Hope, distributed under the MIT License.

@@ -1,0 +1,1581 @@
+{
+	"modern": {
+		"station_canopy_rocket": {
+			"sign_text": "ffffff"
+		},
+		"station_canopy_sunny": {
+			"sign_text": "ffffff"
+		},
+		"station_canopy_volt": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_chain_link": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_chain_link_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_weld_mesh": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_weld_mesh_frame": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_concrete_panel": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_concrete_panel_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_brick_estate": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_brick_estate_frame": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_stucco_estate": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_stucco_estate_frame": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_slab_estate": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_slab_estate_frame": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_timber_estate": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_timber_estate_frame": {
+			"sign_text": "fdcbb0"
+		},
+		"station_front_rocket": {
+			"sign_text": "ffffff"
+		},
+		"station_front_rocket_open": {
+			"sign_text": "ffffff"
+		},
+		"station_front_sunny": {
+			"sign_text": "ffffff"
+		},
+		"station_front_sunny_open": {
+			"sign_text": "ffffff"
+		},
+		"station_front_volt": {
+			"sign_text": "ffffff"
+		},
+		"station_front_volt_open": {
+			"sign_text": "ffffff"
+		},
+		"station_sign_rocket": {
+			"price_1": "ffffff",
+			"price_2": "ffffff",
+			"price_3": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"station_sign_sunny": {
+			"price_1": "484a77",
+			"price_2": "484a77",
+			"price_3": "484a77",
+			"sign_text": "ffffff"
+		},
+		"station_sign_volt": {
+			"price_1": "313638",
+			"price_2": "313638",
+			"price_3": "313638",
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_ribbed_bowl": {
+			"sign_text": "9babb2"
+		},
+		"stadium_gate_glass_bowl": {
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_ribbed_bowl": {
+			"price_1": "9babb2",
+			"sign_text": "9babb2"
+		},
+		"ticket_booth_glass_bowl": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"cinema_screen_steel_glass": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_charcoal_slat": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_steel_glass": {
+			"sign_text": "ffffff"
+		},
+		"ticket_counter_birch_white": {
+			"sign_text": "ffffff"
+		},
+		"ticket_counter_charcoal_slat": {
+			"sign_text": "2e222f"
+		},
+		"snack_counter_steel_glass": {
+			"sign_text": "313638"
+		},
+		"snack_counter_birch_white": {
+			"sign_text": "ffffff"
+		},
+		"snack_counter_charcoal_slat": {
+			"sign_text": "2e222f"
+		},
+		"teller_line_steel_glass": {
+			"sign_text": "ffffff"
+		},
+		"teller_line_birch_white": {
+			"sign_text": "fdcbb0"
+		},
+		"teller_line_charcoal_slat": {
+			"sign_text": "2e222f"
+		},
+		"nurse_station_steel_glass": {
+			"sign_text": "ffffff"
+		},
+		"nurse_station_birch_white": {
+			"sign_text": "ffffff"
+		},
+		"nurse_station_charcoal_slat": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_light_box_2m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_light_box_4m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_light_box_6m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_timber_slat_2m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_timber_slat_4m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_timber_slat_6m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_steel_slab_2m": {
+			"sign_text": "3e3546"
+		},
+		"fascia_sign_steel_slab_4m": {
+			"sign_text": "3e3546"
+		},
+		"fascia_sign_steel_slab_6m": {
+			"sign_text": "3e3546"
+		},
+		"blade_sign_light_box": {
+			"sign_left": "ffffff",
+			"sign_right": "ffffff"
+		},
+		"blade_sign_timber_slat": {
+			"sign_left": "ffffff",
+			"sign_right": "ffffff"
+		},
+		"blade_sign_steel_slab": {
+			"sign_left": "3e3546",
+			"sign_right": "3e3546"
+		},
+		"lawn_sign_light_box": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"lawn_sign_timber_slat": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"lawn_sign_steel_slab": {
+			"sign_back": "3e3546",
+			"sign_text": "3e3546"
+		},
+		"roof_sign_light_box": {
+			"sign_text": "ffffff"
+		},
+		"roof_sign_timber_slat": {
+			"sign_text": "ffffff"
+		},
+		"roof_sign_steel_slab": {
+			"sign_text": "3e3546"
+		},
+		"pole_sign_light_box": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"pole_sign_timber_slat": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"pole_sign_steel_slab": {
+			"sign_back": "3e3546",
+			"sign_text": "3e3546"
+		},
+		"station_canopy_clover": {
+			"sign_text": "fdcbb0"
+		},
+		"station_canopy_rocket@mid": {
+			"sign_text": "ffffff"
+		},
+		"station_canopy_sunny@mid": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_chain_link@mid": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_chain_link_frame@mid": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_concrete_panel@mid": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_concrete_panel_frame@mid": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_brick_estate@mid": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_brick_estate_frame@mid": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_stucco_estate@mid": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_stucco_estate_frame@mid": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_timber_estate@mid": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_timber_estate_frame@mid": {
+			"sign_text": "fdcbb0"
+		},
+		"station_front_clover": {
+			"sign_text": "239063"
+		},
+		"station_front_clover_open": {
+			"sign_text": "239063"
+		},
+		"station_front_rocket@mid": {
+			"sign_text": "ffffff"
+		},
+		"station_front_rocket_open@mid": {
+			"sign_text": "ffffff"
+		},
+		"station_front_sunny@mid": {
+			"sign_text": "ffffff"
+		},
+		"station_front_sunny_open@mid": {
+			"sign_text": "ffffff"
+		},
+		"station_sign_clover": {
+			"price_1": "fdcbb0",
+			"price_2": "fdcbb0",
+			"price_3": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"station_sign_rocket@mid": {
+			"price_1": "ffffff",
+			"price_2": "ffffff",
+			"price_3": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"station_sign_sunny@mid": {
+			"price_1": "484a77",
+			"price_2": "484a77",
+			"price_3": "484a77",
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_deco_bowl": {
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_ribbed_bowl@mid": {
+			"sign_text": "9babb2"
+		},
+		"ticket_booth_deco_bowl": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_ribbed_bowl@mid": {
+			"price_1": "9babb2",
+			"sign_text": "9babb2"
+		},
+		"cinema_screen_deco_black": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_formica": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_steel_glass@mid": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"ticket_counter_formica": {
+			"sign_text": "ffffff"
+		},
+		"ticket_counter_steel_glass@mid": {
+			"sign_text": "ffffff"
+		},
+		"snack_counter_deco_black": {
+			"sign_text": "2e222f"
+		},
+		"snack_counter_formica": {
+			"sign_text": "ffffff"
+		},
+		"snack_counter_steel_glass@mid": {
+			"sign_text": "313638"
+		},
+		"teller_line_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"teller_line_formica": {
+			"sign_text": "ffffff"
+		},
+		"teller_line_steel_glass@mid": {
+			"sign_text": "ffffff"
+		},
+		"nurse_station_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"nurse_station_tiled_white": {
+			"sign_text": "ffffff"
+		},
+		"nurse_station_formica": {
+			"sign_text": "ffffff"
+		},
+		"nurse_station_steel_glass@mid": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_enamel_plate_2m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_4m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_6m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_chrome_diner_2m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_chrome_diner_4m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_chrome_diner_6m": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_light_box_2m@mid": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_light_box_4m@mid": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_light_box_6m@mid": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_deco_fin_2m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_deco_fin_4m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_deco_fin_6m": {
+			"sign_text": "2e222f"
+		},
+		"blade_sign_enamel_plate": {
+			"sign_left": "c7dcd0",
+			"sign_right": "c7dcd0"
+		},
+		"blade_sign_chrome_diner": {
+			"sign_left": "ffffff",
+			"sign_right": "ffffff"
+		},
+		"blade_sign_light_box@mid": {
+			"sign_left": "ffffff",
+			"sign_right": "ffffff"
+		},
+		"blade_sign_deco_fin": {
+			"sign_left": "2e222f",
+			"sign_right": "2e222f"
+		},
+		"lawn_sign_enamel_plate": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"lawn_sign_chrome_diner": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"lawn_sign_light_box@mid": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"lawn_sign_deco_fin": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"roof_sign_enamel_plate": {
+			"sign_text": "c7dcd0"
+		},
+		"roof_sign_chrome_diner": {
+			"sign_text": "ffffff"
+		},
+		"roof_sign_light_box@mid": {
+			"sign_text": "ffffff"
+		},
+		"roof_sign_deco_fin": {
+			"sign_text": "2e222f"
+		},
+		"pole_sign_enamel_plate": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"pole_sign_chrome_diner": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"pole_sign_light_box@mid": {
+			"sign_back": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"pole_sign_deco_fin": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"station_canopy_star": {
+			"sign_text": "c7dcd0"
+		},
+		"station_canopy_clover@old": {
+			"sign_text": "fdcbb0"
+		},
+		"station_canopy_depot": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_wire_post": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_wire_post_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_chain_link@old": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_chain_link_frame@old": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_brick_estate@old": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_brick_estate_frame@old": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_iron_estate": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_iron_estate_frame": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_stone_estate": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_stone_estate_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_star": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_star_open": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_clover@old": {
+			"sign_text": "239063"
+		},
+		"station_front_clover_open@old": {
+			"sign_text": "239063"
+		},
+		"station_front_depot": {
+			"sign_text": "ffffff"
+		},
+		"station_front_depot_open": {
+			"sign_text": "ffffff"
+		},
+		"station_sign_star": {
+			"price_1": "c7dcd0",
+			"price_2": "c7dcd0",
+			"price_3": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"station_sign_clover@old": {
+			"price_1": "fdcbb0",
+			"price_2": "fdcbb0",
+			"price_3": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"station_sign_depot": {
+			"price_1": "ffffff",
+			"price_2": "ffffff",
+			"price_3": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_arcade_bowl": {
+			"sign_text": "fdcbb0"
+		},
+		"stadium_gate_deco_bowl@old": {
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_timber_ground": {
+			"sign_text": "fdcbb0"
+		},
+		"ticket_booth_arcade_bowl": {
+			"price_1": "fdcbb0",
+			"sign_text": "7a3045"
+		},
+		"ticket_booth_deco_bowl@old": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_timber_ground": {
+			"price_1": "fdcbb0",
+			"sign_text": "6e2727"
+		},
+		"cinema_screen_oak_brass": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_marble_bronze": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_oak_brass": {
+			"sign_text": "9e4539"
+		},
+		"ticket_counter_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"snack_counter_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"snack_counter_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"teller_line_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"teller_line_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"nurse_station_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"nurse_station_tiled_white@old": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_painted_board_2m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_painted_board_4m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_painted_board_6m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_gilded_board_2m": {
+			"sign_text": "3e3546"
+		},
+		"fascia_sign_gilded_board_4m": {
+			"sign_text": "3e3546"
+		},
+		"fascia_sign_gilded_board_6m": {
+			"sign_text": "3e3546"
+		},
+		"fascia_sign_enamel_plate_2m@old": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_4m@old": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_6m@old": {
+			"sign_text": "c7dcd0"
+		},
+		"blade_sign_painted_board": {
+			"sign_left": "165a4c",
+			"sign_right": "165a4c"
+		},
+		"blade_sign_gilded_board": {
+			"sign_left": "3e3546",
+			"sign_right": "3e3546"
+		},
+		"blade_sign_enamel_plate@old": {
+			"sign_left": "c7dcd0",
+			"sign_right": "c7dcd0"
+		},
+		"lawn_sign_painted_board": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"lawn_sign_gilded_board": {
+			"sign_back": "3e3546",
+			"sign_text": "3e3546"
+		},
+		"lawn_sign_enamel_plate@old": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"roof_sign_painted_board": {
+			"sign_text": "165a4c"
+		},
+		"roof_sign_gilded_board": {
+			"sign_text": "3e3546"
+		},
+		"roof_sign_enamel_plate@old": {
+			"sign_text": "c7dcd0"
+		},
+		"pole_sign_painted_board": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"pole_sign_gilded_board": {
+			"sign_back": "3e3546",
+			"sign_text": "3e3546"
+		},
+		"pole_sign_enamel_plate@old": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		}
+	},
+	"western": {
+		"base_gate_stockade": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_stockade_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_lashed_fence": {
+			"sign_text": "fbb954"
+		},
+		"base_gate_lashed_fence_frame": {
+			"sign_text": "fbb954"
+		},
+		"estate_gate_stucco_estate": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_stucco_estate_frame": {
+			"sign_text": "cd683d"
+		},
+		"estate_gate_timber_estate": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_timber_estate_frame": {
+			"sign_text": "fdcbb0"
+		},
+		"stadium_gate_timber_ground": {
+			"sign_text": "fdcbb0"
+		},
+		"ticket_booth_timber_ground": {
+			"price_1": "fdcbb0",
+			"sign_text": "6e2727"
+		},
+		"cinema_screen_oak_brass": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_oak_brass": {
+			"sign_text": "9e4539"
+		},
+		"ticket_counter_frontier_plank": {
+			"sign_text": "ab947a"
+		},
+		"ticket_counter_iron_bound": {
+			"sign_text": "6e2727"
+		},
+		"snack_counter_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"snack_counter_frontier_plank": {
+			"sign_text": "4c3e24"
+		},
+		"teller_line_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"teller_line_frontier_plank": {
+			"sign_text": "4c3e24"
+		},
+		"teller_line_iron_bound": {
+			"sign_text": "6e2727"
+		},
+		"fascia_sign_painted_board_2m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_painted_board_4m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_painted_board_6m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_saloon_board_2m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_saloon_board_4m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_saloon_board_6m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_carved_plank_2m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_carved_plank_4m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_carved_plank_6m": {
+			"sign_text": "ab947a"
+		},
+		"blade_sign_painted_board": {
+			"sign_left": "165a4c",
+			"sign_right": "165a4c"
+		},
+		"blade_sign_saloon_board": {
+			"sign_left": "fdcbb0",
+			"sign_right": "fdcbb0"
+		},
+		"blade_sign_carved_plank": {
+			"sign_left": "ab947a",
+			"sign_right": "ab947a"
+		},
+		"lawn_sign_painted_board": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"lawn_sign_saloon_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"lawn_sign_carved_plank": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"roof_sign_painted_board": {
+			"sign_text": "165a4c"
+		},
+		"roof_sign_saloon_board": {
+			"sign_text": "fdcbb0"
+		},
+		"pole_sign_painted_board": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"pole_sign_saloon_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"pole_sign_carved_plank": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		}
+	},
+	"primitive": {
+		"base_gate_stockade": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_stockade_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_lashed_fence": {
+			"sign_text": "fbb954"
+		},
+		"base_gate_lashed_fence_frame": {
+			"sign_text": "fbb954"
+		},
+		"fascia_sign_hide_frame_2m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_hide_frame_4m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_hide_frame_6m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_rock_slab_2m": {
+			"sign_text": "9babb2"
+		},
+		"fascia_sign_rock_slab_4m": {
+			"sign_text": "9babb2"
+		},
+		"fascia_sign_rock_slab_6m": {
+			"sign_text": "9babb2"
+		},
+		"blade_sign_hide_frame": {
+			"sign_left": "ab947a",
+			"sign_right": "ab947a"
+		},
+		"blade_sign_rock_slab": {
+			"sign_left": "9babb2",
+			"sign_right": "9babb2"
+		},
+		"lawn_sign_hide_frame": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"lawn_sign_rock_slab": {
+			"sign_back": "9babb2",
+			"sign_text": "9babb2"
+		},
+		"pole_sign_hide_frame": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"pole_sign_rock_slab": {
+			"sign_back": "9babb2",
+			"sign_text": "9babb2"
+		}
+	},
+	"tribal": {
+		"base_gate_stockade": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_stockade_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_lashed_fence": {
+			"sign_text": "fbb954"
+		},
+		"base_gate_lashed_fence_frame": {
+			"sign_text": "fbb954"
+		},
+		"fascia_sign_hide_frame_2m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_hide_frame_4m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_hide_frame_6m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_totem_board_2m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_totem_board_4m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_totem_board_6m": {
+			"sign_text": "fdcbb0"
+		},
+		"blade_sign_hide_frame": {
+			"sign_left": "ab947a",
+			"sign_right": "ab947a"
+		},
+		"blade_sign_totem_board": {
+			"sign_left": "fdcbb0",
+			"sign_right": "fdcbb0"
+		},
+		"lawn_sign_hide_frame": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"lawn_sign_totem_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"pole_sign_hide_frame": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"pole_sign_totem_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		}
+	},
+	"wasteland": {
+		"station_canopy_dusty": {
+			"sign_text": "92a984"
+		},
+		"station_canopy_salvage": {
+			"sign_text": "9e4539"
+		},
+		"base_gate_concrete_panel": {
+			"sign_text": "92a984"
+		},
+		"base_gate_concrete_panel_frame": {
+			"sign_text": "92a984"
+		},
+		"base_gate_scrap_fence": {
+			"sign_text": "9e4539"
+		},
+		"base_gate_scrap_fence_frame": {
+			"sign_text": "9e4539"
+		},
+		"estate_gate_cracked_estate": {
+			"sign_text": "b2ba90"
+		},
+		"estate_gate_cracked_estate_frame": {
+			"sign_text": "b2ba90"
+		},
+		"estate_gate_barricaded_estate": {
+			"sign_text": "966c6c"
+		},
+		"estate_gate_barricaded_estate_frame": {
+			"sign_text": "966c6c"
+		},
+		"station_front_dusty": {
+			"sign_text": "9e4539"
+		},
+		"station_front_dusty_open": {
+			"sign_text": "9e4539"
+		},
+		"station_front_salvage": {
+			"sign_text": "966c6c"
+		},
+		"station_front_salvage_open": {
+			"sign_text": "966c6c"
+		},
+		"station_sign_dusty": {
+			"price_1": "92a984",
+			"price_2": "92a984",
+			"price_3": "92a984",
+			"sign_text": "92a984"
+		},
+		"station_sign_salvage": {
+			"price_1": "966c6c",
+			"price_2": "966c6c",
+			"price_3": "966c6c",
+			"sign_text": "966c6c"
+		},
+		"stadium_gate_cracked_bowl": {
+			"sign_text": "ab947a"
+		},
+		"stadium_gate_scrap_bowl": {
+			"sign_text": "966c6c"
+		},
+		"ticket_booth_cracked_bowl": {
+			"price_1": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"ticket_booth_scrap_bowl": {
+			"price_1": "966c6c",
+			"sign_text": "966c6c"
+		},
+		"cinema_screen_rust_sheet": {
+			"picture": "b2ba90"
+		},
+		"cinema_screen_junk_plank": {
+			"picture": "b2ba90"
+		},
+		"ticket_counter_rust_sheet": {
+			"sign_text": "7f708a"
+		},
+		"ticket_counter_junk_plank": {
+			"sign_text": "ab947a"
+		},
+		"snack_counter_rust_sheet": {
+			"sign_text": "7f708a"
+		},
+		"snack_counter_junk_plank": {
+			"sign_text": "ab947a"
+		},
+		"teller_line_rust_sheet": {
+			"sign_text": "625565"
+		},
+		"teller_line_junk_plank": {
+			"sign_text": "625565"
+		},
+		"nurse_station_rust_sheet": {
+			"sign_text": "7f708a"
+		},
+		"nurse_station_junk_plank": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_scrap_sheet_2m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_scrap_sheet_4m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_scrap_sheet_6m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_road_panel_2m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_road_panel_4m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_road_panel_6m": {
+			"sign_text": "165a4c"
+		},
+		"fascia_sign_burnt_sign_2m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_burnt_sign_4m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_burnt_sign_6m": {
+			"sign_text": "c7dcd0"
+		},
+		"blade_sign_scrap_sheet": {
+			"sign_left": "ab947a",
+			"sign_right": "ab947a"
+		},
+		"blade_sign_road_panel": {
+			"sign_left": "165a4c",
+			"sign_right": "165a4c"
+		},
+		"blade_sign_burnt_sign": {
+			"sign_left": "c7dcd0",
+			"sign_right": "c7dcd0"
+		},
+		"lawn_sign_scrap_sheet": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"lawn_sign_road_panel": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"lawn_sign_burnt_sign": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"roof_sign_scrap_sheet": {
+			"sign_text": "ab947a"
+		},
+		"roof_sign_road_panel": {
+			"sign_text": "165a4c"
+		},
+		"roof_sign_burnt_sign": {
+			"sign_text": "c7dcd0"
+		},
+		"pole_sign_scrap_sheet": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"pole_sign_road_panel": {
+			"sign_back": "165a4c",
+			"sign_text": "165a4c"
+		},
+		"pole_sign_burnt_sign": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		}
+	},
+	"future": {
+		"station_canopy_volt": {
+			"sign_text": "ffffff"
+		},
+		"station_canopy_pulse": {
+			"sign_text": "2e222f"
+		},
+		"base_gate_energy_field": {
+			"sign_text": "9babb2"
+		},
+		"base_gate_energy_field_frame": {
+			"sign_text": "9babb2"
+		},
+		"base_gate_alloy_wall": {
+			"sign_text": "7f708a"
+		},
+		"base_gate_alloy_wall_frame": {
+			"sign_text": "7f708a"
+		},
+		"estate_gate_light_estate": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_light_estate_frame": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_hull_estate": {
+			"sign_text": "7f708a"
+		},
+		"estate_gate_hull_estate_frame": {
+			"sign_text": "7f708a"
+		},
+		"station_front_volt": {
+			"sign_text": "ffffff"
+		},
+		"station_front_volt_open": {
+			"sign_text": "ffffff"
+		},
+		"station_front_pulse": {
+			"sign_text": "2e222f"
+		},
+		"station_front_pulse_open": {
+			"sign_text": "2e222f"
+		},
+		"station_sign_volt": {
+			"price_1": "313638",
+			"price_2": "313638",
+			"price_3": "313638",
+			"sign_text": "ffffff"
+		},
+		"station_sign_pulse": {
+			"price_1": "2e222f",
+			"price_2": "2e222f",
+			"price_3": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"stadium_gate_glass_bowl": {
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_light_bowl": {
+			"sign_text": "2e222f"
+		},
+		"ticket_booth_glass_bowl": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_light_bowl": {
+			"price_1": "7f708a",
+			"sign_text": "2e222f"
+		},
+		"cinema_screen_hull_panel": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_neon_black": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_white_shell": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_hull_panel": {
+			"sign_text": "2e222f"
+		},
+		"ticket_counter_neon_black": {
+			"sign_text": "2e222f"
+		},
+		"ticket_counter_white_shell": {
+			"sign_text": "323353"
+		},
+		"snack_counter_hull_panel": {
+			"sign_text": "2e222f"
+		},
+		"snack_counter_neon_black": {
+			"sign_text": "2e222f"
+		},
+		"snack_counter_white_shell": {
+			"sign_text": "323353"
+		},
+		"teller_line_hull_panel": {
+			"sign_text": "2e222f"
+		},
+		"teller_line_neon_black": {
+			"sign_text": "2e222f"
+		},
+		"teller_line_white_shell": {
+			"sign_text": "323353"
+		},
+		"nurse_station_hull_panel": {
+			"sign_text": "2e222f"
+		},
+		"nurse_station_neon_black": {
+			"sign_text": "2e222f"
+		},
+		"nurse_station_white_shell": {
+			"sign_text": "323353"
+		},
+		"fascia_sign_hull_plate_2m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_hull_plate_4m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_hull_plate_6m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_neon_frame_2m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_neon_frame_4m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_neon_frame_6m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_holo_plate_2m": {
+			"sign_text": "323353"
+		},
+		"fascia_sign_holo_plate_4m": {
+			"sign_text": "323353"
+		},
+		"fascia_sign_holo_plate_6m": {
+			"sign_text": "323353"
+		},
+		"blade_sign_hull_plate": {
+			"sign_left": "2e222f",
+			"sign_right": "2e222f"
+		},
+		"blade_sign_neon_frame": {
+			"sign_left": "2e222f",
+			"sign_right": "2e222f"
+		},
+		"blade_sign_holo_plate": {
+			"sign_left": "323353",
+			"sign_right": "323353"
+		},
+		"lawn_sign_hull_plate": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"lawn_sign_neon_frame": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"lawn_sign_holo_plate": {
+			"sign_back": "323353",
+			"sign_text": "323353"
+		},
+		"roof_sign_hull_plate": {
+			"sign_text": "2e222f"
+		},
+		"roof_sign_neon_frame": {
+			"sign_text": "2e222f"
+		},
+		"roof_sign_holo_plate": {
+			"sign_text": "323353"
+		},
+		"pole_sign_hull_plate": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"pole_sign_neon_frame": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"pole_sign_holo_plate": {
+			"sign_back": "323353",
+			"sign_text": "323353"
+		}
+	},
+	"noir": {
+		"station_canopy_star": {
+			"sign_text": "c7dcd0"
+		},
+		"station_canopy_clover": {
+			"sign_text": "fdcbb0"
+		},
+		"station_canopy_depot": {
+			"sign_text": "ffffff"
+		},
+		"base_gate_wire_post": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_wire_post_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_chain_link": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_chain_link_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_concrete_panel": {
+			"sign_text": "c7dcd0"
+		},
+		"base_gate_concrete_panel_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_brick_estate": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_brick_estate_frame": {
+			"sign_text": "fdcbb0"
+		},
+		"estate_gate_iron_estate": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_iron_estate_frame": {
+			"sign_text": "ffffff"
+		},
+		"estate_gate_stone_estate": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_stone_estate_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_star": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_star_open": {
+			"sign_text": "c7dcd0"
+		},
+		"station_front_clover": {
+			"sign_text": "239063"
+		},
+		"station_front_clover_open": {
+			"sign_text": "239063"
+		},
+		"station_front_depot": {
+			"sign_text": "ffffff"
+		},
+		"station_front_depot_open": {
+			"sign_text": "ffffff"
+		},
+		"station_sign_star": {
+			"price_1": "c7dcd0",
+			"price_2": "c7dcd0",
+			"price_3": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"station_sign_clover": {
+			"price_1": "fdcbb0",
+			"price_2": "fdcbb0",
+			"price_3": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"station_sign_depot": {
+			"price_1": "ffffff",
+			"price_2": "ffffff",
+			"price_3": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"stadium_gate_arcade_bowl": {
+			"sign_text": "fdcbb0"
+		},
+		"stadium_gate_deco_bowl": {
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_arcade_bowl": {
+			"price_1": "fdcbb0",
+			"sign_text": "7a3045"
+		},
+		"ticket_booth_deco_bowl": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"cinema_screen_marble_bronze": {
+			"picture": "ffffff"
+		},
+		"cinema_screen_deco_black": {
+			"picture": "ffffff"
+		},
+		"ticket_counter_oak_brass": {
+			"sign_text": "9e4539"
+		},
+		"ticket_counter_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"ticket_counter_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"snack_counter_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"snack_counter_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"snack_counter_deco_black": {
+			"sign_text": "2e222f"
+		},
+		"teller_line_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"teller_line_marble_bronze": {
+			"sign_text": "c7dcd0"
+		},
+		"teller_line_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"nurse_station_oak_brass": {
+			"sign_text": "4c3e24"
+		},
+		"nurse_station_deco_black": {
+			"sign_text": "c7dcd0"
+		},
+		"nurse_station_tiled_white": {
+			"sign_text": "ffffff"
+		},
+		"fascia_sign_painted_board_2m": {
+			"sign_text": "6e2727"
+		},
+		"fascia_sign_painted_board_4m": {
+			"sign_text": "6e2727"
+		},
+		"fascia_sign_painted_board_6m": {
+			"sign_text": "6e2727"
+		},
+		"fascia_sign_gilded_board_2m": {
+			"sign_text": "45293f"
+		},
+		"fascia_sign_gilded_board_4m": {
+			"sign_text": "45293f"
+		},
+		"fascia_sign_gilded_board_6m": {
+			"sign_text": "45293f"
+		},
+		"fascia_sign_enamel_plate_2m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_4m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_enamel_plate_6m": {
+			"sign_text": "c7dcd0"
+		},
+		"fascia_sign_deco_fin_2m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_deco_fin_4m": {
+			"sign_text": "2e222f"
+		},
+		"fascia_sign_deco_fin_6m": {
+			"sign_text": "2e222f"
+		},
+		"blade_sign_painted_board": {
+			"sign_left": "6e2727",
+			"sign_right": "6e2727"
+		},
+		"blade_sign_gilded_board": {
+			"sign_left": "45293f",
+			"sign_right": "45293f"
+		},
+		"blade_sign_enamel_plate": {
+			"sign_left": "c7dcd0",
+			"sign_right": "c7dcd0"
+		},
+		"blade_sign_deco_fin": {
+			"sign_left": "2e222f",
+			"sign_right": "2e222f"
+		},
+		"lawn_sign_painted_board": {
+			"sign_back": "6e2727",
+			"sign_text": "6e2727"
+		},
+		"lawn_sign_gilded_board": {
+			"sign_back": "45293f",
+			"sign_text": "45293f"
+		},
+		"lawn_sign_enamel_plate": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"lawn_sign_deco_fin": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		},
+		"roof_sign_painted_board": {
+			"sign_text": "6e2727"
+		},
+		"roof_sign_gilded_board": {
+			"sign_text": "45293f"
+		},
+		"roof_sign_enamel_plate": {
+			"sign_text": "c7dcd0"
+		},
+		"roof_sign_deco_fin": {
+			"sign_text": "2e222f"
+		},
+		"pole_sign_painted_board": {
+			"sign_back": "6e2727",
+			"sign_text": "6e2727"
+		},
+		"pole_sign_gilded_board": {
+			"sign_back": "45293f",
+			"sign_text": "45293f"
+		},
+		"pole_sign_enamel_plate": {
+			"sign_back": "c7dcd0",
+			"sign_text": "c7dcd0"
+		},
+		"pole_sign_deco_fin": {
+			"sign_back": "2e222f",
+			"sign_text": "2e222f"
+		}
+	},
+	"medieval": {
+		"base_gate_stockade": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_stockade_frame": {
+			"sign_text": "ab947a"
+		},
+		"base_gate_lashed_fence": {
+			"sign_text": "fbb954"
+		},
+		"base_gate_lashed_fence_frame": {
+			"sign_text": "fbb954"
+		},
+		"estate_gate_stone_estate": {
+			"sign_text": "c7dcd0"
+		},
+		"estate_gate_stone_estate_frame": {
+			"sign_text": "c7dcd0"
+		},
+		"stadium_gate_tilt_yard": {
+			"sign_text": "ffffff"
+		},
+		"ticket_booth_tilt_yard": {
+			"price_1": "ffffff",
+			"sign_text": "ffffff"
+		},
+		"ticket_counter_iron_bound": {
+			"sign_text": "6e2727"
+		},
+		"teller_line_iron_bound": {
+			"sign_text": "6e2727"
+		},
+		"fascia_sign_carved_plank_2m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_carved_plank_4m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_carved_plank_6m": {
+			"sign_text": "ab947a"
+		},
+		"fascia_sign_guild_board_2m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_guild_board_4m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_guild_board_6m": {
+			"sign_text": "fdcbb0"
+		},
+		"fascia_sign_stone_carved_2m": {
+			"sign_text": "9babb2"
+		},
+		"fascia_sign_stone_carved_4m": {
+			"sign_text": "9babb2"
+		},
+		"fascia_sign_stone_carved_6m": {
+			"sign_text": "9babb2"
+		},
+		"blade_sign_carved_plank": {
+			"sign_left": "ab947a",
+			"sign_right": "ab947a"
+		},
+		"blade_sign_guild_board": {
+			"sign_left": "fdcbb0",
+			"sign_right": "fdcbb0"
+		},
+		"blade_sign_stone_carved": {
+			"sign_left": "9babb2",
+			"sign_right": "9babb2"
+		},
+		"lawn_sign_carved_plank": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"lawn_sign_guild_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"lawn_sign_stone_carved": {
+			"sign_back": "9babb2",
+			"sign_text": "9babb2"
+		},
+		"pole_sign_carved_plank": {
+			"sign_back": "ab947a",
+			"sign_text": "ab947a"
+		},
+		"pole_sign_guild_board": {
+			"sign_back": "fdcbb0",
+			"sign_text": "fdcbb0"
+		},
+		"pole_sign_stone_carved": {
+			"sign_back": "9babb2",
+			"sign_text": "9babb2"
+		}
+	}
+}

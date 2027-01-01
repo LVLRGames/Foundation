@@ -10,6 +10,9 @@
 | `city_tile.gd` | One 256 m tile of the region as a World-to-Chair area. |
 | `city_shapes.gd` | Footprints shaped as L, T, U, E, + and octagons, cut corners, churches, and the floors added on top of a building. |
 | `city_style.gd` | How a building looks: age, name, walls, roof, entrance, signs and rooftop. |
+| `city_brands.gd` | What businesses are called, their logo, lettering and trade, and how a name fits on a board. |
+| `city_letters.gd` | All words and logos of a tile as one mesh, cut from `pixel/letters.png`. |
+| `kit/boards.gd` | Reads the colour of every sign board from its model into `kit/boards.json`, so lettering always stands off from it. Run it after taking a new kit. |
 | `city_grounds.gd` | Paving, gardens, yards, car parks, parking garages and parks. |
 | `city_streets.gd` | Street names, road markings, power lines, lamps, signals, signs, bus stops, medians, overpasses, parked cars and sidewalk furniture. |
 | `city_roads.gd` | How wide and how high streets are, and the shapes that follow from it: carriageways, pavements, blocks with round corners. |
@@ -25,7 +28,7 @@
 | `city_kit.gd` | Loads kit models and their sizes. A missing model becomes a plain box of the same size. |
 | `city_district.gd` | The 21 districts, their open places (market, harbour, farm, base...), the venues in them and the 8 periods. |
 | `city_furniture.gd` | Groups of furniture and which groups stand in which room. |
-| `kit/` | One pack per period: `modern.res` (16628 names, 53 MB), `western`, `primitive`, `tribal`, `wasteland`, `future`, `noir` and `medieval` (4333 to 5881 names, 9 to 13 MB each), each with a `.json` of sizes, attachment points and styles. Five single glTF models. |
+| `kit/` | One pack per period: `modern.res` (18010 names, 58 MB), `western`, `primitive`, `tribal`, `wasteland`, `future`, `noir` and `medieval` (4542 to 6395 names, 9 to 16 MB each), each with a `.json` of sizes, attachment points and styles. Five single glTF models. |
 
 ## Use it from code
 
@@ -114,6 +117,7 @@ Depth of field, automatic exposure, volumetric fog, SSAO, SSR and SDFGI need the
 - **Ground**: commercial districts are paved wall to wall. Civic buildings get a paved forecourt and lawns, industry gravel or asphalt yards behind chain fences, homes grass with a path and often a driveway.
 - **Parking**: the floor space of a tile decides how many cars it brings. The least valuable plots are given up until about half of them can park off the street: a garage first where land is dear, car parks otherwise.
 - **Age and purpose**: every building has a year. District and era give its style, with its own walls, windows, doors, cornices and roofs; its purpose adds shop signs and awnings, balconies and fire escapes, porticos or smokestacks.
+- **Names and signs** (`city_brands.gd`): every business has a trade, a name that no other in the city has, a logo and a typeface that suits trade and period. The trade also decides what the shop sells (`bookshop`, `florist`, `salon` and so on in `Furniture.THEMES`). Its name stands on a board over the shop front or door, its logo on a sign across the pavement. Houses set back from the street have a sign on the lawn or on a pole, places people look for from afar one on the roof, and office towers their name at the top. Tribal and primitive signs show pictures only. To write on a blank sign, give its model a `boards` entry and call `Brands.label`. To add a trade, add a row to `Brands.TRADES`; to add a typeface, put the file in `fonts/`, name it in `Brands.FACES` and run `fonts/bake.gd`.
 - The floor plans exist only in this layer. The interior records saved by Phase 12 keep their own rooms; the chair building's saved chair stays where the world says it is and the plan is drawn around it.
 - Floors are convex solids. A capsule can snag on a triangle-mesh floor and stop dead.
 - The generator sets a floor from the footprint's corners, so a hill can rise through the middle of it. The builder lowers a display-only copy of the terrain under open buildings.
