@@ -4,7 +4,7 @@ render_mode diffuse_lambert, specular_disabled;
 
 uniform sampler2DArray patterns : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
-// Number of the nearest of the 64 colours, as 32 slices of blue side by side.
+// Number of the nearest of those colours, as 32 slices of blue side by side.
 uniform sampler2D nearest : filter_nearest, repeat_disable;
 uniform float first_row = 0.0;
 uniform float grass = 0.0;

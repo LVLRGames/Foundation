@@ -20,7 +20,7 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] 154 shop fronts show 2,922 m of glass, with 821 small windows behind them: one list of openings for both sides
 - [x] 300 roller doors on 49 buildings, none with an opening: only where a garage, workshop, depot or fire station needs one, with a real gap and room for the vehicle
 - [x] No doors: street doors and room doors that open and close; street, wet, store and flat doors start shut, public rooms open
-- [ ] House garages open too
+- [x] House garages stand open, with shelves inside
 - [x] Theatre seats face a side wall (136 of 216), as in courts, lecture halls and councils: the stage goes opposite the entrance and the rows face it
 - [x] Rooms without what makes them that room: 425 of 1,290 offices have no desk, 179 of 1,283 main bedrooms no bed, 502 of 1,370 bathrooms no bath
 - [x] Shelves, tables and pallets in straight rows with aisles; counters with room for staff behind them
@@ -37,7 +37,7 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] Empty plots filled with stalls, carts and benches at random angles: sort them by size and access into park, playground, garden, parking or service yard, each with an entrance, paths, a middle and tidy edges
 - [x] Up to 100 m of bare ground inside blocks: lanes, parking courts and parks
 - [x] Terraced houses and shop rows that share walls
-- [x] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy
+- [x] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy, and a workshop where the front has an open bay
 - [x] Stadium: name, gates, forecourt, visible from far away and on the map; an arena
 - [x] Parking beside the stadium
 - [x] Farms by the sea move inland; docks stay at the water
@@ -71,7 +71,8 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 - [x] Medieval: town wall with gates, one great castle on high ground with its own wall, crooked lanes
 - [ ] Western: one main street; tribal and primitive: huts along paths
 - [x] Nothing from another age: medieval street lamps and factory chimneys, western power lines, sun banners in the future
-- [ ] Three or four kinds of wall per district; worn buildings only where the district or their age explains it
+- [x] Three kinds of house per neighbourhood, and no loud colours outside the entertainment district
+- [ ] Worn buildings only where the district or their age explains it
 
 ## 7. Signs
 

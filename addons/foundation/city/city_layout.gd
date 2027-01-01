@@ -42,6 +42,8 @@ const BAND := 3.2
 const FOYERS := {APARTMENTS: [4.2, 5.4], FLATS_OVER_SHOP: [3.6, 4.4], OFFICE: [5.4, 7.6], CLINIC: [5.6, 7.6]}
 ## Offices this deep get an anteroom.
 const SUITE := 6.4
+## From the middle of a workshop's gate to the wall between it and the shop.
+const WORKSHOP := 2.2
 ## A building of one tall room. Its rooms are those of a shop everywhere else.
 const CHURCH := &"church"
 ## Narrowest part of a room.
@@ -157,6 +159,8 @@ class Draft:
 	## Whether this age has lifts, and whether this building has one.
 	var lifts := true
 	var has_lift := false
+	## Where the gate of a workshop is, as far along as from the front door. 0 without one.
+	var gate := 0.0
 	var stairs: Dictionary = {}
 	var lift: Dictionary = {}
 	## In a narrow building, whether the stairs lie at the far end; the same on every floor.
@@ -186,10 +190,11 @@ static func kind_for(building: FoundationBuildingRecord, use: StringName, allows
 	return table[0][0]
 
 
-## `obstacles` are world outlines that walls, doors and stairs must miss; `windows` are world centres.
+## `obstacles` are world outlines that walls, doors and stairs must miss; `windows` are world centres. `gate` is the
+## middle of the gate of a workshop beside the shop.
 static func generate(
 	footprint: PackedVector2Array, door_start: Vector2, door_end: Vector2, floor_count: int, kind: StringName, seed: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false, lifts := true
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open := false, lifts := true, gate := Vector2.INF
 ) -> Layout:
 	var along := (door_end - door_start).normalized()
 	var middle := (door_start + door_end) * 0.5
@@ -221,7 +226,7 @@ static func generate(
 		for attempt in range(ATTEMPTS):
 			var rng := RandomNumberGenerator.new()
 			rng.seed = FoundationSeed.derive(seed, StringName("city_layout:%d" % attempt))
-			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open, lifts)
+			var layout := _attempt(usable, floors, kind, rng, attempt, local_obstacles, local_windows, open, lifts, (to_local * gate).x if gate.is_finite() else 0.0)
 			if layout != null and (best == null or layout.penalty < best.penalty - 0.001):
 				best = layout
 				if best.penalty < GOOD:
@@ -250,7 +255,7 @@ static func _open_plan(usable: PackedVector2Array, kind: StringName) -> Layout:
 
 static func _attempt(
 	usable: PackedVector2Array, floors: int, kind: StringName, rng: RandomNumberGenerator, attempt: int,
-	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool, lifts: bool
+	obstacles: Array[PackedVector2Array], windows: PackedVector2Array, open: bool, lifts: bool, gate: float
 ) -> Layout:
 	var draft := Draft.new()
 	draft.kind = kind
@@ -260,11 +265,12 @@ static func _attempt(
 	draft.floors = floors
 	draft.compact = kind == HOUSE and floors == 1 and rng.randf() < 0.35
 	draft.lifts = lifts
+	draft.gate = gate
 	draft.open = open and kind == HOUSE and not draft.compact and attempt % 3 != 2 and _area(usable) > 90.0
 	var size := draft.bounds.size
 	var layout := Layout.new()
 	layout.kind = kind
-	var row := minf(size.x, size.y) < 6.0 or (attempt % 4 >= 2 and minf(size.x, size.y) < 8.6)
+	var row := is_zero_approx(gate) and (minf(size.x, size.y) < 6.0 or (attempt % 4 >= 2 and minf(size.x, size.y) < 8.6))
 	if row:
 		draft.turned = size.y > size.x
 	else:
@@ -444,9 +450,19 @@ static func _band_level(draft: Draft, ground: bool) -> Level:
 ## One storey with one large room in front, a shop or an open living space, and the other rooms straight behind it.
 static func _shop_level(draft: Draft) -> Level:
 	var level := Level.new()
+	var side := signf(draft.gate)
+	var end := draft.s1 if side > 0.0 else draft.s0
+	var split := draft.gate - side * WORKSHOP
+	if side > 0.0:
+		draft.s1 = split
+	elif side < 0.0:
+		draft.s0 = split
 	var back := {"a": draft.s0, "b": draft.s1, "near": draft.hall0, "far": draft.t1, "side": 1}
 	level.root = _cell(level, draft, &"great_room" if draft.open else draft.kind, draft.s0, draft.s1, draft.t0, draft.hall0)
 	level.programs = 1
+	if side != 0.0:
+		# A car needs the whole depth of the building.
+		_cell(level, draft, &"workshop", minf(split, end), maxf(split, end), draft.t0, draft.t1, [level.root])
 	_trim(level, draft, back)
 	if back["b"] - back["a"] > 0.3:
 		_fill_segment(level, draft, back, true, level.root)

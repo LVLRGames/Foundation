@@ -1,10 +1,12 @@
 extends SceneTree
 
-## Reads the colour of the board a sign is written on from every model with boards, and keeps them in boards.json.
-## The kit itself only tells the average of a whole piece, its frame and posts included. Run it for a new pack:
+## Reads what the catalog of the kit does not tell from its models, and keeps it in boards.json: the colour of every
+## board a sign is written on (the catalog only has the average of a piece, frame and posts included), and which
+## walls are nothing but leaves. Run it for a new pack:
 ## godot --headless --path . --script res://addons/foundation/city/kit/boards.gd
 
 const Kit = preload("res://addons/foundation/city/city_kit.gd")
+const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
 const REACH := 0.3
 
 
@@ -15,20 +17,22 @@ func _init() -> void:
 	for period: StringName in Kit.PERIODS:
 		Kit.use(period)
 		var kit := Kit.new()
-		out[period] = {}
+		var faces := {}
 		for id: StringName in Kit.PIECES:
 			var boards: Dictionary = Kit.PIECES[id].get("boards", {})
 			if boards.is_empty() or Kit.PIECES[id].has("glazed"):
 				continue
 			var arrays := kit.mesh(id).surface_get_arrays(0)
-			out[period][id] = {}
+			faces[id] = {}
 			for board: String in boards:
 				var turn := Basis(Vector3.UP, deg_to_rad(boards[board][2]) if (boards[board] as Array).size() > 2 else 0.0)
 				var found := _face(arrays, Transform3D(turn, Kit.anchor(id, board)), palette)
 				if found.is_empty():
 					missing.append("%s %s %s" % [period, id, board])
 				else:
-					out[period][id][board] = found
+					faces[id][board] = found
+		kit.mesh(Kit.PIECES.keys()[0])
+		out[period] = {"faces": faces, "leafy": Kit.TONES.keys().filter(func(wall: String) -> bool: return wall.begins_with("wall_") and Pixel.LAYERS[int(kit.surface(wall).x)] == "ivy")}
 	var file := FileAccess.open("res://addons/foundation/city/kit/boards.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(out, "\t", false))
 	file.close()

@@ -143,6 +143,12 @@ func _test_city(region: Region) -> void:
 				missing.append("%s at %s" % [need, tile])
 			elif not found[0].enterable:
 				closed.append("%s at %s: %s" % [need, tile, found[0].closed_reason])
+			elif need == &"fuel":
+				Planner.outline(result, found[0])
+				Planner.furnish(result, found[0])
+				var problem := _station_problem(found[0])
+				if not problem.is_empty():
+					empty.append("%s at %s: %s" % [need, tile, problem])
 			elif first and INSIDE.has(need) and Kit.TYPES.has(INSIDE[need]):
 				Planner.outline(result, found[0])
 				Planner.furnish(result, found[0])
@@ -176,6 +182,28 @@ func _test_city(region: Region) -> void:
 			var near: float = where[rule[0]].map(func(at: Vector2i) -> float: return Vector2(at).distance_to(tile)).min()
 			far += near * Services.PEOPLE.get(region.district(tile), 0) / float(people)
 		_check(far < rule[1], "people live %.1f tiles from a %s on average" % [far, rule[0]])
+
+
+## The front of a gas station is one model: its door is the door of the shop, and behind its open bay is a workshop.
+static func _station_problem(item: Planner.BuildingPlan) -> String:
+	for piece: Dictionary in item.look.parts:
+		var asset: StringName = piece["asset"]
+		if Kit.type_of(asset) != "station_front":
+			continue
+		var door: Vector3 = piece["transform"] * Vector3(Kit.doorway(asset).get_center().x, 0.0, 0.0)
+		if Vector2(door.x, door.z).distance_to((item.door_start + item.door_end) * 0.5) > 0.15:
+			return "the door is beside that of its front"
+		if not Kit.PIECES[asset]["anchors"].has("bay_left"):
+			return ""
+		var bay: Vector3 = piece["transform"] * ((Kit.anchor(asset, "bay_left") + Kit.anchor(asset, "bay_right")) * 0.5)
+		if not item.doors.any(func(gate: Dictionary) -> bool: return gate["kind"] == &"gate" and Vector2(gate["frame"].origin.x - bay.x, gate["frame"].origin.z - bay.z).length() < 0.15):
+			return "no gate in its bay"
+		for room in item.levels[0].rooms:
+			if room.theme == &"workshop":
+				var types := room.furniture.map(func(each: Dictionary) -> String: return Kit.type_of(each["asset"]))
+				return "" if "workbench" in types and ("car" in types or "classic_vehicle" in types) else "a workshop with %s" % [types]
+		return "no workshop"
+	return "it has no front" if Kit.TYPES.has("station_front") else ""
 
 
 ## Farms are few and large; suburbs repeat a handful of houses with a fenced yard behind each.

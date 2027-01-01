@@ -257,7 +257,7 @@ func flyover(fly: Dictionary, concrete: RefCounted, body: StaticBody3D) -> void:
 					concrete.quad(spot.call(a, 0.0, Roads.FLY_SLAB), spot.call(b, 0.0, Roads.FLY_SLAB), spot.call(b, Roads.FLY, Roads.FLY_SLAB), spot.call(a, Roads.FLY, Roads.FLY_SLAB), Vector3.DOWN, kerb_color)
 				else:
 					concrete.quad(foot.call(a, Roads.FLY - 0.05), foot.call(b, Roads.FLY - 0.05), spot.call(b, Roads.FLY - 0.05, 0.0), spot.call(a, Roads.FLY - 0.05, 0.0), Vector3(out.x, 0.0, out.y), kerb_color)
-				for line: Array in [[0.07, 0.18, Color("f9c22b")], [Roads.FLY - 0.75, Roads.FLY - 0.62, Color(0.93, 0.9, 0.76)]]:
+				for line: Array in [[0.07, 0.18, Color("d8a63c")], [Roads.FLY - 0.75, Roads.FLY - 0.62, Color(0.93, 0.9, 0.76)]]:
 					stone.quad(spot.call(a, line[0], -0.02), spot.call(b, line[0], -0.02), spot.call(b, line[1], -0.02), spot.call(a, line[1], -0.02), Vector3.UP, line[2])
 			concrete.quad(foot.call(flat, 0.0), foot.call(flat, Roads.FLY), spot.call(flat, Roads.FLY, 0.0), spot.call(flat, 0.0, 0.0), Vector3(-along.x, 0.0, -along.y), kerb_color)
 			for part: Array in [[0.0, flat, true], [flat, flat + Roads.FLY_RAMP, false]]:

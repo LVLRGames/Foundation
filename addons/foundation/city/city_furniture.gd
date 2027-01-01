@@ -166,6 +166,8 @@ const WALL_GROUPS := {
 	&"booking_wall": [["booking_counter", "row"]],
 	&"evidence": [["evidence_board", "row"]],
 	&"gear": [["gear_rack", "row"], ["gear_rack", "row"]],
+	&"tyres": [["tyre_stack_stack_tyres", "row"]],
+	&"tools": [["workbench", "row"]],
 	&"books": [["library_shelf", "row"], ["library_shelf", "row"]],
 	&"book_pile": [["book_pile", "row"]],
 	# Counters leave a metre for whoever stands behind them.
@@ -329,6 +331,7 @@ const THEMES := {
 	&"courtroom": {"label": "Courtroom", "columns": true, "focus": {"stage": [&"judge"], "lead": [&"counsel"], "rail": &"rail", "rows": [&"audience"], "legroom": 0.7}, "must": 2, "wall": [&"witness", &"jury"], "some": [&"decor", &"clock", &"files"], "far": [&"witness", &"jury"]},
 	&"cells": {"label": "Cells", "must": 1, "wall": [[&"cells_3", &"cells_2", &"cell"], &"cell"], "some": [&"bench", &"lockers"]},
 	&"squad_room": {"label": "Squad room", "must": 1, "wall": [[&"booking", &"booking_wall"], &"evidence", &"files", &"lockers", &"weapons"], "some": [&"cooler", &"radio", &"clock", &"coats"], "near": [&"booking", &"booking_wall"], "fill": [[&"desk_pair"]], "most": 5},
+	&"workshop": {"label": "Workshop", "must": 1, "wall": [&"tools", &"tyres", &"rack"], "some": [&"cart", &"clock"]},
 	&"engine_hall": {"label": "Engine hall", "trusses": true, "center": [&"engine"], "wall": [&"gear", &"lockers", &"gear", &"workbench", &"radio"], "some": [&"generator", &"bench", &"clock"]},
 	&"library": {"label": "Library", "columns": true, "must": 2, "wall": [[&"order", &"order_wall"], &"books", &"books", &"computer", &"books"], "some": [&"book_pile", &"armchair", &"lamp", &"clock"], "near": [&"order", &"order_wall"], "fill": [[&"dining", &"bistro"], [&"stacks"], [&"stacks"]]},
 	&"post_office": {"label": "Post office", "must": 1, "wall": [[&"trade", &"order", &"trade_wall", &"order_wall"], &"cargo", &"rack", &"sitting"], "some": [&"clock", &"menu", &"plant", &"safe"], "far": [&"trade", &"order", &"trade_wall", &"order_wall"], "fill": [[&"audience"]], "most": 4},

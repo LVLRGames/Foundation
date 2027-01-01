@@ -34,6 +34,8 @@ const KIT_DOOR := Vector2(1.5, 2.4)
 const BAY := 3.1
 ## Height of the boards of a porch above the ground it stands on.
 const PORCH_FLOOR := 0.38
+## How many of a district's five kinds of house stand in one neighbourhood.
+const LOOKS := 3
 ## Periods in which offices have metal letters on the wall in place of a board.
 const LETTERED: Array[StringName] = [Kit.MODERN, &"noir", &"future"]
 ## The dark name board of the false fronts, which is 3.4 m long.
@@ -193,7 +195,9 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		look.era = level.get("age", era_for(look.year))
 		look.style = "%s_%s" % [look.district, look.era if Kit.period == Kit.MODERN else Kit.period]
 		var style: Dictionary = Kit.STYLES[look.style]
-		look.letter = style["looks"].keys()[rng.randi_range(0, style["looks"].size() - 1)]
+		# Every neighbourhood builds in a few of them.
+		var makes: Array = style["looks"].keys()
+		look.letter = makes[(posmod(hash("%s %s" % [look.district, Vector2i(tile) / 2]), makes.size()) + rng.randi_range(0, mini(LOOKS, makes.size()) - 1)) % makes.size()]
 		if item.need == &"castle":
 			# Of the same stone as its walls.
 			look.letter = "b" if region.castle["make"].begins_with("sandstone") else "c"
@@ -202,6 +206,16 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 		var chosen: Dictionary = style["looks"][look.letter]
 		look.wall = chosen["walls"][rng.randi_range(0, chosen["walls"].size() - 1) if item.need != &"castle" else 0]
 		look.cladding = chosen["cladding"]
+		if look.wall in Kit.LEAFY:
+			# Ivy climbs up the foot and the gable of a house; it does not hold up the floors.
+			look.wall = chosen["cladding"]
+			look.cladding = chosen["walls"][0]
+		if Kit.period != &"future" and look.district != &"entertainment":
+			# Purple gables and cyan walls are for places that want to be seen.
+			if _loud(look.wall):
+				look.wall = chosen["walls"].filter(func(wall: String) -> bool: return not _loud(wall)).reduce(func(_last: String, wall: String) -> String: return wall, look.cladding)
+			if _loud(look.cladding):
+				look.cladding = look.wall
 		look.covering = chosen["roof"]
 		look.windows = chosen["windows"]
 		look.pieces = chosen["pieces"]
@@ -720,6 +734,12 @@ static func _dress_tower(item: RefCounted, look: Look, base: float) -> void:
 					_put(look, part.call("tower_ledge_corner_" + kind), Transform3D(turn, Vector3(corner.x, base + float(shaft["to"]), corner.y)))
 
 
+## Is this a bright blue, purple or pink?
+static func _loud(wall: String) -> bool:
+	var color := Color(Kit.TONES.get(wall, "808080"))
+	return color.s > 0.4 and color.h > 0.42 and color.h < 0.95
+
+
 ## Name, lamps and sign at the entrance of a tower.
 static func _dress_lobby(item: RefCounted, look: Look, wall: Dictionary) -> void:
 	var middle: float = wall["door"].get_center().x
@@ -1078,6 +1098,17 @@ static func station(item: RefCounted) -> StringName:
 	return Kit.one_of(&"station_front", hash(String(item.building.stable_id)), item.look.era)
 
 
+## How far along the wall the gate of a gas station's workshop is from the middle of its front door, or 0 for a
+## station without one.
+static func workshop_gate(item: RefCounted) -> float:
+	if item.need != &"fuel" or not District.level()["motor"]:
+		return 0.0
+	var front := station(item)
+	if not Kit.PIECES.has(front) or not Kit.PIECES[front]["anchors"].has("bay_left"):
+		return 0.0
+	return Kit.doorway(front).get_center().x - (Kit.anchor(front, "bay_left").x + Kit.anchor(front, "bay_right").x) * 0.5
+
+
 ## Chooses the shop fronts of the wall with the street door, which `private` keeps away from back rooms:
 ## one wide front in a shopping centre, or else a row of bays on both sides of the door.
 static func open_front(item: RefCounted, wall: Dictionary, private: Callable) -> void:
@@ -1087,7 +1118,7 @@ static func open_front(item: RefCounted, wall: Dictionary, private: Callable) ->
 	var fuel: bool = item.building.get_meta(&"need", &"") == &"fuel"
 	if fuel or (look.district == &"shopping" and use in ["shop", "cafe"]):
 		var mall := station(item) if fuel else Kit.one_of(&"mall_front", hash(String(item.building.stable_id)), look.era)
-		var at := middle - Kit.doorway(mall).get_center().x if not mall.is_empty() else 0.0
+		var at := middle + Kit.doorway(mall).get_center().x if not mall.is_empty() else 0.0
 		if not mall.is_empty() and minf(at, wall["length"] - at) > Kit.SIZES[mall].x * 0.5 + 0.1:
 			item.fronts.append({"wall": wall["index"], "asset": mall, "x": at, "scale": 1.0, "shut": {}})
 			return
@@ -1118,7 +1149,7 @@ static func _mall_front(item: RefCounted, look: Look, wall: Dictionary) -> void:
 	look.fronts.assign(wall["fronts"])
 	if Kit.type_of(asset) == "station_front":
 		var board := Kit.anchor(asset, "sign_text")
-		_text(look, wall, middle + board.x, board.y, 0.34, Color(Kit.PIECES[asset]["color"]), board.z + 0.02, 3.5, 1.0)
+		_text(look, wall, middle - board.x, board.y, 0.34, Color(Kit.PIECES[asset]["color"]), board.z + 0.02, 3.5, 1.0)
 		return
 	_text(look, wall, middle, MALL_SIGNS.get(String(asset).get_slice("@", 0), 4.2), 0.5, Color(Kit.PIECES[asset]["color"]), float(Kit.PIECES[asset]["max"][2]) + 0.03, 4.6, 1.0)
 

@@ -403,7 +403,7 @@ static func label(labels: Array[Dictionary], brand: Dictionary, asset: StringNam
 		var back := Color(Kit.PIECES[asset].get("faces", {}).get(anchor, Kit.PIECES[asset]["color"]))
 		if anchor.begins_with("price"):
 			var price := "%d.%02d" % [2 + posmod(int(brand["pick"]), 2), posmod(int(brand["pick"]) + 11 * int(anchor.right(1)), 90) + 9]
-			labels.append({"text": price, "transform": spot, "height": minf(board[1] * 0.6, board[0] / 4.0), "color": LIGHT[2] if back.get_luminance() < 0.5 else DARK[0], "glow": 1.0})
+			labels.append({"text": price, "transform": spot, "height": minf(board[1] * 0.6, board[0] / 4.0), "color": LIGHT[2] if back.get_luminance() < 0.28 else LIGHT[0] if back.get_luminance() < 0.5 else DARK[0], "glow": 1.0})
 		elif anchor.begins_with("sign"):
 			write(labels, named("Tickets", "star", "bold", brand["pick"]) if Kit.type_of(asset) == "ticket_booth" else brand, spot, Vector2(board[0], board[1]), back, 0.8)
 
