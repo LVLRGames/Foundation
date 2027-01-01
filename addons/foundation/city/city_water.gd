@@ -122,16 +122,6 @@ static func build_horizon(region: Region, material: Material) -> MeshInstance3D:
 	return _sheet(points, colors, material)
 
 
-## Level water as a basin of any outline.
-static func build_basin(polygon: PackedVector2Array, height: float, material: Material) -> MeshInstance3D:
-	var points := PackedVector3Array()
-	var colors := PackedColorArray()
-	for index in Geometry2D.triangulate_polygon(polygon):
-		points.append(Vector3(polygon[index].x, height, polygon[index].y))
-		colors.append(Color(0.4, 0.0, 0.0))
-	return _sheet(points, colors, material)
-
-
 static func _sheet(points: PackedVector3Array, colors: PackedColorArray, material: Material) -> MeshInstance3D:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -164,6 +154,8 @@ static func furnish(region: Region, tile: Vector2i, paving: RefCounted, body: St
 	var roads := Roads.carriageways(region.streets(tile))
 	for edge in _edges(region, tile):
 		_quay(pieces, edge, paving, body, age, roads)
+		if edge["landing"]:
+			_landing(pieces, (edge["a"] + edge["b"]) * 0.5, edge["out"], body, age)
 	for bridge in region.bridges(tile):
 		_bridge(pieces, region, tile, bridge, paving, body)
 	for dock in docks(region):
@@ -194,14 +186,19 @@ static func _edges(region: Region, tile: Vector2i) -> Array[Dictionary]:
 				var a := region.river_point(s, side * Region.RIVER)
 				var b := region.river_point(e, side * Region.RIVER)
 				var away := (b - a).orthogonal().normalized()
-				out.append({"a": a, "b": b, "out": away if away.dot(Vector2(region.river)) * side < 0.0 else -away,
+				# Halfway along every other block, by turns on either bank.
+				out.append({"a": a, "b": b, "landing": posmod(floori((s + Region.STEP * side * 0.5) / BLOCK), roundi(Region.STEP * 2.0 / BLOCK)) == 0, "out": away if away.dot(Vector2(region.river)) * side < 0.0 else -away,
 					"a_back": region.river_point(s, side * (Region.RIVER + PAVED)), "b_back": region.river_point(e, side * (Region.RIVER + PAVED))})
 	if region.has_sea(tile):
+		var piers := docks(region)
+		var along := 0
 		for edge in region.shoreline():
+			along += 1
 			var middle: Vector2 = (edge[0] + edge[1]) * 0.5
 			if not rect.has_point(middle) or region.beach(middle) > 0.02 or region._sea_share(middle) < 0.98 or absf(region.river_side(middle)) < Region.RIVER:
 				continue
-			out.append({"a": edge[0], "b": edge[1], "out": edge[2], "a_back": edge[0] - edge[2] * PAVED_SHORE, "b_back": edge[1] - edge[2] * PAVED_SHORE})
+			var free := piers.all(func(pier: Dictionary) -> bool: return middle.distance_to(pier["at"] + pier["out"] * Region.FOOT) > pier["wide"] + 8.0)
+			out.append({"a": edge[0], "b": edge[1], "landing": along % 16 == 0 and free, "out": edge[2], "a_back": edge[0] - edge[2] * PAVED_SHORE, "b_back": edge[1] - edge[2] * PAVED_SHORE})
 	return out
 
 
@@ -211,8 +208,7 @@ static func _quay(pieces: Array[Dictionary], edge: Dictionary, paving: RefCounte
 	var out: Vector2 = edge["out"]
 	var length := a.distance_to(b)
 	var middle := (a + b) * 0.5
-	var steps := posmod(hash(Vector2i(middle)), 14) == 0 and length > 3.0
-	_add(pieces, &"quay_steps" if steps else &"quay_wall", 0, middle, Region.QUAY, out, Vector3(length / BLOCK, 1.0, 1.0), age)
+	_add(pieces, &"quay_wall", 0, middle, Region.QUAY, out, Vector3(length / BLOCK, 1.0, 1.0), age)
 	var corners: Array[Vector2] = [a, b, edge["b_back"], edge["a_back"]]
 	var top := Region.QUAY + 0.03
 	for part in Roads.without([PackedVector2Array(corners)], roads):
@@ -224,6 +220,25 @@ static func _quay(pieces: Array[Dictionary], edge: Dictionary, paving: RefCounte
 		top = Region.QUAY + (Roads.TOP - Roads.STEP if District.level().get("kerbs", true) else Roads.TOP)
 	var deep := absf(out.dot(edge["a_back"] - a))
 	_block(body, middle - out * deep * 0.5, out, Vector3(length + 0.1, 5.0, deep), top)
+
+
+## A platform level with the quay, from which steps go down along the wall into the water, and a boat beside it.
+static func _landing(pieces: Array[Dictionary], at: Vector2, out: Vector2, body: StaticBody3D, age: StringName) -> void:
+	var pick := hash(Vector2i(at))
+	_add(pieces, &"river_landing", pick, at, Region.QUAY, out, Vector3.ONE, age)
+	var along := Vector2(out.y, -out.x)
+	_block(body, at + out, out, Vector3(3.0, 3.0, 2.0), Region.QUAY)
+	var slope := ConvexPolygonShape3D.new()
+	var points := PackedVector3Array()
+	for deep: float in [0.0, 1.9]:
+		for corner: Vector2 in [Vector2(1.5, 0.0), Vector2(3.3, -1.9), Vector2(1.5, -3.0), Vector2(3.3, -3.0)]:
+			var spot := at + along * corner.x + out * deep
+			points.append(Vector3(spot.x, Region.QUAY + corner.y, spot.y))
+	slope.points = points
+	var node := CollisionShape3D.new()
+	node.shape = slope
+	body.add_child(node)
+	_add(pieces, &"boat", pick, at - along * 4.2 + out * 1.9, Region.SEA - 0.35, along, Vector3.ONE, &"", true)
 
 
 ## A deck under the street, a parapet on each side and two piers. An avenue between two tiles is built by

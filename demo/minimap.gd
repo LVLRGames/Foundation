@@ -13,7 +13,10 @@ const REACH := 320.0
 const FAR_REACH := 1700.0
 const LAND := Color("676633")
 const WILD := Color("374e4a")
-const GROUND := {&"park": Color("239063"), &"garage": Color("7f708a"), &"lot": Color("7f708a")}
+const GREEN := Color("239063")
+const PAVED := Color("7f708a")
+const GROUND := {&"park": GREEN, &"garden": GREEN, &"playground": GREEN, &"grove": GREEN, &"allotments": GREEN, &"sports": GREEN, &"churchyard": GREEN,
+	&"farm": Color("91a047"), &"paddock": Color("91a047"), &"orchard": GREEN, &"garage": PAVED, &"lot": PAVED, &"lane": PAVED, &"motor_pool": PAVED, &"service": PAVED}
 const PLACE := Color("ab947a")
 const WATER := Color("0b8a8f")
 const STREET := Color("9babb2")
@@ -136,9 +139,7 @@ func _draw_sheet(sheet: Node2D, plan: Planner.CityPlan) -> void:
 	if plan.ground.inputs.get("zone", "") != String(Region.WILD):
 		add.call(PackedVector2Array([ground.position, Vector2(ground.end.x, ground.position.y), ground.end, Vector2(ground.position.x, ground.end.y)]), LAND)
 	for plot in plan.plots:
-		add.call(plot["polygon"], NEED if plot.has("need") else GROUND.get(plot["kind"], PLACE))
-		if plot.has("water"):
-			add.call(plot["water"], WATER)
+		add.call(plot["polygon"], NEED if plot.has("need") else GROUND.get(plot.get("scene", plot["kind"]), PLACE))
 	var river: Region = plan.ground.get_meta(&"region") if plan.ground.has_meta(&"region") else null
 	if river != null and river.has_river(Region.tile_at(ground.get_center())):
 		var from := river.river_start(Region.tile_at(ground.get_center()))

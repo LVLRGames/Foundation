@@ -347,7 +347,7 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 		if portal.portal_kind == FoundationInteriorPortal.KIND_EXTERIOR:
 			item.door_start = portal.start
 			item.door_end = portal.end
-	if building.has_meta(&"church") and item.door_start.is_finite():
+	if (building.has_meta(&"church") or building.get_meta(&"need", &"") == &"fuel") and item.door_start.is_finite():
 		_center_door(item)
 	item.ramp = result.ramp if selected else Gen.entry_ramp_for(result, building, item.floor)
 	item.closed_reason = _entry_problem(result, item)
@@ -362,7 +362,7 @@ static func _plan_building(result: Gen.AreaResult, scratch: FoundationWorldData,
 	return item
 
 
-## The door of a church is in the middle of its front, and that of a cathedral is wide.
+## The door of a church or a gas station is in the middle of its front, and that of a cathedral is wide.
 static func _center_door(item: BuildingPlan) -> void:
 	var wall := wall_index(item.building.footprint, item.door_start, item.door_end)
 	if wall < 0:
@@ -412,7 +412,7 @@ static func _entry_problem(result: Gen.AreaResult, item: BuildingPlan) -> String
 		var out := (bottom - Vector2(item.ramp["top"].x, item.ramp["top"].z)).normalized()
 		var end := result.rect.end
 		for point: Vector2 in [Vector2(end.x, bottom.y), Vector2(bottom.x, end.y)]:
-			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < minf(20.0, item.street.distance_to(bottom)) and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
+			if (point - bottom).normalized().dot(out) > 0.8 and point.distance_to(bottom) < minf(30.0, item.street.distance_to(bottom)) and ChairPin._clear_approach(result, item.building, bottom + out * 1.2, point):
 				item.street = point - out * 0.05
 	if not item.street.is_finite():
 		return "no clear approach from the street"

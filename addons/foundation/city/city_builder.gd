@@ -45,11 +45,12 @@ const INDOOR_SKY := 0.4
 ## Furniture is on this layer too, which suns leave out of their shadows: a roof covers it anyway.
 const INDOOR_LAYER := 2
 ## Shop windows and tower walls: seen from afar or shut, the glass shows a drawn room.
-const GLAZED: Array[String] = ["storefront", "tower_wall", "mall_front", "tower_top", "tower_crown", "window"]
+const GLAZED: Array[String] = ["storefront", "tower_wall", "mall_front", "station_front", "tower_top", "tower_crown", "window"]
 ## Colour, energy and reach of the light of each kind of lamp, and how far below its top it hangs.
 const LAMPS := {
 	"street_lamp": [Color("ffc987"), 3.0, 11.0, 0.45], "ceiling_lamp": [Color("ffe2b0"), 2.1, 8.0, 0.3],
-	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2],
+	"floor_lamp": [Color("ffc987"), 0.7, 4.0, 0.2], "floodlight": [Color("e6ecff"), 15.0, 28.0, 0.6],
+	"station_canopy": [Color("e6ecff"), 3.0, 10.0, 0.95],
 	"hearth": [Color("ff9a4d"), 1.2, 5.5, 1.6], "wall_fitting": [Color("ffc987"), 1.0, 5.0, 0.0],
 }
 const FIRE := [Color("ff9a4d"), 1.6, 7.0]
@@ -447,8 +448,6 @@ static func build_outside(result: Gen.AreaResult, plan: Planner.CityPlan, assets
 	for plot in plan.plots:
 		if plot["kind"] == &"garage":
 			_build_garage(context, buildings, plot)
-		if plot.has("water"):
-			root.add_child(Water.build_basin(plot["water"], plot["surface"], assets.water))
 	var afloat := build_waterside(context, root, region)
 	context.add_surfaces(root, "Shells")
 	var hiding := PackedVector3Array()
@@ -1330,7 +1329,24 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 	var size: Vector3 = piece["size"]
 	var scale: Vector3 = piece.get("scale", Vector3.ONE)
 	var solid: Array = Kit.SOLID.get(asset, [Vector3.UP * size.y * 0.5 / scale.y, size / scale])
-	var shape := _add_box(body, (piece["transform"] as Transform3D).translated_local(solid[0] * scale), solid[1] * scale)
+	var frame: Transform3D = piece["transform"]
+	if Kit.type_of(asset).ends_with("gate_frame"):
+		# Only the posts: people and cars pass between them.
+		var low: float = Kit.PIECES[asset]["min"][0] * scale.x
+		for side: Array in [[low, Kit.anchor(asset, "door_left").x * scale.x], [Kit.anchor(asset, "door_right").x * scale.x, low + size.x]]:
+			_add_box(body, frame.translated_local(Vector3((side[0] + side[1]) * 0.5, size.y * 0.5, 0.0)), Vector3(side[1] - side[0], size.y, 0.6))
+		return
+	if Kit.type_of(asset) == &"stadium_gate":
+		# Three ways in beside each other.
+		for post: Array in [[-3.68, 0.64], [-1.2, 0.5], [1.2, 0.5], [3.68, 0.64]]:
+			_add_box(body, frame.translated_local(Vector3(post[0], size.y * 0.5, 0.2)), Vector3(post[1], size.y, 0.8))
+		_add_box(body, frame.translated_local(Vector3(0.0, size.y * 0.5 + 1.5, 0.2)), Vector3(size.x, size.y - 3.0, 0.8))
+		return
+	if Kit.type_of(asset).ends_with("gate_leaf"):
+		solid = [(Vector3(Kit.PIECES[asset]["min"][0], 0.0, 0.0) + Vector3(Kit.PIECES[asset]["max"][0], size.y, 0.0)) * 0.5, Kit.SIZES[asset]]
+	# A wall on a slope is drawn leaning; its box only turns.
+	frame.basis = frame.basis.orthonormalized()
+	var shape := _add_box(body, frame.translated_local(solid[0] * scale), solid[1] * scale)
 	shape.set_meta("foundation_id", String(piece["id"]))
 	shape.set_meta("asset", String(asset))
 
@@ -1500,13 +1516,21 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 		var transforms: Array = context.instances[key]
 		if outdoors and Kit.PIECES.has(asset) and Kit.PIECES[asset]["type"] == "window":
 			_add_panes(panes.get_or_add(key[0], [context.assets.surface("pane"), context.assets.surface("pane_lit")]), Kit.PIECES[asset], transforms)
-		var lamp: Array = LAMPS.get(Kit.type_of(asset), [])
+		var type := Kit.type_of(asset)
+		# The canopy of a stable in the Old West has no electric light.
+		if type == "station_canopy" and Kit.period == &"western":
+			type = ""
+		var lamp: Array = LAMPS.get(type, [])
 		if not lamp.is_empty() and (lamp[3] > 0.0 or String(asset).contains("lamp")):
 			var low: Array = Kit.PIECES[asset]["min"]
 			var high: Array = Kit.PIECES[asset]["max"]
 			for transform: Transform3D in transforms:
-				lamps.append([transform * Vector3((low[0] + high[0]) * 0.5, high[1] - lamp[3], high[2] + 0.15 if lamp[3] == 0.0 or lamp[3] > 1.0 else (low[2] + high[2]) * 0.5), lamp[0], lamp[1], lamp[2], not outdoors])
-		if outdoors and Kit.type_of(asset) == "street_lamp":
+				lamps.append([transform * Vector3((low[0] + high[0]) * 0.5, high[1] - lamp[3], 7.0 if lamp[2] > 20.0 else high[2] + 0.15 if lamp[3] == 0.0 or lamp[3] > 1.0 else (low[2] + high[2]) * 0.5), lamp[0], lamp[1], lamp[2], not outdoors])
+		# Twice as tall means white, see light_pool.gdshader.
+		var white: Array = {"floodlight": [3.2, 8.0], "station_canopy": [1.5, 0.0]}.get(type, [])
+		for transform: Transform3D in transforms if outdoors and not white.is_empty() else []:
+			pools.append(transform * Transform3D(Basis.from_scale(Vector3(white[0], 2.0, white[0])), Vector3(0.0, 0.16, white[1])))
+		if outdoors and type == "street_lamp":
 			var box: Array = [Kit.PIECES[asset]["min"], Kit.PIECES[asset]["max"]]
 			for transform: Transform3D in transforms:
 				pools.append(transform * Transform3D(Basis.IDENTITY, Vector3((box[0][0] + box[1][0]) * 0.5, 0.16, (box[0][2] + box[1][2]) * 0.5)))
@@ -1524,7 +1548,7 @@ static func _build_instances(context: Context, root: Node3D, outdoors: bool) -> 
 			fires += 1
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = context.assets.kit.mesh(Kit.unglazed(asset) if Kit.type_of(asset) in ["storefront", "mall_front"] else asset)
+		multimesh.mesh = context.assets.kit.mesh(Kit.unglazed(asset) if Kit.type_of(asset) in ["storefront", "mall_front", "station_front"] else asset)
 		multimesh.instance_count = transforms.size()
 		for index in range(transforms.size()):
 			multimesh.set_instance_transform(index, transforms[index])

@@ -44,6 +44,8 @@ const SWAPS := {
 
 ## Parts of a piece and versions of it, which are asked for by their full name and never chosen from a group.
 const PARTS: PackedStringArray = ["door_frame", "door_leaf", "inner_frame", "inner_leaf", "double_frame", "double_leaf", "roller_frame", "roller_curtain", "storefront_open", "mall_front_open", "station_front_open"]
+## Fronts as wide as a shop, with the door in them.
+const WIDE_FRONTS: PackedStringArray = ["mall_front", "station_front"]
 const GLAZED: PackedStringArray = ["tower_wall", "tower_base", "tower_entrance"]
 const VERSIONS: PackedStringArray = ["_amber", "_green", "_3x3", "_4x4"]
 
@@ -283,7 +285,10 @@ static func _groups() -> Dictionary:
 			continue
 		var parts := name.split("_")
 		for count in range(1, parts.size() + 1):
-			(out.get_or_add(StringName("_".join(parts.slice(0, count))), []) as Array).append(id)
+			var name_of_type := "_".join(parts.slice(0, count))
+			# Whoever asks for a wall wants no corner of one.
+			if not TYPES.has(name_of_type) or name_of_type == PIECES[id]["type"]:
+				(out.get_or_add(StringName(name_of_type), []) as Array).append(id)
 	return out
 
 

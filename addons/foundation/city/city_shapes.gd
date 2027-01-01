@@ -29,7 +29,7 @@ const PLANS := [[Vector2(13.0, 9.5), &"L", 1], [Vector2(11.0, 10.0), &"", 2], [V
 const PLANNED: Array[StringName] = [&"suburb", &"gated"]
 const GARAGE := Vector2(4.0, 6.8)
 ## Farms take whole blocks where they can. The house stands in the front corner.
-const FARMS := [Vector2(112.0, 108.0), Vector2(96.0, 84.0), Vector2(76.0, 60.0)]
+const FARMS := [Vector2(112.0, 108.0), Vector2(96.0, 84.0), Vector2(112.0, 50.0), Vector2(76.0, 60.0), Vector2(84.0, 44.0), Vector2(62.0, 44.0)]
 const FARMHOUSE := Rect2(8.0, 10.0, 13.0, 9.5)
 
 
@@ -43,7 +43,7 @@ static func apply(result: Gen.AreaResult, zone: StringName) -> void:
 			continue
 		if StringName(result.inputs.get("district", "")) in PLANNED and _repeat_plan(result, building, parcel):
 			continue
-		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm"):
+		if building.footprint.size() != 4 or parcel == null or building.has_meta(&"church") or building.has_meta(&"farm") or building.get_meta(&"need", &"") == &"fuel":
 			continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = FoundationSeed.derive(result.world.metadata.seed, StringName("city_shape:%s" % building.stable_id))
@@ -368,7 +368,7 @@ static func claim_site(result: Gen.AreaResult, streets: Array[Dictionary], need:
 		var sites: Dictionary = result.get_meta(&"sites", {})
 		sites[claim["parcel"]] = {"need": need, "frame": claim["frame"]}
 		result.set_meta(&"sites", sites)
-		_level(result, claim["frame"], Services.NEEDS[need]["site"])
+		_level(result, streets, claim["frame"], Services.NEEDS[need]["site"])
 
 
 static func claim_farms(result: Gen.AreaResult, streets: Array[Dictionary]) -> void:
@@ -382,8 +382,9 @@ static func claim_farms(result: Gen.AreaResult, streets: Array[Dictionary]) -> v
 			result.set_meta(&"sites", sites)
 
 
-## Makes a site as flat as the street in front of it, sloping up or down to its neighbours at the edge.
-static func _level(result: Gen.AreaResult, frame: Transform2D, size: Vector2) -> void:
+## Makes a site as flat as the street in front of it. The ground slopes up or down to that of its neighbours outside
+## of it, but to other streets inside.
+static func _level(result: Gen.AreaResult, streets: Array[Dictionary], frame: Transform2D, size: Vector2) -> void:
 	var terrain := result.terrain
 	var height := Gen.terrain_height(result, frame * Vector2(size.x * 0.5, 0.0))
 	var into := frame.affine_inverse()
@@ -391,9 +392,13 @@ static func _level(result: Gen.AreaResult, frame: Transform2D, size: Vector2) ->
 		for x in terrain.grid_cells.x + 1:
 			var at := into * (result.terrain_origin + Vector2(x, y) * terrain.cell_size)
 			var inside := minf(minf(at.x, size.x - at.x), size.y - at.y)
-			if inside > 0.0 and at.y > -0.5:
+			if inside > -5.0 and at.y > -0.5:
 				var index := y * (terrain.grid_cells.x + 1) + x
-				terrain.vertex_heights[index] = roundf(lerpf(terrain.vertex_heights[index], height, smoothstep(0.0, 4.0, inside)) / terrain.height_step) * terrain.height_step
+				var share := smoothstep(-5.0, -0.5, inside)
+				var spot := frame * at
+				for street in streets if inside < 4.0 else []:
+					share = minf(share, smoothstep(0.0, 3.0, Geometry2D.get_closest_point_to_segment(spot, street["a"], street["b"]).distance_to(spot) - Roads.corridor(street)))
+				terrain.vertex_heights[index] = roundf(lerpf(terrain.vertex_heights[index], height, share) / terrain.height_step) * terrain.height_step
 
 
 ## Joins plots, and the open middle of their block, into one of the given size: {"parcel", "frame"}, or
@@ -434,6 +439,9 @@ static func _claim(result: Gen.AreaResult, streets: Array[Dictionary], close: Ve
 		for street in streets:
 			if street["avenue"] and Geometry2D.get_closest_point_to_segment(middle, street["a"], street["b"]).distance_to(middle) < Roads.corridor(street) + 2.5:
 				score -= 1000.0
+		# Level ground counts for more than the avenue when it is a matter of metres.
+		var heights: Array = range(25).map(func(index: int) -> float: return Gen.terrain_height(result, frame * (close * Vector2(index % 5, index / 5) / 4.0)))
+		score += maxf(0.0, heights.max() - heights.min() - 0.5) * 1000.0
 		if best.is_empty() or score < best["score"]:
 			best = {"score": score, "parcel": parcel, "plot": plot, "frame": frame}
 	if best.is_empty():
@@ -472,6 +480,8 @@ static func _add_halls(result: Gen.AreaResult) -> void:
 		var site: Dictionary = sites[building.parent_id]
 		var facts: Dictionary = Services.NEEDS.get(site["need"], {"site": site.get("size"), "hall": FARMHOUSE.size, "floors": 2})
 		var at := Vector2((facts["site"].x - facts.get("hall", Vector2.ZERO).x) * 0.5, 8.0)
+		if facts.get("back", false):
+			at.y = facts["site"].y - facts["hall"].y - 1.2
 		if site["need"] == &"":
 			building.set_meta(&"farm", true)
 			at = FARMHOUSE.position

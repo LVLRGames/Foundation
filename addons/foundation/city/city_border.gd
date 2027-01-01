@@ -73,7 +73,7 @@ static func build_far_ground(region: Region, tile: Vector2i, assets: Builder.Ass
 			surface.triangle(Vector3(spot.x, high, spot.y), Vector3(disc[index].x, high, disc[index].y), Vector3(disc[(index + 1) % 32].x, high, disc[(index + 1) % 32].y), Vector3.UP, tarmac)
 	if zone == Region.WILD:
 		# Distant trees are plain cones.
-		for spot in _spots(region, tile, 220 if region.border == Region.FOREST else 90):
+		for spot in _woods(region, tile, 9.0) + _spots(region, tile, 220 if region.border == Region.FOREST else 90):
 			var ground := region.height_at(spot)
 			var high := 7.0 + fposmod(spot.x * 3.7 + spot.y, 5.0)
 			var tone := Color("3c6b3a").darkened(fposmod(spot.x + spot.y * 1.7, 0.25))
@@ -99,14 +99,36 @@ static func _wild_color(region: Region, at: Vector3, normal: Vector3) -> Color:
 	return Color("70757a").lightened(fposmod(at.x * 0.13 + at.z * 0.07, 0.12)) if normal.y < 0.8 else Color("5f8a3e")
 
 
-## Tree positions of a wild tile, denser towards the city, never on its last strip of grass.
+## Where trees stand in the woods between the last street and the cliffs, `gap` metres apart. They leave
+## clearings, and keep off the street that leads out.
+static func _woods(region: Region, tile: Vector2i, gap: float) -> PackedVector2Array:
+	var rng := region.rng_for("city_woods:%d:%d" % [tile.x, tile.y])
+	var rect := Region.tile_rect(tile)
+	var roads := Roads.corridors(region.streets(tile))
+	var spots := PackedVector2Array()
+	var count := int(Region.TILE / gap)
+	for index in count * count:
+		var at := rect.position + (Vector2(index % count, index / count) + Vector2(rng.randf(), rng.randf()) * 0.75) * gap
+		var away := region.beyond(at)
+		if away > Region.FOOT + 2.5 and away < Region.WOODS - 1.0 and _stand(region, at) < 0.45 and _on_land(region, at) \
+				and not roads.any(func(road: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(at, road)):
+			spots.append(at)
+	return spots
+
+
+## What grows at a place: below 0 pines, above it broad trees, and from 0.45 on nothing but grass.
+static func _stand(region: Region, at: Vector2) -> float:
+	return region._noise.get_noise_2d(at.x * 4.0 + 900.0, at.y * 4.0) * 1.6
+
+
+## Tree positions of a wild tile on the slopes past the woods.
 static func _spots(region: Region, tile: Vector2i, count: int) -> PackedVector2Array:
 	var rng := region.rng_for("city_wild:%d:%d" % [tile.x, tile.y])
 	var rect := Region.tile_rect(tile)
 	var spots := PackedVector2Array()
 	for index in count:
 		var at := rect.position + Vector2(rng.randf(), rng.randf()) * rect.size
-		if region.beyond(at) > Region.FOOT + 1.5 and absf(region.river_side(at)) > Region.RIVER + 4.0 and region._sea_share(at) < 0.5 and region.height_at(at) > Region.SEA + 1.0:
+		if region.beyond(at) > Region.WOODS + 1.5 and absf(region.river_side(at)) > Region.RIVER + 4.0 and region._sea_share(at) < 0.5 and region.height_at(at) > Region.SEA + 1.0:
 			spots.append(at)
 	return spots
 
@@ -130,25 +152,17 @@ static func build(region: Region, result: Gen.AreaResult, assets: Builder.Assets
 		var slope := absf(Gen.terrain_height(result, spot + Vector2(1.0, 0.0)) - high) + absf(Gen.terrain_height(result, spot + Vector2(0.0, 1.0)) - high)
 		if slope < 1.7:
 			_plant(context, trees[rng.randi_range(0, 3)], spot, high, rng, 1.1)
-	# A hedge of trunks and rocks along the edge, so the way out looks as closed as it is.
+	for spot in _woods(region, tile, 6.0):
+		var pines := _stand(region, spot) < 0.0
+		_plant(context, trees[rng.randi_range(0, 2)] if pines else [&"tree_round", &"tree_spreading"][rng.randi_range(0, 1)], spot, Gen.terrain_height(result, spot), rng, 1.0)
+		if rng.randf() < 0.55:
+			var foot := spot + Vector2.from_angle(rng.randf() * TAU) * 2.2
+			_plant(context, [&"shrub_loose", &"grass_tuft_grass", &"grass_tuft_reed", &"rock", &"log_pile_fallen", &"log_pile_stump"][rng.randi_range(0, 5)], foot, Gen.terrain_height(result, foot), rng, 1.0)
 	var body := StaticBody3D.new()
 	body.name = "Boundary"
 	root.add_child(body)
 	_wall(body, region.limit(), result.rect)
-	for side in 4:
-		var toward: Vector2i = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT][side]
-		if not region.is_city(tile + toward):
-			continue
-		var out := -Vector2(toward)
-		var along := out.orthogonal()
-		var edge := result.rect.get_center() + Vector2(toward) * Region.TILE * 0.5
-		var at := -Region.TILE * 0.5 + 1.0
-		while at < Region.TILE * 0.5:
-			var spot := edge + along * at + out * (Region.FOOT + rng.randf_range(0.3, 1.5))
-			if region.beyond(spot) >= 1.0 and _on_land(region, spot) and result.rect.has_point(spot):
-				_plant(context, [&"rock", &"shrub_loose", &"grass_tuft_grass", &"grass_tuft_reed", &"log_pile_fallen", &"log_pile_stump"][rng.randi_range(0, 5)], spot, Gen.terrain_height(result, spot), rng, 1.0)
-			at += rng.randf_range(2.5, 6.0)
-		_close(region, result, context, tile + toward, edge, along, out)
+	_close(region, result, context)
 	var afloat := Builder.build_waterside(context, root, region)
 	context.add_surfaces(root, "Paving")
 	Builder._build_instances(context, root, true)
@@ -161,46 +175,44 @@ static func _on_land(region: Region, at: Vector2) -> bool:
 	return region._sea_share(at) < 0.05 and absf(region.river_side(at)) > Region.RIVER + 5.0
 
 
-## Lines one side of the city with overlapping lengths of cliff or thicket, a railing before them, and a
-## barred tunnel where a street would otherwise have led out.
-static func _close(region: Region, result: Gen.AreaResult, context: Builder.Context, next: Vector2i, edge: Vector2, along: Vector2, out: Vector2) -> void:
-	var facing := Basis(Vector3.UP, atan2(-out.x, -out.y))
+## Lines the outer edge of the woods with overlapping lengths of cliff or thicket, and bars the tunnel where a
+## street leads out.
+static func _close(region: Region, result: Gen.AreaResult, context: Builder.Context) -> void:
 	var forest := region.border == Region.FOREST
-	var stand := func(asset: StringName, at: float, depth: float, sink: float, scale: Vector3) -> void:
-		var spot := edge + along * at + out * depth
-		asset = Kit.one_of(asset, hash(result.rect.position))
-		if not asset.is_empty() and region.beyond(spot) >= depth - 0.5 and _on_land(region, spot) and result.rect.has_point(spot):
-			context.place(asset, Transform3D(facing, Vector3(spot.x, Gen.terrain_height(result, edge + along * at + out * minf(depth, Region.FOOT)) - sink, spot.y)), scale)
-	var tunnel := INF
-	if not forest:
-		for street in region.streets(next):
-			var direction: Vector2 = (street["b"] - street["a"]).normalized()
-			var at: float = ((street["a"] as Vector2) - edge).dot(along)
-			# The street nearest the middle of the side that runs straight into it.
-			if not street["avenue"] and absf(direction.dot(along)) < 0.02 and absf(at) < minf(absf(tunnel), 90.0):
-				tunnel = at
-	if is_finite(tunnel):
-		stand.call(&"tunnel_gated", tunnel, Region.FOOT + 0.6, 0.3, Vector3.ONE)
-		for side: float in [-7.0, 7.0]:
-			stand.call(Kit.one_of(&"retaining_wall", hash(result.rect.position)), tunnel + side, Region.FOOT, 0.2, Vector3.ONE)
+	var stand := func(asset: StringName, at: Vector2, out: Vector2, depth: float, sink: float, scale: Vector3) -> void:
+		var spot := at + out * depth
+		if not asset.is_empty() and _on_land(region, spot) and result.rect.has_point(spot):
+			context.place(asset, Transform3D(Basis(Vector3.UP, atan2(-out.x, -out.y)), Vector3(spot.x, Gen.terrain_height(result, at) - sink, spot.y)), scale)
+	var portals := PackedVector2Array()
+	for street in region.streets(Region.tile_at(result.rect.get_center())):
+		if String(street["key"]).begins_with("out_"):
+			var out: Vector2 = (street["b"] - street["a"] as Vector2).normalized()
+			portals.append(street["b"])
+			stand.call(Kit.one_of(&"tunnel_gated", hash(result.rect.position)), street["b"], out, 0.0, 0.3, Vector3.ONE)
+			for side: float in [-7.0, 7.0]:
+				stand.call(Kit.one_of(&"retaining_wall", hash(result.rect.position)), street["b"] + out.orthogonal() * side, out, 0.0, 0.2, Vector3.ONE)
+	var line := region.foot()
 	var step := 7.4 if not forest else 5.6
-	var count := int(Region.TILE / step)
-	for index in count + 1:
-		var at := -Region.TILE * 0.5 + (float(index) + 0.5) * step
-		if absf(at - tunnel) < 8.6:
-			continue
-		var pick := hash(Vector2i(edge + along * at))
-		if forest:
-			stand.call(Kit.one_of(&"thicket", pick), at, Region.FOOT + 1.2, 0.2, Vector3.ONE * 1.15)
-			stand.call(Kit.one_of(&"thicket", pick / 7), at + 2.0, Region.FOOT + 4.4, 0.0, Vector3.ONE * 1.35)
-		else:
-			stand.call(Kit.one_of(&"cliff_bare" if pick % 3 == 0 else &"cliff_scrub" if region.border == Region.CLIFFS else &"cliff_pines", pick), at, Region.FOOT + 2.0, 0.6, Vector3(1.0, 0.8 + 0.4 * fposmod(float(pick % 97) / 97.0, 1.0), 1.4))
-	# Railings along the outermost street, open in front of the tunnel.
-	var rail := Kit.one_of(&"guard_rail", hash(result.rect.position) / 3)
-	for index in int(Region.TILE / 3.88):
-		var at := -Region.TILE * 0.5 + (float(index) + 0.5) * 3.88
-		if absf(at - tunnel) > 5.5:
-			stand.call(rail, at, Region.FOOT - 0.3, -Roads.TOP, Vector3.ONE)
+	var next := 0.0
+	for index in line.size():
+		var a := line[index]
+		var b := line[(index + 1) % line.size()]
+		var out := (b - a).normalized().orthogonal()
+		if region.beyond((a + b) * 0.5 + out) < Region.WOODS:
+			out = -out
+		while next < a.distance_to(b):
+			var at := a.move_toward(b, next)
+			next += step
+			if not result.rect.grow(8.0).has_point(at) or Array(portals).any(func(portal: Vector2) -> bool: return portal.distance_to(at) < 8.6):
+				continue
+			var pick := hash(Vector2i(at))
+			if forest:
+				stand.call(Kit.one_of(&"thicket", pick), at, out, 1.2, 0.2, Vector3.ONE * 1.15)
+				stand.call(Kit.one_of(&"thicket", pick / 7), at + out.orthogonal() * 2.0, out, 4.4, 0.0, Vector3.ONE * 1.35)
+			else:
+				var kind := &"cliff_bare" if pick % 3 == 0 else &"cliff_scrub" if region.border == Region.CLIFFS else &"cliff_pines"
+				stand.call(Kit.one_of(kind, pick), at, out, 2.0, 0.6, Vector3(1.0, 0.8 + 0.4 * fposmod(float(pick % 1000) * 0.137, 1.0), 1.4))
+		next -= a.distance_to(b)
 
 
 static func _plant(context: Builder.Context, name: StringName, at: Vector2, ground: float, rng: RandomNumberGenerator, size: float) -> void:

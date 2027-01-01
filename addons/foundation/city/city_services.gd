@@ -54,13 +54,20 @@ const NEEDS := {
 		"names": ["Pharmacy", "Apothecary", "Roots", "Herbs", "Meds", "Pharma", "Drug Store", "Apothecary"]},
 	&"bank": {"per": 4450, "where": [SHOPS, TOWN], "kind": Layout.SHOP, "area": 380.0, "floors": 1, "rooms": {&"shop": &"bank"},
 		"names": ["Savings Bank", "Bank", "", "", "", "Credit Exchange", "Savings Bank", "Money Lender"]},
-	&"fuel": {"per": 2050, "where": [HOMES, SHOPS, WORKS], "site": Vector2(30, 26), "scene": &"forecourt",
+	&"fuel": {"per": 2050, "where": [HOMES, SHOPS, WORKS], "site": Vector2(30, 27), "scene": &"stable", "kind": Layout.SHOP, "hall": Vector2(12, 7.6), "back": true, "floors": 1, "rooms": {},
 		"names": ["Gas Station", "Livery Stable", "", "", "Fuel Stop", "Charging Station", "Gas Station", "Stables"]},
 	&"cemetery": {"per": 11100, "where": [HOMES], "site": Vector2(44, 44), "scene": &"cemetery",
 		"names": ["Cemetery", "Boot Hill", "Burial Ground", "Burial Ground", "Graveyard", "Memorial Garden", "Cemetery", "Graveyard"]},
-	&"stadium": {"per": 22200, "where": [HOMES, SHOPS, WORKS], "site": Vector2(82, 58), "scene": &"stadium",
+	&"stadium": {"per": 22200, "where": [HOMES, SHOPS, WORKS], "site": Vector2(82, 66), "scene": &"stadium",
 		"names": ["City Stadium", "Rodeo", "Great Ring", "Great Ring", "The Arena", "Mega Arena", "City Stadium", "Tournament Ground"]},
+	&"arena": {"per": 22200, "where": [SHOPS, HOMES], "site": Vector2(56, 52), "scene": &"arena",
+		"names": ["Sports Arena", "Bull Ring", "Fighting Ring", "Fighting Ring", "Thunder Pit", "Laser Arena", "Boxing Arena", "Jousting Yard"]},
 }
+
+
+## The open place that serves a need instead of a building. With cars, stables are gas stations, which have a shop.
+static func scene(need: StringName) -> StringName:
+	return &"" if NEEDS[need].has("hall") and District.level()["motor"] else NEEDS[need].get("scene", &"")
 
 
 static func title(need: StringName) -> String:
@@ -93,7 +100,7 @@ static func share_out(region: RefCounted) -> Dictionary:
 		for plain: bool in [true, false]:
 			if fitting.size() < wanted:
 				fitting = tiles.filter(func(tile: Vector2i) -> bool:
-					return region.zone(tile) in facts["where"] and region.district(tile) != &"military" and (site == Vector2.ZERO or sites.get(tile, 0.0) + site.x < 90.0 and region.has_room(tile, plain)))
+					return region.zone(tile) in facts["where"] and region.district(tile) != &"military" and not (site.x > 0.0 and site.x < 40.0 and District.DISTRICTS[region.district(tile)].has("wall")) and (site == Vector2.ZERO or sites.get(tile, 0.0) + site.x < 90.0 and region.has_room(tile, plain)))
 		if fitting.is_empty():
 			fitting = tiles.filter(func(tile: Vector2i) -> bool: return region.zone(tile) in facts["where"])
 		if fitting.is_empty():
@@ -125,7 +132,7 @@ static func move_in(buildings: Array, needs: Array) -> void:
 		if item.building.has_meta(&"need"):
 			_take(item, item.building.get_meta(&"need"))
 	for need: StringName in needs:
-		if NEEDS[need].has("scene") or buildings.any(func(item: RefCounted) -> bool: return item.need == need):
+		if not scene(need).is_empty() or buildings.any(func(item: RefCounted) -> bool: return item.need == need):
 			continue
 		var facts: Dictionary = NEEDS[need]
 		var best: RefCounted

@@ -28,12 +28,10 @@ const WAITING: Array[String] = [
 	# Streets.
 	"kerb", "loading_dock", "water_tower",
 	# Places.
-	"back_porch", "base_fence", "base_fence_corner", "base_gate", "base_gate_frame", "base_gate_leaf", "bleachers", "carport",
-	"estate_gate", "estate_gate_frame", "estate_gate_leaf", "estate_wall", "estate_wall_pier", "ferris_wheel", "pump_pair", "river_landing",
-	"stadium_gate", "stadium_wall", "stadium_wall_corner", "station_front", "station_sign", "ticket_booth", "tree_house",
+	"back_porch", "pier", "plank_bridge", "quay_steps",
 	# Periods.
 	"castle_gate", "castle_gate_frame", "castle_gate_leaf", "castle_tower", "castle_wall", "castle_wall_inner", "castle_wall_stair",
-	"drawbridge", "drawbridge_frame", "drawbridge_leaf", "giant_totem", "great_arch", "great_statue", "keep_tower", "stone_circle", "tall_idol",
+	"drawbridge", "drawbridge_frame", "drawbridge_leaf", "giant_totem", "great_arch", "keep_tower", "stone_circle", "tall_idol",
 	# Rooms.
 	"hatch", "observatory", "swing_door", "tower_lobby", "wall_sconce",
 ]
@@ -157,7 +155,7 @@ func _test_catalog() -> void:
 	for makes: Array in Planner.MAKES.values() + [Planner.PLAIN_MAKES]:
 		for make: String in makes:
 			words[make] = true
-	for file in ["style", "streets", "grounds", "district", "border", "builder", "water", "services"]:
+	for file in ["style", "streets", "grounds", "places", "region", "district", "border", "builder", "water", "services"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
 	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
@@ -169,7 +167,7 @@ func _test_catalog() -> void:
 		var idle: Dictionary = {}
 		for asset: StringName in Kit.PIECES:
 			var type := Kit.type_of(asset)
-			if not words.has(type) and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
+			if not words.has(type) and not words.has(type.trim_suffix("_leaf") + "_frame") and not words.keys().any(func(word: String) -> bool: return word.begins_with(type + "_") and Kit.GROUPS.has(StringName(word))):
 				idle[type] = true
 		# The parts of a door are hung with it.
 		for type: String in WAITING + Array(Kit.PARTS):
@@ -541,6 +539,7 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 		var bottom := Vector2(item.ramp["bottom"].x, item.ramp["bottom"].z)
 		blocked.append(Geometry2D.offset_polyline(PackedVector2Array([bottom, item.street]), 0.8)[0])
 	var bad := PackedStringArray()
+	var names: Dictionary = {}
 	var homes: Array[PackedVector2Array] = []
 	var grid: Dictionary = {}
 	for piece in plan.street:
@@ -561,20 +560,25 @@ static func street_problems(result: Gen.AreaResult, plan: Planner.CityPlan) -> P
 			homes.append(Grounds.home_inside(piece).get("outline", PackedVector2Array()))
 		var type := Kit.type_of(piece["asset"])
 		var others: Array[PackedVector2Array] = blocked.duplicate()
-		if not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
+		if type in Kit.SHELTERS:
+			# One walks under it.
+			others.assign(plan.buildings.map(func(item: Planner.BuildingPlan) -> PackedVector2Array: return item.building.footprint))
+		if not type.contains("_gate_") and not Kit.type_of(piece["asset"]) in ["car", "hover_car", "classic_vehicle", "transit_pod", "wagon", "road_works"]:
 			others.append_array(roads)
 		var cell := Vector2i((Vector2(frame.origin.x, frame.origin.z) / 10.0).floor())
 		for y in range(-1, 2):
 			for x in range(-1, 2):
-				for other: Array in grid.get(cell + Vector2i(x, y), []):
+				for other: Array in [] if type.contains("_gate_") else grid.get(cell + Vector2i(x, y), []):
 					# The pumps stand under the canopy, and the stands of a stadium join and carry each other.
-					if not (type == "station_canopy" and other[1] == "fuel_pump" or type.begins_with("stands") and other[1].begins_with("stands")):
+					# The lengths and corners of a wall join too. A corner of the stands is open towards the field.
+					if not (type in Kit.SHELTERS and other[1] in ["fuel_pump", "pump_pair", "car", "hover_car", "classic_vehicle", "wagon"] or type == "floodlight" and other[1].begins_with("stands") or ["stands", "stadium_", "estate_", "base_"].any(func(kind: String) -> bool: return type.begins_with(kind) and other[1].begins_with(kind))):
 						others.append(other[0])
+						names[other[0]] = other[2]
 		for polygon in others:
 			if not Geometry2D.intersect_polygons(shape, polygon).is_empty():
-				bad.append("%s at %s" % [piece["id"], frame.origin.round()])
+				bad.append("%s at %s%s" % [piece["id"], frame.origin.round(), " in a street" if roads.has(polygon) else " at a building or its door" if blocked.has(polygon) else " in %s" % names.get(polygon, "")])
 				break
-		grid.get_or_add(cell, []).append([shape, type])
+		grid.get_or_add(cell, []).append([shape, type, piece["id"]])
 		if not type.begins_with("stands_upper") and absf(frame.origin.y - Gen.terrain_height(plan.ground, Vector2(frame.origin.x, frame.origin.z))) > 0.6:
 			bad.append("%s is off the ground" % piece["id"])
 	return bad

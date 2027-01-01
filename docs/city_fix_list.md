@@ -33,17 +33,18 @@ code can name, and a place without a reason stays empty or becomes a garden, a p
 
 ## 3. Every plot has a purpose
 
-- [ ] Empty plots filled with stalls, carts and benches at random angles: sort them by size and access into park, playground, garden, parking or service yard, each with an entrance, paths, a middle and tidy edges
-- [ ] Up to 100 m of bare ground inside blocks: lanes, parking courts and parks
+- [x] Empty plots filled with stalls, carts and benches at random angles: sort them by size and access into park, playground, garden, parking or service yard, each with an entrance, paths, a middle and tidy edges
+- [x] Up to 100 m of bare ground inside blocks: lanes, parking courts and parks
 - [ ] Terraced houses and shop rows that share walls
-- [ ] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy
-- [ ] Stadium: name, gates, forecourt, parking, visible from far away and on the map; an arena
-- [ ] Farms by the sea move inland; docks stay at the water
-- [ ] Military base: two-storey fence with gates, no public avenue through it; gated community: wall and gate
-- [ ] Landmarks once per city or district, not on every plot (10 lighthouses, 30 floodlights, 10 pools)
+- [x] Gas stations: corner plots on avenues, two driveways, shop at the back, price sign, lit canopy
+- [x] Stadium: name, gates, forecourt, visible from far away and on the map; an arena
+- [ ] Parking beside the stadium
+- [x] Farms by the sea move inland; docks stay at the water
+- [x] Military base: two-storey fence with gates, no public avenue through it; gated community: wall and gate
+- [x] Landmarks once per city or district, not on every plot (10 lighthouses, 30 floodlights, 10 pools)
 - [ ] Names are not repeated (Copper Kettle 22 times); a tower is not called Flower Shop
-- [ ] River stairs end on a landing at the end of a street
-- [ ] Woods between the last street and the cliffs; no logs on the road
+- [x] River stairs end on a landing at the end of a street
+- [x] Woods between the last street and the cliffs; no logs on the road
 
 ## 4. Streets
 

@@ -894,7 +894,7 @@ static func _dress_front(item: RefCounted, look: Look, wall: Dictionary, storey:
 	var use := purpose(item)
 	var entrance := StringName(look.pieces["entrance"])
 	var fit := _entrance_fit(item, wall)
-	var mall: bool = item.fronts.any(func(front: Dictionary) -> bool: return Kit.type_of(front["asset"]) == "mall_front")
+	var mall: bool = item.fronts.any(func(front: Dictionary) -> bool: return Kit.type_of(front["asset"]) in Kit.WIDE_FRONTS)
 	if use == "civic" and look.era == OLD and room > 5.4 and Kit.period == Kit.MODERN:
 		_portico(item, look, wall, middle)
 	elif mall:
@@ -971,8 +971,9 @@ static func open_front(item: RefCounted, wall: Dictionary, private: Callable) ->
 	var look: Look = item.look
 	var use := purpose(item)
 	var middle: float = wall["door"].get_center().x
-	if look.district == &"shopping" and use in ["shop", "cafe"]:
-		var mall := Kit.one_of(&"mall_front", hash(String(item.building.stable_id)), look.era)
+	var station: bool = item.building.get_meta(&"need", &"") == &"fuel"
+	if station or (look.district == &"shopping" and use in ["shop", "cafe"]):
+		var mall := Kit.one_of(&"station_front" if station else &"mall_front", hash(String(item.building.stable_id)), look.era)
 		var at := middle - Kit.doorway(mall).get_center().x if not mall.is_empty() else 0.0
 		if not mall.is_empty() and minf(at, wall["length"] - at) > Kit.SIZES[mall].x * 0.5 + 0.1:
 			item.fronts.append({"wall": wall["index"], "asset": mall, "x": at, "scale": 1.0, "shut": {}})
@@ -1002,6 +1003,10 @@ static func _mall_front(item: RefCounted, look: Look, wall: Dictionary) -> void:
 	_hang(look, asset, wall, middle, 0.0)
 	wall["fronts"] = [Vector2(middle - half, middle + half)]
 	look.fronts.assign(wall["fronts"])
+	if Kit.type_of(asset) == "station_front":
+		var board := Kit.anchor(asset, "sign_text")
+		_text(look, look.title, wall, middle + board.x, board.y, 0.34, Color("f7edd4"), board.z + 0.02, 3.6)
+		return
 	_text(look, look.title, wall, middle, MALL_SIGNS.get(String(asset).get_slice("@", 0), 4.2), 0.42, Color("f7edd4"), float(Kit.PIECES[asset]["max"][2]) + 0.03, 4.4)
 
 
