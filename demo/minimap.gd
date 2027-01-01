@@ -94,7 +94,8 @@ func set_large(value: bool) -> void:
 
 ## Pixels per metre.
 func zoom() -> float:
-	return size.x / (FAR_REACH if large else REACH)
+	# Before its first layout the map has no width, and nothing can be drawn at scale 0.
+	return maxf(size.x, 1.0) / (FAR_REACH if large else REACH)
 
 
 ## Where a world position is on the map, in pixels from its corner.

@@ -9,8 +9,8 @@ const Kit = preload("res://addons/foundation/city/city_kit.gd")
 
 const GROUP := &"foundation_doors"
 ## How far from the middle of a door somebody can reach for it, by kind.
-const REACH := {&"street": 2.0, &"room": 1.7, &"gate": 3.4}
-const SECONDS := {&"street": 0.45, &"room": 0.4, &"gate": 1.6}
+const REACH := {&"street": 2.0, &"room": 1.7, &"gate": 3.4, &"cell": 1.7}
+const SECONDS := {&"street": 0.45, &"room": 0.4, &"gate": 1.6, &"cell": 0.7}
 const ANGLE := deg_to_rad(96.0)
 var doors: Array[Dictionary] = []
 ## Per door: how far it is open, its leaves as [multimesh, number, box, hinge, side], and its shape.
@@ -27,7 +27,9 @@ func setup(plan: Array[Dictionary], kit: RefCounted, outdoors: Material, indoors
 		var door := doors[index]
 		var asset: StringName = door["asset"]
 		var frame := Kit.door_part(asset, "_frame")
-		(batches.get_or_add([frame, door["kind"]], []) as Array).append([hung(door), -1])
+		# That of a cell stands among the furniture.
+		if door["kind"] != &"cell":
+			(batches.get_or_add([frame, door["kind"]], []) as Array).append([hung(door), -1])
 		_leaves.append([])
 		var whole := AABB()
 		for side: String in ["", "_right"]:
@@ -64,7 +66,7 @@ func setup(plan: Array[Dictionary], kit: RefCounted, outdoors: Material, indoors
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = many
 		if many.mesh.get_surface_count() == 1:
-			instance.material_override = indoors if key[1] == &"room" else outdoors
+			instance.material_override = indoors if key[1] in [&"room", &"cell"] else outdoors
 		add_child(instance)
 	for index in doors.size():
 		_show(index)
@@ -124,7 +126,7 @@ func _show(index: int) -> void:
 		var move := Transform3D.IDENTITY
 		match Kit.opens(door["asset"]):
 			"slide":
-				move.origin.x = -side * box.size.x * 0.96 * far
+				move.origin.x = side * door.get("slide", -1.0) * box.size.x * 0.96 * far
 			"lift":
 				# The curtain hangs from its origin.
 				move.basis = Basis.from_scale(Vector3(1.0, 1.0 - 0.94 * far, 1.0))

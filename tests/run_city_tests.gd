@@ -35,10 +35,7 @@ const WAITING: Array[String] = [
 	# Rooms.
 	"hatch", "swing_door", "tower_lobby", "wall_sconce",
 	# Public rooms.
-	"cinema_screen", "stage_unit", "stage_unit_middle", "stage_unit_corner", "stage_unit_steps", "ticket_counter", "snack_counter",
-	"teller_line", "vault_door", "vault_frame", "vault_leaf", "court_rail", "court_rail_post", "cell_wall", "cell_wall_corner",
-	"cell_gate", "cell_gate_frame", "cell_gate_leaf", "nurse_station", "operating_table", "toilet_cubicle", "cubicle_frame",
-	"cubicle_leaf", "cubicle_end", "urinal", "column", "column_tall", "ceiling_beam", "roof_truss", "door_casing", "room_cornice", "wainscot",
+	"vault_frame", "vault_leaf", "court_rail_post", "door_casing", "room_cornice", "wainscot",
 ]
 
 var _failures := PackedStringArray()
@@ -135,15 +132,16 @@ func _test_catalog() -> void:
 	var used: Dictionary = {}
 	var known := true
 	for theme: Dictionary in Furniture.THEMES.values():
-		for entry: Variant in theme.get("wall", []) + theme.get("some", []) + ([theme["hatch"]] if theme.has("hatch") else []):
+		for entry: Variant in theme.get("wall", []) + theme.get("some", []) + theme.get("near", []) + ([theme["hatch"]] if theme.has("hatch") else []):
 			for name: StringName in (entry if entry is Array else [entry]):
 				known = known and Furniture.WALL_GROUPS.has(name)
 				used[name] = Furniture.WALL_GROUPS.get(name, [])
-		var middle: Array = theme.get("center", []) + ([theme["desk"]] if theme.has("desk") else [])
+		var desks: Variant = theme.get("desk", [])
+		var middle: Array = theme.get("center", []) + (desks if desks is Array else [desks])
 		for zone: Array in theme.get("fill", []):
 			middle += zone
 		var focus: Dictionary = theme.get("focus", {})
-		middle += focus.get("lead", []) + focus.get("rows", [])
+		middle += focus.get("lead", []) + focus.get("rows", []) + ([focus["rail"]] if focus.has("rail") else [])
 		for name: StringName in focus.get("stage", []):
 			known = known and Furniture.WALL_GROUPS.has(name)
 			used[name] = Furniture.WALL_GROUPS.get(name, [])
@@ -163,6 +161,9 @@ func _test_catalog() -> void:
 	for file in ["style", "streets", "grounds", "places", "region", "district", "border", "builder", "water", "services"]:
 		for found in name.search_all(FileAccess.get_file_as_string("res://addons/foundation/city/city_%s.gd" % file)):
 			words[found.get_string(1)] = true
+	# Planner._hang_trusses and _place_columns name these.
+	for type: String in ["roof_truss", "ceiling_beam", "column", "column_tall"]:
+		words[type] = true
 	_check(not WAITING.any(func(type: String) -> bool: return words.has(type)), "no type is both placed and waiting")
 	for period: StringName in Kit.PERIODS:
 		Kit.use(period)
@@ -197,6 +198,8 @@ func _test_catalog() -> void:
 
 ## Floor-plan rules over made-up footprints: straight, skewed and cut-corner, 5 to 24 m wide.
 func _test_layouts() -> void:
+	var bend := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 4), Vector2(4, 4), Vector2(4, 10), Vector2(0, 10)])
+	_check(Builder._reach(bend, bend[0], bend[1], Vector2.UP).is_zero_approx() and Builder._reach(bend, bend[2], bend[3], Vector2.DOWN).is_equal_approx(Vector2(0.0, Planner.WALL)), "inner walls meet at an inward corner")
 	var problems := PackedStringArray()
 	var kinds: Array = Layout.LABELS.keys()
 	var fallback := 0
@@ -360,10 +363,10 @@ func _test_plan(seed: int) -> void:
 					duplicate = duplicate or ids.has(piece["id"])
 					ids[piece["id"]] = true
 					var frame: Transform3D = piece["transform"]
-					var shape := Gen.box_corners_2d(frame, piece["size"])
+					var shape := Planner.outline_of(piece)
 					# A banner hangs down from its rod.
 					var raised := frame.origin.y - level.elevation + (float(Kit.PIECES[piece["asset"]]["min"][1]) if Kit.type_of(piece["asset"]) == "tapestry" else 0.0)
-					if raised > 0.001 and Kit.type_of(piece["asset"]) not in ["wall_decor", "tapestry"] and not room.furniture.any(func(below: Dictionary) -> bool: return below["transform"].origin.y < frame.origin.y - 0.001 and below["size"].y >= raised - 0.25 and Geometry2D.is_point_in_polygon(Vector2(frame.origin.x, frame.origin.z), Gen.box_corners_2d(below["transform"], below["size"]))):
+					if raised > 0.001 and Kit.type_of(piece["asset"]) not in ["wall_decor", "tapestry", "roof_truss", "ceiling_beam"] and not room.furniture.any(func(below: Dictionary) -> bool: return below["transform"].origin.y < frame.origin.y - 0.001 and below["size"].y >= raised - 0.25 and Geometry2D.is_point_in_polygon(Vector2(frame.origin.x, frame.origin.z), Planner.outline_of(below))):
 						problems.append("%s floats" % piece["id"])
 					if raised < -0.001 or raised + piece["size"].y > item.building.floor_height - Planner.CEILING + 0.001:
 						problems.append("%s sticks through floor or ceiling" % piece["id"])
@@ -456,7 +459,7 @@ static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 			var bay := Planner._door_zone(middle - wall["along"] * 1.4, middle + wall["along"] * 1.4, -wall["out"], 1.5, 0.0)
 			if behind.is_empty() or behind[0].type in Layout.PRIVATE:
 				problems.append("%s has a garage door that leads into %s" % [id, "a wall" if behind.is_empty() else behind[0].type])
-			elif behind[0].furniture.any(func(piece: Dictionary) -> bool: return piece["transform"].origin.y < item.floor.elevation + 0.3 and not Geometry2D.intersect_polygons(Gen.box_corners_2d(piece["transform"], piece["size"]), bay).is_empty()):
+			elif behind[0].furniture.any(func(piece: Dictionary) -> bool: return piece["transform"].origin.y < item.floor.elevation + 0.3 and not Geometry2D.intersect_polygons(Planner.outline_of(piece), bay).is_empty()):
 				problems.append("%s has furniture in the way of a garage door" % id)
 	if gates != item.gates.size():
 		problems.append("%s shows %d of %d garage doors" % [id, gates, item.gates.size()])
@@ -478,6 +481,11 @@ static func opening_problems(item: Planner.BuildingPlan) -> PackedStringArray:
 			var shut := level.rooms.any(func(room: Planner.RoomPlan) -> bool: return room.type in Planner.SHUT_ROOMS and room.room.room_id in [portal.room_a_id, portal.room_b_id])
 			if shut and not hung:
 				problems.append("%s has a bathroom or store without a door" % id)
+		var gated := 0
+		for room in level.rooms:
+			gated += room.furniture.filter(func(piece: Dictionary) -> bool: return Kit.type_of(piece["asset"]) in ["cell_gate_frame", "cubicle_frame"]).size()
+		if gated != item.doors.filter(func(door: Dictionary) -> bool: return door["level"] == level.index and door["kind"] == &"cell").size():
+			problems.append("%s has a cell without a gate" % id)
 	return problems
 
 
@@ -923,14 +931,14 @@ func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Ve
 	grid.region = Rect2i(Vector2i.ZERO, Vector2i((bounds.size / cell_size).ceil()) + Vector2i.ONE)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
-	var footprint := item.building.footprint
+	var within := Geometry2D.offset_polygon(item.building.footprint, -Builder.WALL - 0.385, Geometry2D.JOIN_MITER)
 	var solids: Array[PackedVector2Array] = []
 	for wall: PackedVector2Array in level.partitions + level.hatches:
 		solids.append(Geometry2D.offset_polyline(wall, Builder.PARTITION * 0.5 + 0.385, Geometry2D.JOIN_MITER, Geometry2D.END_SQUARE)[0])
 	for room in level.rooms:
 		for piece in room.furniture:
 			if not Kit.FLAT.has(piece["asset"]) and piece["transform"].origin.y < level.elevation + 0.3:
-				solids.append(Gen.box_corners_2d(piece["transform"], piece["size"], 0.4))
+				solids.append(Geometry2D.offset_polygon(Planner.outline_of(piece), 0.4, Geometry2D.JOIN_MITER)[0])
 	if not item.stairs.is_empty():
 		# The flights are walked separately; here only the landing counts as floor.
 		solids.append(PackedVector2Array([_stair_point(item, 1.2, 0.0), _stair_point(item, 1.2, 1.0), _stair_point(item, Layout.STAIR_LENGTH, 1.0), _stair_point(item, Layout.STAIR_LENGTH, 0.0)]))
@@ -941,7 +949,7 @@ func _route_level(item: Planner.BuildingPlan, level: Planner.LevelPlan, from: Ve
 	for y in range(grid.region.size.y):
 		for x in range(grid.region.size.x):
 			var point := bounds.position + Vector2(x, y) * cell_size
-			grid.set_point_solid(Vector2i(x, y), not Geometry2D.is_point_in_polygon(point, footprint) or Planner._distance_to_outline(point, footprint) < Builder.WALL + 0.385)
+			grid.set_point_solid(Vector2i(x, y), not within.any(func(part: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(point, part)))
 	for solid in solids:
 		var box := FoundationBlockRecord._bounds_for_boundary(solid)
 		var first := Vector2i(((box.position - bounds.position) / cell_size).floor()).clamp(Vector2i.ZERO, grid.region.size - Vector2i.ONE)

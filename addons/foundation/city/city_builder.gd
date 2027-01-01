@@ -22,6 +22,7 @@ const Water = preload("res://addons/foundation/city/city_water.gd")
 const Pixel = preload("res://addons/foundation/city/pixel/pixel.gd")
 const Lights = preload("res://addons/foundation/city/city_lights.gd")
 const Letters := preload("res://addons/foundation/city/city_letters.gd")
+const Brands := preload("res://addons/foundation/city/city_brands.gd")
 
 const WALL := Planner.WALL
 const PARTITION := Planner.PARTITION
@@ -32,9 +33,14 @@ const TRIM := Color(0.25, 0.37, 0.38)
 const PLASTER := Color(0.93, 0.9, 0.82)
 ## Which of the kit's room linings a room takes. Rooms in neither list are "home" in homes and "public" elsewhere.
 const LININGS := {
-	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy"],
+	"wet": [&"bathroom", &"ensuite", &"wc", &"laundry", &"kitchen", &"galley", &"exam", &"lab", &"med_bay", &"laboratory", &"mess", &"canteen", &"pharmacy", &"washroom", &"surgery"],
 	"work": [&"storage", &"stock", &"warehouse", &"control_room", &"bunk_room", &"tack_room", &"still", &"core_room", &"shelter", &"gym", &"cells", &"engine_hall"],
-	"grand": [&"lobby", &"great_room", &"theatre", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
+	"grand": [&"lobby", &"great_room", &"theatre", &"cinema", &"casino", &"bank", &"nave", &"shrine", &"great_hall", &"parlour", &"saloon", &"council_chamber", &"courtroom", &"library"],
+}
+## Shapes of ceiling lamps for such rooms, where the period has one.
+const LAMP_SHAPES := {
+	"wet": ["strip_light", "cone_pendant", "cage_lamp", "globe_pendant", "hung_lantern"], "work": ["strip_light", "cone_pendant", "cage_lamp", "hung_lantern", "bare_bulb"],
+	"grand": ["chandelier", "deco_tiers", "candle_ring", "antler_ring", "wagon_wheel", "halo_ring"],
 }
 const SIDEWALK := Color(0.56, 0.56, 0.54)
 const WALK := "ground_paving"
@@ -1000,6 +1006,7 @@ static func build_inside(result: Gen.AreaResult, item: Planner.BuildingPlan, ass
 	_build_slabs(item, indoor, _ceiling(context), indoor_floor, body, hiding.vertices)
 	_add_occluder(node, hiding.vertices)
 	_build_interior(context, item, indoor, body)
+	_add_words(node, _notices(item), assets)
 	if not item.stairs.is_empty():
 		_build_stairs(item, indoor, body)
 	if not item.lift.is_empty():
@@ -1037,6 +1044,7 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 		var xz: Vector2 = a + along * distance - wall["out"] * depth
 		return Vector3(xz.x, base + height, xz.y)
 	var ceiling := building.floor_height - CEILING_DROP
+	var reach := _reach(building.footprint, a, b, wall["out"])
 	for level in item.levels:
 		var height := level.elevation - base
 		var inside: Array[Rect2] = []
@@ -1044,7 +1052,10 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 			if rect.position.y >= height - 0.01 and rect.position.y < height + ceiling:
 				inside.append(Rect2(rect.position - Vector2(0.0, height), rect.size))
 		var level_point := func(distance: float, up: float, depth: float) -> Vector3: return point.call(distance, up + height, depth)
-		for stretch: Array in _linings(context, item, level, a - wall["out"] * WALL, b - wall["out"] * WALL, -wall["out"]):
+		var stretches := _linings(context, item, level, a - wall["out"] * WALL, b - wall["out"] * WALL, -wall["out"])
+		stretches[0][0] -= reach.x
+		stretches[-1][1] += reach.y
+		for stretch: Array in stretches:
 			var part: Array[Rect2] = []
 			for rect in inside:
 				if rect.position.x < stretch[1] and rect.end.x > stretch[0]:
@@ -1052,8 +1063,12 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 					part.append(Rect2(from - stretch[0], rect.position.y, minf(rect.end.x, stretch[1]) - from, rect.size.y))
 			var stretch_point := func(distance: float, up: float, depth: float) -> Vector3: return level_point.call(distance + stretch[0], up, depth)
 			_wall_face(stretch[2], stretch_point, part, stretch[1] - stretch[0], ceiling, WALL, -outward, Color.WHITE)
-		var skirting := inside.filter(func(rect: Rect2) -> bool: return rect.position.y < 0.12)
-		_wall_face(paint_indoor, level_point, skirting, length, 0.12, WALL + 0.012, -outward, trim)
+		var skirting: Array[Rect2] = []
+		for rect in inside:
+			if rect.position.y < 0.12:
+				skirting.append(Rect2(rect.position + Vector2(reach.x, 0.0), rect.size))
+		var skirting_point := func(distance: float, up: float, depth: float) -> Vector3: return level_point.call(distance - reach.x, up, depth)
+		_wall_face(paint_indoor, skirting_point, skirting, length + reach.x + reach.y, 0.12, WALL + 0.012, -outward, trim)
 	# The reveals of a tower start behind its pieces.
 	var skin: float = 0.0 if item.look.family.is_empty() else wall["glass"]
 	for rect in openings:
@@ -1075,14 +1090,31 @@ static func _build_inner_wall(context: Context, item: Planner.BuildingPlan, wall
 	if door.has_area():
 		ways.append(door)
 	ways.sort_custom(func(one: Rect2, other: Rect2) -> bool: return one.position.x < other.position.x)
-	var spans: Array[Vector2] = [Vector2(0.0, length)]
+	var spans: Array[Vector2] = [Vector2(-reach.x, length + reach.y)]
 	for way in ways:
 		spans[-1].y = way.position.x
-		spans.append(Vector2(way.end.x, length))
+		spans.append(Vector2(way.end.x, length + reach.y))
 		_add_box(body, Transform3D(frame, point.call(way.get_center().x, (way.end.y + top) * 0.5, WALL * 0.5)), Vector3(way.size.x, top - way.end.y, WALL))
 	for span in spans:
 		if span.y - span.x > 0.02:
 			_add_box(body, Transform3D(frame, point.call((span.x + span.y) * 0.5, top * 0.5, WALL * 0.5)), Vector3(span.y - span.x, top, WALL))
+
+
+## How far the inner face of a wall goes on beyond its two ends, to meet the next one where the house has an
+## inward corner. Elsewhere the inner faces cross before they end.
+static func _reach(footprint: PackedVector2Array, a: Vector2, b: Vector2, out: Vector2) -> Vector2:
+	var along := (b - a).normalized()
+	var reach := Vector2.ZERO
+	for index in footprint.size():
+		for neighbor: Vector2 in [footprint[index - 1], footprint[(index + 1) % footprint.size()]]:
+			var away := (neighbor - footprint[index]).normalized()
+			if away.dot(out) < 0.01:
+				continue
+			if footprint[index].distance_to(a) < 0.01:
+				reach.x = WALL * tan(absf(away.angle_to(-along)) * 0.5)
+			elif footprint[index].distance_to(b) < 0.01:
+				reach.y = WALL * tan(absf(away.angle_to(along)) * 0.5)
+	return reach
 
 
 ## Colour of skirtings, door and window linings.
@@ -1116,7 +1148,14 @@ static func _ceiling(context: Context) -> Surface:
 static func _hang_lamps(context: Context, item: Planner.BuildingPlan, room: Planner.RoomPlan, ceiling: float) -> void:
 	if room.theme in [&"stairs", &"elevator"] or item.building.has_meta(&"church"):
 		return
-	var asset := Kit.furniture("ceiling_lamp", item.look.inside, hash([String(item.building.stable_id), room.flat]))
+	var pick := hash([String(item.building.stable_id), room.flat])
+	var asset := Kit.furniture("ceiling_lamp", item.look.inside, pick)
+	for kind: String in LAMP_SHAPES:
+		if room.theme in LININGS[kind] and room.theme != &"great_room":
+			var fitting: Array = Kit.FURNITURE.values().reduce(func(all: Array, style: Dictionary) -> Array: return all + style.get("ceiling_lamp", []), []).filter(func(id: String) -> bool:
+				return String(item.look.era) in Kit.PIECES[StringName(id)].get("ages", [String(item.look.era)]) and LAMP_SHAPES[kind].any(func(shape: String) -> bool: return id.contains(shape)))
+			if not fitting.is_empty():
+				asset = StringName(fitting[posmod(pick, fitting.size())])
 	var boundary := room.room.boundary
 	var long := Vector2.ZERO
 	for index in boundary.size():
@@ -1288,6 +1327,21 @@ static func _vault(stone: Surface, item: Planner.BuildingPlan, ceiling: float) -
 			stone.box(foot.translated_local(Vector3(0.0, 7.4 + rise * 0.5, half * 0.5)) * Transform3D(Basis(Vector3.RIGHT, -atan2(rise, half)), Vector3.ZERO), Vector3(0.4, 0.4, Vector2(rise, half).length()), Color.WHITE)
 
 
+## What counters have on the boards above them, and with which logo.
+const NOTICES := {"ticket_counter": ["Tickets", "star"], "snack_counter": ["Popcorn & Drinks", "cup"], "nurse_station": ["Reception", "cross"]}
+
+static func _notices(item: Planner.BuildingPlan) -> Array[Dictionary]:
+	var labels: Array[Dictionary] = []
+	for level in item.levels:
+		for room in level.rooms:
+			for piece in room.furniture:
+				var type := Kit.type_of(piece["asset"])
+				var words: Array = NOTICES.get(type, [str(roundi(piece.get("x", 0.0) * 0.5 + 2.6)), "coin"] if type == "teller_line" else [])
+				if not words.is_empty():
+					Brands.label(labels, Brands.named(words[0], words[1], "bold", item.look.pick), piece["asset"], (piece["transform"] as Transform3D).scaled_local(piece["scale"]))
+	return labels
+
+
 static func _build_interior(context: Context, item: Planner.BuildingPlan, indoor: Surface, body: StaticBody3D) -> void:
 	var ceiling := item.building.floor_height - CEILING_DROP
 	if item.building.has_meta(&"cathedral"):
@@ -1361,6 +1415,11 @@ static func _add_piece(body: StaticBody3D, piece: Dictionary) -> void:
 		return
 	if Kit.type_of(asset).ends_with("gate_leaf"):
 		solid = [(Vector3(Kit.PIECES[asset]["min"][0], 0.0, 0.0) + Vector3(Kit.PIECES[asset]["max"][0], size.y, 0.0)) * 0.5, Kit.SIZES[asset]]
+	if Kit.type_of(asset) == "stage_unit_steps":
+		_add_box(body, frame.translated_local(Vector3.UP * 0.45), Vector3(2.0, 0.9, 2.0))
+		_add_convex(body, PackedVector3Array([Vector3(-0.8, 0.0, 1.0), Vector3(0.8, 0.0, 1.0), Vector3(-0.8, 0.9, 1.0), Vector3(0.8, 0.9, 1.0), Vector3(-0.8, 0.0, 2.5), Vector3(0.8, 0.0, 2.5)].map(
+			func(point: Vector3) -> Vector3: return frame * point)))
+		return
 	# A wall on a slope is drawn leaning; its box only turns.
 	frame.basis = frame.basis.orthonormalized()
 	var shape := _add_box(body, frame.translated_local(solid[0] * scale), solid[1] * scale)
@@ -1714,6 +1773,10 @@ static func _build_labels(root: Node3D, plan: Planner.CityPlan, assets: Assets) 
 	var labels := plan.labels.duplicate()
 	for item in plan.buildings:
 		labels.append_array(item.look.labels)
+	_add_words(parent, labels, assets)
+
+
+static func _add_words(parent: Node3D, labels: Array, assets: Assets) -> void:
 	var mesh := Letters.build(labels, Surface.snap)
 	if mesh == null:
 		return

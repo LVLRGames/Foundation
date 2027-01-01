@@ -103,9 +103,10 @@ const FENCES := {
 ## Places of their own kind that take over the main room of some buildings of a district.
 ## [district or "" for any, kind of building, {room of the floor plan: room it becomes}, share]
 const VENUES := [
-	[&"entertainment", Layout.SHOP, {&"shop": &"casino"}, 0.34],
-	[&"entertainment", Layout.SHOP, {&"shop": &"arcade"}, 0.33],
-	[&"entertainment", Layout.SHOP, {&"shop": &"theatre"}, 1.0],
+	[&"entertainment", Layout.SHOP, {&"shop": &"cinema"}, 0.5],
+	[&"entertainment", Layout.SHOP, {&"shop": &"theatre"}, 0.7],
+	[&"entertainment", Layout.SHOP, {&"shop": &"casino"}, 0.4],
+	[&"entertainment", Layout.SHOP, {&"shop": &"arcade"}, 0.6],
 	[&"entertainment", Layout.CAFE, {&"cafe": &"saloon"}, 0.8],
 	[&"innercity", Layout.CAFE, {&"cafe": &"saloon"}, 0.6],
 	[&"docks", Layout.CAFE, {&"cafe": &"saloon"}, 1.0],
@@ -115,7 +116,9 @@ const VENUES := [
 	[&"commercial", Layout.SHOP, {&"shop": &"gym"}, 0.15],
 	[&"shopping", Layout.SHOP, {&"shop": &"gym"}, 0.12],
 	[&"historic", Layout.SHOP, {&"shop": &"shrine"}, 0.3],
-	[&"historic", Layout.SHOP, {&"shop": &"theatre"}, 0.3],
+	[&"historic", Layout.SHOP, {&"shop": &"theatre"}, 0.5],
+	[&"commercial", Layout.SHOP, {&"shop": &"cinema"}, 0.3],
+	[&"shopping", Layout.SHOP, {&"shop": &"cinema"}, 0.2],
 	[&"rundown", Layout.SHOP, {&"shop": &"shrine"}, 0.3],
 	[&"seaside", Layout.SHOP, {&"shop": &"arcade"}, 0.5],
 	[&"military", Layout.WAREHOUSE, {&"warehouse": &"control_room"}, 0.5],

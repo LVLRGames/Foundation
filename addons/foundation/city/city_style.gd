@@ -153,7 +153,9 @@ const PAINTS := 6
 const HALL_AREA := 200.0
 const HALL_HEIGHT := 4.6
 const TALL_HALL := 6.0
-const TALL_ROOMS: Array[StringName] = [&"theatre", &"warehouse", &"engine_hall"]
+const TALL_ROOMS: Array[StringName] = [&"theatre", &"cinema", &"warehouse", &"engine_hall"]
+## Venues that need a hall: a single storey, at least so wide.
+const HALLS := {&"theatre": 9.5, &"cinema": 9.5}
 
 ## Gives every building its age, materials and name.
 static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
@@ -243,9 +245,7 @@ static func assign(result: Gen.AreaResult, city: RefCounted) -> void:
 				look.brand = Brands.station(station(item), sign_pick)
 			look.title = look.brand["name"]
 			continue
-		var venue := _venue(look, item.kind, rng)
-		if item.kind in [Layout.SHOP, Layout.CAFE] and not venue.is_empty() and not Brands.knows(venue.values()[0]):
-			venue = {}
+		var venue := _venue(look, item, rng)
 		for room: StringName in venue:
 			look.rooms[room] = level.get("rooms", {}).get(venue[room], venue[room])
 		if item.kind == &"" or home or item.kind == Layout.APARTMENTS:
@@ -453,9 +453,18 @@ static func _match_tower(look: Look, like: StringName, kinds := ["inner_smooth",
 
 
 ## What the rooms of a venue become, see District.VENUES, or nothing for an ordinary building of its kind.
-static func _venue(look: Look, kind: StringName, rng: RandomNumberGenerator) -> Dictionary:
+static func _venue(look: Look, item: RefCounted, rng: RandomNumberGenerator) -> Dictionary:
+	var footprint: PackedVector2Array = item.building.footprint
+	var longest := 1.0
+	for index in footprint.size():
+		longest = maxf(longest, footprint[index].distance_to(footprint[index - 1]))
 	for entry: Array in District.VENUES:
-		if (entry[0] == look.district or entry[0] == &"") and entry[1] == kind and rng.randf() < entry[3]:
+		if not (entry[0] == look.district or entry[0] == &"") or entry[1] != item.kind or rng.randf() >= entry[3]:
+			continue
+		if item.kind in [Layout.SHOP, Layout.CAFE] and not Brands.knows(entry[2].values()[0]):
+			continue
+		var wide: float = HALLS.get(entry[2].values()[0], 0.0)
+		if wide == 0.0 or (item.building.floor_count == 1 and item.building.footprint_area / longest > wide):
 			return entry[2]
 	return {}
 
